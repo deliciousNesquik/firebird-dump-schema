@@ -36,11 +36,13 @@ its transaction.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Callable
 
 import firebird.lib.schema as _fb_schema
 from firebird.driver import Isolation
-from firebird.lib.schema import COLUMN_TYPES, INTEGRAL_SUBTYPES, Domain, FieldSubType, FieldType, SchemaItem
+from firebird.lib.schema import (COLUMN_TYPES, INTEGRAL_SUBTYPES, Domain, FieldSubType, FieldType,
+                                 FunctionArgument, ProcedureParameter, SchemaItem)
 from firebird.driver import TraAccessMode, driver_config
 from firebird.driver import connect as _connect
 from firebird.driver import tpb as _driver_tpb
@@ -125,6 +127,109 @@ def _is_sys_object(self: Any) -> bool:
 
 
 SchemaItem.is_sys_object = _is_sys_object  # type: ignore[method-assign]
+
+
+# Two catalog columns are stored exactly as the parser saw them, spaces and all,
+# and firebird-lib passes both to the output verbatim. Neither defect is visible
+# in the dump — the file looks well formed — until something tries to apply it.
+
+_DEFAULT_CLAUSE = re.compile(r"^\s*(?:=|DEFAULT\b)\s*", re.IGNORECASE)
+
+
+def _parameter_default(self: Any) -> str | None:
+    """``RDB$DEFAULT_SOURCE`` without its leading keyword.
+
+    firebird-lib strips ``'= '`` and ``'DEFAULT '`` — both *with* a trailing
+    space — and then writes ``= {default}``. A parameter declared ``A INTEGER =1``
+    is stored as ``=1``, so it comes back out as ``A INTEGER = =1``, which no
+    parser accepts. Reproduced on Firebird 4.0; seen in production.
+    """
+    raw = self._attributes.get("RDB$DEFAULT_SOURCE")
+    if not raw:
+        return None
+    return _DEFAULT_CLAUSE.sub("", raw, count=1).strip() or None
+
+
+ProcedureParameter.default = property(_parameter_default)  # type: ignore[assignment]
+FunctionArgument.default = property(_parameter_default)    # type: ignore[assignment]
+
+
+def _skip_quoted(text: str, start: int) -> int:
+    """Position just past the literal or quoted identifier starting at ``start``;
+    a doubled quote inside one is an escape, not its end."""
+    quote = text[start]
+    i = start + 1
+    while i < len(text):
+        if text[i] == quote:
+            if i + 1 < len(text) and text[i + 1] == quote:
+                i += 2
+                continue
+            return i + 1
+        i += 1
+    return len(text)
+
+
+def _first_unbalanced(text: str) -> int | None:
+    """Index of the first ``)`` that closes more than was opened, or None.
+
+    Parentheses inside string literals, quoted identifiers and comments do not
+    count — ``COMPUTED BY (position(')', s))`` is balanced.
+    """
+    depth, i, end = 0, 0, len(text)
+    while i < end:
+        ch = text[i]
+        if ch in "'\"":
+            i = _skip_quoted(text, i)
+            continue
+        if text.startswith("--", i):
+            nl = text.find("\n", i)
+            i = end if nl < 0 else nl + 1
+            continue
+        if text.startswith("/*", i):
+            close = text.find("*/", i + 2)
+            i = end if close < 0 else close + 2
+            continue
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            if depth == 0:
+                return i
+            depth -= 1
+        i += 1
+    return None
+
+
+_lib_expression = Domain.expression
+
+
+def _expression(self: Any) -> str | None:
+    """``Domain.expression`` (``RDB$COMPUTED_SOURCE``) with a stray trailing ``)``
+    removed.
+
+    A database that has been through enough migrations can carry a closing
+    parenthesis belonging to nothing: one production table stores
+    ``(iif(...))\r\n)``, and the ``CREATE TABLE`` built from it cannot be parsed.
+    Only trailing text made of nothing but ``)`` and whitespace is dropped —
+    anything else means the assumption behind this patch does not hold, so the
+    expression is left as stored and the operator is told.
+    """
+    raw = _lib_expression.fget(self)  # type: ignore[union-attr]
+    if not raw:
+        return raw
+    cut = _first_unbalanced(raw)
+    if cut is None:
+        return raw
+    name = getattr(self, "name", "?")
+    if raw[cut:].strip(") \t\r\n"):
+        log.warning(f"computed expression of {name} has unbalanced parentheses and was dumped "
+                    f"as stored; the result may not be applicable")
+        return raw
+    log.warning(f"computed expression of {name} carries {len(raw) - cut} stray character(s) "
+                f"after its last balanced parenthesis; they were dropped")
+    return raw[:cut].rstrip()
+
+
+Domain.expression = property(_expression)  # type: ignore[assignment]
 
 
 def connect(settings: Settings, charset: str | None = None):  # noqa: ANN201
