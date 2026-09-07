@@ -12,6 +12,8 @@ sequences/exceptions (Firebird 3+) come out wrong or fail. Rendering is done her
 * the owner's own privileges on an object are stored like any other grant; they
   are implicit and recreated with the object, so they are not dumped — except a
   Firebird 4 ``DEFAULT`` role membership (``RDB$FIELD_NAME = 'D'``), which is not;
+* a role membership with an empty ``RDB$GRANTOR`` was written by the engine when
+  the database was created, not by a ``GRANT``, and is not dumped either;
 * ``RDB$GRANTOR`` is emitted as ``GRANTED BY`` whenever it is not the owner.
 """
 
@@ -139,6 +141,14 @@ def render_grants(privileges: Iterable[Any], namespace: str, subject: str,
         utype = _enum_int(p, "user_type", "RDB$USER_TYPE")
         if utype is None:
             log.warning(f"Privilege on {subject} with an unreadable grantee type was not dumped")
+            continue
+        if namespace == "role" and not p.grantor_name:
+            # No GRANT can leave RDB$GRANTOR empty: the engine writes these rows
+            # itself while creating the database (RDB$ADMIN for SYSDBA and for
+            # whoever created it). Dumping them makes an empty database look like
+            # it has a schema, and applying the dump adds a second, redundant row
+            # for each of them — so a dump of the restored database differs from
+            # the dump it came from, and grows on every round.
             continue
         marker = (p.field_name or "") if namespace == "role" else ""
         if owner is not None and utype == _USER_TYPE and p.user_name == owner and marker != "D":

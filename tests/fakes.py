@@ -39,7 +39,7 @@ class FPriv:
     """
 
     def __init__(self, user: str, priv: Any, subject: str, *, subject_type: Any = 0, user_type: Any = 8,
-                 field: str | None = None, grant: bool = False, grantor: str = "SYSDBA",
+                 field: str | None = None, grant: bool = False, grantor: str | None = "SYSDBA",
                  raw: dict[str, Any] | None = None) -> None:
         self.user_name = user
         self.privilege = priv          # 'S','I','U','D','R','X','G','M','C','L','O'

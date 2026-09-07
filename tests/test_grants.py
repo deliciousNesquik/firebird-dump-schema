@@ -87,6 +87,20 @@ def test_role_membership_default_and_admin():
     ]
 
 
+def test_membership_written_by_the_engine_is_not_dumped():
+    # A virgin database already holds RDB$ADMIN for SYSDBA and for its creator,
+    # with no grantor. Dumping those made `fb-dump` of an empty database print two
+    # GRANT statements, and restoring them created duplicates the next dump showed.
+    privs = [
+        FPriv("SYSDBA", "M", "RDB$ADMIN", subject_type=13, grant=True, field="D", grantor=None),
+        FPriv("BERDIN", "M", "RDB$ADMIN", subject_type=13, grant=True, field="D", grantor=None),
+        FPriv("U1", "M", "RDB$ADMIN", subject_type=13, field="D", grantor="BERDIN"),  # a real GRANT stays
+    ]
+    assert render_grants(privs, "role", "RDB$ADMIN", owner="BERDIN") == [
+        "GRANT DEFAULT RDB$ADMIN TO USER U1",
+    ]
+
+
 def test_grant_index_namespaces_and_consumption():
     idx = GrantIndex([
         FPriv("U", "S", "T", subject_type=0), FPriv("U", "S", "V", subject_type=1),
