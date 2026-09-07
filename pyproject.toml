@@ -1,6 +1,6 @@
 [project]
 name = "fb-dump"
-version = "1.2.1"
+version = "1.2.2"
 description = "Dump a Firebird database schema as one .sql file per object"
 readme = "README.md"
 requires-python = ">=3.11"
