@@ -1,0 +1,3 @@
+# Golden fixtures under tests/Parity are byte-exact ports of the Python oracle's output; git must not
+# normalize their line endings on checkout (CRLF on Windows would break byte-parity comparisons).
+tests/Parity/** -text
