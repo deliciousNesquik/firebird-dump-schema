@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- The product is `fb-dump`; `FbDump` is only the project and namespace name. -->
+    <AssemblyName>fb-dump</AssemblyName>
+    <!-- Enables the trimmer, single-file and AOT analyzers for the NativeAOT publish. Test projects never publish AOT. -->
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <!--
+    NativeAOT compiler and runtime packs, used only by `dotnet publish -p:PublishAot=true`.
+    The SDK pinned in global.json resolves Microsoft.DotNet.ILCompiler 10.0.9, which is affected by
+    GHSA-p3jp-9v83-76w9 (CVE-2026-111497, Brotli decoder); with TreatWarningsAsErrors its NU1903 fails the restore.
+    10.0.14 is the first patched version; 10.0.15 is the one SDK 10.0.404 ships.
+    Remove once the pinned SDK resolves a patched compiler itself (10.0.4xx band and later).
+  -->
+  <ItemGroup>
+    <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler" ILCompilerPackVersion="10.0.15" />
+  </ItemGroup>
+
+</Project>
