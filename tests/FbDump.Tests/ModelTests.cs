@@ -22,6 +22,10 @@ public class ModelTests
     }
 
     [Fact]
+    public void Phase_values_are_exactly_0_through_21_in_declared_order() =>
+        Assert.Equal(Enumerable.Range(0, 22), Enum.GetValues<Phase>().Select(p => (int)p));
+
+    [Fact]
     public void Artifact_defaults_are_psql_false_and_phase_table()
     {
         var a = new Artifact("07_TABLES/A.sql", "X");
