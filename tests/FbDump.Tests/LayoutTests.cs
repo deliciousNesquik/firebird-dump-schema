@@ -112,4 +112,25 @@ public class LayoutTests
         var ex = Assert.Throws<ArgumentException>(() => Layout.Preset("nope"));
         Assert.Contains("unknown layout preset 'nope'", ex.Message);
     }
+
+    // -- Controller rulings carried from the Task 5 review (Task 6) --
+
+    [Fact]
+    public void Template_fill_is_single_pass_and_never_re_scans_substituted_values()
+    {
+        // Braces are not in layout.py:68 _UNSAFE_CHARS, so they survive SafeComponent. The
+        // chained-Replace implementation would substitute the '{type}' inside the name; Python
+        // str.format (layout.py:104) scans the template once and leaves it literal.
+        Assert.Equal("WEIRD{type}.table.sql", Layout.Preset("flat").PathFor(CategoryKey.Table, "WEIRD{type}"));
+    }
+
+    [Fact]
+    public void CategoryKeys_are_positionally_aligned_with_the_CategoryKey_enum()
+    {
+        // The {type} value is CategoryKeys[(int)key]; if either side is reordered, or a member
+        // is added on one side only, this must fail loudly instead of shifting every category.
+        Assert.Equal(12, (int)CategoryKey.Trigger);
+        Assert.Equal(13, Layout.CategoryKeys.Length);
+        Assert.Equal(Layout.CategoryKeys, Enum.GetValues<CategoryKey>().Select(k => Layout.CategoryKeys[(int)k]));
+    }
 }

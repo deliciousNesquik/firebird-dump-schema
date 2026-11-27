@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace FbDump;
 
 /// <summary>
@@ -95,14 +97,106 @@ public sealed record Layout(
         var template = FileOverrides is not null && FileOverrides.TryGetValue(key, out var perCategory)
             ? perCategory
             : FileTemplate;
-        var filename = template
-            .Replace("{name}", SafeComponent(name))
-            .Replace("{type}", CategoryKeys[(int)key]);
+        var filename = FillTemplate(template, SafeComponent(name), CategoryKeys[(int)key]);
         var directory = Dirs[key];
         return directory.Length == 0 ? filename : $"{directory}/{filename}";
     }
 
-    // TODO(Task 6): real implementation — mirror fb_dump/layout.py::safe_component
-    // (unsafe chars → '_', trailing dots/spaces dropped, Windows reserved stems get a '_' suffix).
-    private static string SafeComponent(string name) => name;
+    /// <summary>
+    /// Makes an object name safe as a single file-name component. Firebird identifiers are usually
+    /// <c>[A-Z0-9_$]</c>, but quoted identifiers may contain anything: path separators and characters
+    /// Windows rejects become <c>_</c>, trailing dots/spaces are dropped, and Windows reserved device
+    /// names get a <c>_</c> suffix so <c>CON.sql</c> never has to be created. Port of
+    /// <c>fb_dump/layout.py::safe_component</c>.
+    /// </summary>
+    public static string SafeComponent(string name)
+    {
+        var stripped = StripEnds(name);
+        var sb = new StringBuilder(stripped.Length);
+        foreach (var ch in stripped)
+            sb.Append(UnsafeChars.Contains(ch) || ch < ' ' ? '_' : ch);
+        var safe = sb.ToString().TrimEnd('.', ' ');
+        if (safe.Length == 0)
+            return "_";
+        var stemEnd = safe.IndexOf('.');
+        var stem = stemEnd < 0 ? safe : safe[..stemEnd];
+        if (ReservedStems.Contains(stem.ToUpperInvariant()))
+            safe += "_";
+        return safe;
+    }
+
+    /// <summary>
+    /// Substitutes <c>{name}</c> and <c>{type}</c> in a single pass over the template, with Python
+    /// <c>str.format</c> semantics (<c>fb_dump/layout.py:104</c>): doubled braces are literal braces,
+    /// and substituted values are emitted verbatim — never re-scanned, so a name containing
+    /// <c>{type}</c> is not substituted a second time.
+    /// </summary>
+    private static string FillTemplate(string template, string name, string type)
+    {
+        var sb = new StringBuilder(template.Length);
+        for (var i = 0; i < template.Length; i++)
+        {
+            var brace = template[i];
+            if (brace != '{' && brace != '}')
+            {
+                sb.Append(brace);
+            }
+            else if (i + 1 < template.Length && template[i + 1] == brace)
+            {
+                sb.Append(brace); // "{{"/"}}" escapes to a literal brace
+                i++;
+            }
+            else if (brace == '}')
+            {
+                sb.Append(brace); // lone '}' — template validation rejects it anyway
+            }
+            else
+            {
+                var close = template.IndexOf('}', i + 1);
+                if (close < 0)
+                {
+                    sb.Append(brace); // unterminated '{' — template validation rejects it anyway
+                    continue;
+                }
+                var field = template[(i + 1)..close];
+                sb.Append(field switch
+                {
+                    "name" => name,
+                    "type" => type,
+                    // Unknown fields stay literal (Python raises KeyError; validation rejects them anyway).
+                    _ => template[i..(close + 1)],
+                });
+                i = close;
+            }
+        }
+        return sb.ToString();
+    }
+
+    // Windows rejects these in a file name; port of fb_dump/layout.py:68 _UNSAFE_CHARS.
+    private const string UnsafeChars = "/\\:*?\"<>|";
+
+    // Windows reserves the stem (the part before the first '.'), so CON.LOG is off-limits too;
+    // port of fb_dump/layout.py:71-72 _RESERVED_STEMS.
+    private static readonly HashSet<string> ReservedStems = new()
+    {
+        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    };
+
+    // Python's str.strip() also treats U+001C..U+001F as whitespace, .NET's char.IsWhiteSpace does
+    // not — the ends are trimmed with Python's set so the port matches layout.py:87 exactly.
+    private static string StripEnds(string value)
+    {
+        var start = 0;
+        var end = value.Length;
+        while (start < end && IsPythonSpace(value[start]))
+            start++;
+        while (end > start && IsPythonSpace(value[end - 1]))
+            end--;
+        return value[start..end];
+    }
+
+    private static bool IsPythonSpace(char c) =>
+        char.IsWhiteSpace(c) || (c >= '\u001c' && c <= '\u001f');
 }
