@@ -582,6 +582,34 @@ public class LayoutTomlTests
         Assert.Equal("<manual>: unknown keys: a", Refused("[a.b]\nc = 1\n[a.d]\ne = 2\n").Message);
     }
 
+    // ---- known divergences from tomllib (labelled on the controller's ruling) ----
+    // The port reads a superset of what fb-dump 1.x read — EXCEPT for the two forms pinned below, one in
+    // each direction. FbDump.csproj and TomlDocument.cs point here. If either test starts failing, the
+    // divergence has moved: update this list and those comments together.
+
+    [Fact]
+    public void Known_divergence_line_ending_backslash_after_whitespace_is_refused()
+    {
+        // TOML trims a line-ending backslash "along with all whitespace" up to the next non-whitespace
+        // character, so tomllib loads this as "{name}.sql". Tomlyn 2.11 wants the backslash to be the
+        // last character before the newline and refuses it. Layout files effectively never contain
+        // multi-line strings and the failure is a clean refusal, so this is left as it is.
+        var ex = Assert.Throws<LayoutException>(() => Layout.FromToml("file = \"\"\"{name}\\ \n.sql\"\"\"\n", Manual));
+        Assert.StartsWith("<manual>: Invalid escape `\\`. It must skip at least one line.", ex.Message);
+    }
+
+    [Fact]
+    public void Known_divergence_backslash_newline_in_a_single_line_string_is_accepted()
+    {
+        // The other way round: the line-ending backslash belongs to multi-line strings, and tomllib
+        // refuses it in a single-line basic string ("Unescaped '\' in a string"). Tomlyn 2.11 reads it
+        // as the multi-line form, so the port accepts a document fb-dump 1.x refused — and builds the
+        // layout 1.x built from the equivalent multi-line string.
+        var layout = Layout.FromToml("file = \"{name}\\\n.sql\"\n", Manual);
+        Assert.Equal("{name}.sql", layout.FileTemplate);
+        Assert.Equal("07_TABLES/X.sql", layout.PathFor(CategoryKey.Table, "X"));
+    }
+
     // ---- Load: a preset name or a TOML file ----
 
     [Fact]
@@ -654,6 +682,63 @@ public class LayoutTomlTests
         dir.Write(Layout.ManifestName, "version = 2\n");
         var ex = Assert.Throws<LayoutException>(() => Layout.LoadManifest(dir.Path));
         Assert.Equal(Path.Combine(dir.Path, Layout.ManifestName) + ": layout version 2 is not supported by this fb-dump (expected 1)", ex.Message);
+    }
+
+    // ---- universal newlines: layout.py reads its files in text mode, where CR ends a line too ----
+
+    // Every row is the same layout — base flat, tables in "X" — written with a different line-ending
+    // convention. Each was checked against layout.load() on the real file.
+    public static TheoryData<string> CrLineEndings => new()
+    {
+        "base = \"flat\"\r[dirs]\rtable = \"X\"\r",                         // CR-only line endings
+        "\uFEFFbase = \"flat\"\r[dirs]\rtable = \"X\"\r",                  // ...with a byte-order mark
+        "base = \"flat\" # a comment\r[dirs]\ntable = \"X\"\n",            // a lone CR ends the comment
+        "base = \"flat\"\r\n[dirs]\r\ntable = \"X\"\r\n\r",                // a trailing CR after CRLF
+        "base = \"flat\"\n[dirs]\ntable = \"X\"\n\r",                      // a trailing CR after LF
+        "base = \"flat\"\r\n[dirs]\rtable = \"X\"\n",                      // mixed
+        "base = \"flat\"\r\r\n[dirs]\r\r\ntable = \"X\"\r\r\n",            // a CR before each CRLF: a blank line
+    };
+
+    [Theory]
+    [MemberData(nameof(CrLineEndings))]
+    public void Load_reads_CR_line_endings_like_pythons_text_mode(string text)
+    {
+        // layout.py:167 reads the file with Path.read_text(): in text mode "\r\n" and a lone "\r" both
+        // arrive as "\n". Handing the raw bytes to the parser makes Tomlyn refuse ("Invalid \r not
+        // followed by \n") a file fb-dump 1.x loads. The other file tests write LF only.
+        using var dir = new TempDir();
+        var file = dir.Write("lay.toml", text);
+        AssertLayoutEquals(Layout.FromToml("base = \"flat\"\n[dirs]\ntable = \"X\"\n", Manual), Layout.Load(file));
+    }
+
+    [Theory]
+    [MemberData(nameof(CrLineEndings))]
+    public void LoadManifest_reads_CR_line_endings_like_pythons_text_mode(string text)
+    {
+        // layout.py:179 — the manifest is read the same way.
+        using var dir = new TempDir();
+        dir.Write(Layout.ManifestName, text);
+        AssertLayoutEquals(Layout.FromToml("base = \"flat\"\n[dirs]\ntable = \"X\"\n", Manual), Layout.LoadManifest(dir.Path));
+    }
+
+    [Fact]
+    public void Newlines_are_translated_inside_strings_too()
+    {
+        // A newline right after the opening delimiter is the one TOML trims; unread, it is a lone CR.
+        const string text = "file = \"\"\"\r{name}.sql\"\"\"\rbase = \"flat\"\r";
+        using var dir = new TempDir();
+        var file = dir.Write("lay.toml", text);
+        dir.Write(Layout.ManifestName, text);
+        Assert.Equal("{name}.sql", Layout.Load(file).FileTemplate);
+        Assert.Equal("{name}.sql", Layout.LoadManifest(dir.Path)!.FileTemplate);
+    }
+
+    [Fact]
+    public void FromToml_keeps_a_lone_CR_like_tomllib_loads()
+    {
+        // The translation belongs to the file readers only. tomllib.loads() refuses a lone CR in the
+        // text it is given ("Expected newline or end of document after a statement"), and so does FromToml.
+        Assert.StartsWith("<manual>: Invalid \\r not followed by \\n", Refused("base = \"flat\"\r[dirs]\r").Message);
     }
 
     // ---- helpers ----

@@ -19,9 +19,11 @@ internal sealed class TomlDocumentException(string message, int line = 0, int co
 }
 
 /// <summary>
-/// Reads a TOML document into nested tables the way Python's tomllib did for fb-dump 1.x. layout.py
-/// handed tomllib's output straight to from_dict, so the shape of the result and — above all — the
-/// rules against redefining a key have to be the same. This is the document-building half of
+/// Reads a TOML document into nested tables the way Python's tomllib did for fb-dump 1.x — a superset of
+/// what tomllib accepted, EXCEPT for the labelled known divergences (the <c>Known_divergence_</c> tests
+/// in LayoutTomlTests), where the two differ in either direction. layout.py handed tomllib's output
+/// straight to from_dict, so the shape of the result and — above all — the rules against redefining a
+/// key have to be the same. This is the document-building half of
 /// <c>tomllib/_parser.py</c> (<c>loads</c>, <c>Flags</c>, <c>NestedDict</c>, <c>create_dict_rule</c>,
 /// <c>create_list_rule</c>, <c>key_value_rule</c>, <c>parse_inline_table</c>), running over Tomlyn's
 /// syntax tree: Tomlyn 2.11's own semantic check lets a "[header]" through when the key it redefines

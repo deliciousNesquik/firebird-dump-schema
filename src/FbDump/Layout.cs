@@ -184,15 +184,19 @@ public sealed record Layout(
     private static readonly UTF8Encoding Utf8Strict = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
     private static readonly byte[] Utf8Bom = [0xEF, 0xBB, 0xBF];
 
-    // layout.py reads layout files as utf-8-sig: a leading byte-order mark is dropped, and anything
-    // else that is not valid UTF-8 is a refusal (Python: UnicodeDecodeError → LayoutError).
+    // layout.py reads layout files in text mode (Path.read_text(encoding="utf-8-sig")): a leading
+    // byte-order mark is dropped, "\r\n" and a lone "\r" both arrive as "\n", and anything else that is
+    // not valid UTF-8 is a refusal (Python: UnicodeDecodeError → LayoutError). Only the file readers
+    // translate newlines; FromToml keeps tomllib.loads() semantics and refuses a lone "\r" itself.
     private static string ReadText(string path)
     {
         var bytes = File.ReadAllBytes(path);
         var start = bytes.AsSpan().StartsWith(Utf8Bom) ? Utf8Bom.Length : 0;
         try
         {
-            return Utf8Strict.GetString(bytes, start, bytes.Length - start);
+            return Utf8Strict.GetString(bytes, start, bytes.Length - start)
+                .Replace("\r\n", "\n")
+                .Replace('\r', '\n');
         }
         catch (DecoderFallbackException ex)
         {
