@@ -129,8 +129,15 @@ public class LayoutTests
     {
         // The {type} value is CategoryKeys[(int)key]; if either side is reordered, or a member
         // is added on one side only, this must fail loudly instead of shifting every category.
+        // The strings are compared against the pinned canonical names: indexing CategoryKeys by
+        // the enum positions would make the assertion vacuous (it always yields CategoryKeys,
+        // so it would pass no matter what order the strings are in).
         Assert.Equal(12, (int)CategoryKey.Trigger);
         Assert.Equal(13, Layout.CategoryKeys.Length);
-        Assert.Equal(Layout.CategoryKeys, Enum.GetValues<CategoryKey>().Select(k => Layout.CategoryKeys[(int)k]));
+        Assert.Equal(new[]
+        {
+            "role", "collation", "external_function", "generator", "exception", "domain",
+            "table", "index", "function", "view", "procedure", "package", "trigger",
+        }, Layout.CategoryKeys);
     }
 }

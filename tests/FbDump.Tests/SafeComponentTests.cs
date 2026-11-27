@@ -25,6 +25,7 @@ public class SafeComponentTests
     [InlineData("com1", "com1_")]         // the stem check is case-insensitive
     [InlineData("Счёт", "Счёт")]
     [InlineData("x.", "x")]
+    [InlineData("...", "_")]              // dots-only: TrimEnd empties it, the empty→'_' fallback fires (layout.py:88)
     // U+001C..U+001F are whitespace for Python's str.strip() (but not for char.IsWhiteSpace):
     // they are trimmed before mapping, so "\u001ca." loses the leading char AND the trailing dot.
     [InlineData("\u001ca.", "a")]
