@@ -9,6 +9,17 @@
   </PropertyGroup>
 
   <!--
+    Syntax reader for layout files and tree manifests. Only the plain parser is used (SyntaxParser): the
+    library's model deserializer is reflection-based or needs a source-generated context, and neither it
+    nor its semantic check rejects every redefinition tomllib did — TomlDocument.cs builds the tables
+    itself, with tomllib's rules. Tomlyn 2.x reads TOML 1.1, a superset of the TOML 1.0 that Python's
+    tomllib read in fb-dump 1.x.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Tomlyn" Version="2.11.1" />
+  </ItemGroup>
+
+  <!--
     NativeAOT compiler and runtime packs, used only by `dotnet publish -p:PublishAot=true`.
     The SDK pinned in global.json resolves Microsoft.DotNet.ILCompiler 10.0.9, which is affected by
     GHSA-p3jp-9v83-76w9 (CVE-2026-111497, Brotli decoder); with TreatWarningsAsErrors its NU1903 fails the restore.

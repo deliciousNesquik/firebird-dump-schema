@@ -107,10 +107,11 @@ public class LayoutTests
     }
 
     [Fact]
-    public void Unknown_preset_names_are_rejected_like_layout_error()
+    public void Unknown_preset_names_are_rejected_with_the_layout_error()
     {
-        var ex = Assert.Throws<ArgumentException>(() => Layout.Preset("nope"));
-        Assert.Contains("unknown layout preset 'nope'", ex.Message);
+        // One exception type for every layout refusal, like Python's single LayoutError.
+        var ex = Assert.Throws<LayoutException>(() => Layout.Preset("nope"));
+        Assert.Equal("unknown layout preset 'nope'; choose from numbered, plain, flat", ex.Message);
     }
 
     // -- Controller rulings carried from the Task 5 review (Task 6) --
@@ -131,8 +132,10 @@ public class LayoutTests
         // is added on one side only, this must fail loudly instead of shifting every category.
         // The strings are compared against the pinned canonical names: indexing CategoryKeys by
         // the enum positions would make the assertion vacuous (it always yields CategoryKeys,
-        // so it would pass no matter what order the strings are in).
+        // so it would pass no matter what order the strings are in). The member count is pinned
+        // too, or an extra enum member alone would go unnoticed.
         Assert.Equal(12, (int)CategoryKey.Trigger);
+        Assert.Equal(13, Enum.GetValues<CategoryKey>().Length);
         Assert.Equal(13, Layout.CategoryKeys.Length);
         Assert.Equal(new[]
         {
