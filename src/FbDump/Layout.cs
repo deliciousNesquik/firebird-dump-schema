@@ -211,8 +211,8 @@ public sealed record Layout(
 
     /// <summary>
     /// A value as a TOML basic string. The quote, the backslash, the control characters and DEL are
-    /// escaped; every other character is written as it is. The manifest writes its values this way, and
-    /// a refusal names a value this way, so that quotes or line breaks in it cannot break the line.
+    /// escaped; Unicode line separators (U+0085, U+2028, U+2029) pass through as they are. The
+    /// manifest writes its values this way, and a refusal names a value this way.
     /// </summary>
     internal static string Quote(string value)
     {
@@ -304,7 +304,7 @@ public sealed record Layout(
     /// </summary>
     public static string SafeComponent(string name)
     {
-        var stripped = StripEnds(name);
+        var stripped = name.Trim();
         var sb = new StringBuilder(stripped.Length);
         foreach (var ch in stripped)
             sb.Append(UnsafeChars.Contains(ch) || ch < ' ' ? '_' : ch);
@@ -380,20 +380,4 @@ public sealed record Layout(
         "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
     };
-
-    // The ends of a name are trimmed of whitespace. U+001C..U+001F count as whitespace here too, although
-    // char.IsWhiteSpace does not say so: they are dropped like a space would be, not mapped to '_'.
-    private static string StripEnds(string value)
-    {
-        var start = 0;
-        var end = value.Length;
-        while (start < end && IsEndWhitespace(value[start]))
-            start++;
-        while (end > start && IsEndWhitespace(value[end - 1]))
-            end--;
-        return value[start..end];
-    }
-
-    private static bool IsEndWhitespace(char c) =>
-        char.IsWhiteSpace(c) || (c >= '\u001c' && c <= '\u001f');
 }

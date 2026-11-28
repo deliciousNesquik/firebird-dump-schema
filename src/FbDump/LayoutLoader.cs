@@ -29,7 +29,7 @@ public static class LayoutLoader
         }
         if (!File.Exists(spec))
         {
-            throw new LayoutException($"layout \"{spec}\" is neither a preset ({Layout.PresetNames}) nor an existing file");
+            throw new LayoutException($"layout {Layout.Quote(spec)} is neither a preset ({Layout.PresetNames}) nor an existing file");
         }
         return FromToml(ReadText(spec), spec);
     }
@@ -159,7 +159,7 @@ public static class LayoutLoader
             var index = Array.IndexOf(Layout.CategoryKeys, key);
             if (index < 0)
             {
-                throw new LayoutException($"{where}: unknown category \"{key}\"; known: {string.Join(", ", Layout.CategoryKeys)}");
+                throw new LayoutException($"{where}: unknown category {Layout.Quote(key)}; known: {string.Join(", ", Layout.CategoryKeys)}");
             }
             if (item is not string text)
             {
@@ -275,9 +275,9 @@ public static class LayoutLoader
     // How the messages spell the set.
     private const string UnsafeList = ": * ? \" < > |";
 
-    // A value as a message names it: a string as a quoted TOML string — quotes, backslashes, line breaks
-    // and control characters escaped, so the message stays one line — numbers and booleans as written, a
-    // container or a date by what it is.
+    // A value as a message names it: a string as a quoted TOML string — quotes, backslashes and
+    // control characters escaped; Unicode line separators pass through — numbers and booleans as
+    // written, a container or a date by what it is.
     private static string Describe(object? value) => value switch
     {
         string text => Layout.Quote(text),

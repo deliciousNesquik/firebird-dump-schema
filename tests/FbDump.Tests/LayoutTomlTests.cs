@@ -370,6 +370,15 @@ public class LayoutTomlTests
             Refused($"[dirs]\n\"{key}\" = \"X\"\n").Message);
 
     [Fact]
+    public void An_unknown_category_is_reported_escaped()
+    {
+        // The key is a user string: it is quoted like any other value in a refusal, so a quote or a
+        // line break in it arrives escaped, not raw.
+        Assert.Equal("<manual>: [dirs]: unknown category \"a\\\"b\\n\"; known: " + KnownCategories,
+            Refused("[dirs]\n\"a\\\"b\\n\" = \"X\"\n").Message);
+    }
+
+    [Fact]
     public void Every_syntax_for_a_table_works_the_same()
     {
         // A dotted key, a header and an inline table all produce the same [dirs] table.
@@ -803,7 +812,7 @@ public class LayoutTomlTests
     }
 
     [Fact]
-    public void LoadManifest_refuses_a_manifest_from_a_newer_fb_dump()
+    public void LoadManifest_refuses_a_manifest_from_a_newer_manifest()
     {
         using var dir = new TempDirectory();
         dir.Write(Layout.ManifestName, "version = 2\n");

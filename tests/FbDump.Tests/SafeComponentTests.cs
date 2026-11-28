@@ -23,10 +23,10 @@ public class SafeComponentTests
     [InlineData("Счёт", "Счёт")]
     [InlineData("x.", "x")]
     [InlineData("...", "_")]              // dots only: the trailing dots are dropped, and the empty result becomes '_'
-    // U+001C..U+001F are trimmed from the ends like whitespace, although char.IsWhiteSpace does not count
-    // them: "\u001ca." loses the leading character and the trailing dot.
-    [InlineData("\u001ca.", "a")]
-    [InlineData("\u001c\u001c.", "_")]
+    // U+001C..U+001F are control characters, not whitespace: the ends-trim leaves them and the
+    // character mapping turns them into '_' like any other control character.
+    [InlineData("\u001ca.", "_a")]
+    [InlineData("\u001c\u001c.", "__")]
     // DEL (127) is not in the unsafe set and not < 32, so it passes through:
     [InlineData("a\u007fb", "a\u007fb")]
     public void Makes_a_name_safe_as_one_file_name_component(string raw, string expected) =>

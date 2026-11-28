@@ -113,8 +113,8 @@ internal static class LayoutToml
 
         /// <summary>
         /// The start of the escape sequence that the end of <paramref name="text"/> cuts off, or null when
-        /// the text does not end in one: a lone backslash, <c>\u</c> with fewer than four hexadecimal
-        /// digits, or <c>\U</c> with fewer than eight.
+        /// the text does not end in one: a lone backslash, or <c>\u</c>/<c>\U</c> with fewer hexadecimal
+        /// digits than the escape takes.
         /// </summary>
         public static Spot? CutOffEscape(string text)
         {
@@ -144,8 +144,10 @@ internal static class LayoutToml
             return new Spot(line, column);
         }
 
-        // Whether what follows the backslash is cut off: an escape marker and no more digits than it takes.
-        // (Whenever the lexer throws, the digits are hexadecimal: a wrong one is a diagnostic instead.)
+        // Whether what follows the backslash is cut off: an escape marker and no more digits than the
+        // escape takes. The bound is inclusive, so a complete escape matches too — but the lexer never
+        // throws on one: on the throw path the digits are always fewer than the escape takes. (Whenever
+        // the lexer throws, the digits are hexadecimal: a wrong one is a diagnostic instead.)
         private static bool IsCutOff(ReadOnlySpan<char> rest) =>
             rest.Length == 0 || (rest[0] is 'u' or 'U' && rest.Length <= (rest[0] == 'u' ? 5 : 9));
     }
