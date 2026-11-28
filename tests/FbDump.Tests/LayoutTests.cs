@@ -183,7 +183,7 @@ public class LayoutTests
     public void A_loaded_layout_equals_the_preset_it_describes()
     {
         // An empty document means the numbered preset.
-        Assert.Equal(Layout.Preset("numbered"), Layout.FromToml("", "<manual>"));
+        Assert.Equal(Layout.Preset("numbered"), LayoutLoader.FromToml("", "<manual>"));
         Assert.NotEqual(Layout.Preset("numbered"), Layout.Preset("plain"));
         Assert.True(Layout.Preset("numbered") != Layout.Preset("plain"));
     }
@@ -231,8 +231,8 @@ public class LayoutTests
     [Fact]
     public void The_order_of_overrides_does_not_change_equality_but_does_change_the_manifest()
     {
-        var triggerFirst = Layout.FromToml("[files]\ntrigger = \"{name}.t.sql\"\nindex = \"{name}.i.sql\"\n", "<manual>");
-        var indexFirst = Layout.FromToml("[files]\nindex = \"{name}.i.sql\"\ntrigger = \"{name}.t.sql\"\n", "<manual>");
+        var triggerFirst = LayoutLoader.FromToml("[files]\ntrigger = \"{name}.t.sql\"\nindex = \"{name}.i.sql\"\n", "<manual>");
+        var indexFirst = LayoutLoader.FromToml("[files]\nindex = \"{name}.i.sql\"\ntrigger = \"{name}.t.sql\"\n", "<manual>");
 
         // The content is the same, whatever the order — and so is the hash...
         Assert.Equal(triggerFirst, indexFirst);

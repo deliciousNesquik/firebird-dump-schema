@@ -78,8 +78,8 @@ public class LayoutManifestTests
     [Fact]
     public void Overrides_appear_under_files_in_the_order_they_were_given()
     {
-        var triggerFirst = Layout.FromToml("[files]\ntrigger = \"{name}.t.sql\"\nindex = \"{name}.i.sql\"\n", "<manual>");
-        var indexFirst = Layout.FromToml("[files]\nindex = \"{name}.i.sql\"\ntrigger = \"{name}.t.sql\"\n", "<manual>");
+        var triggerFirst = LayoutLoader.FromToml("[files]\ntrigger = \"{name}.t.sql\"\nindex = \"{name}.i.sql\"\n", "<manual>");
+        var indexFirst = LayoutLoader.FromToml("[files]\nindex = \"{name}.i.sql\"\ntrigger = \"{name}.t.sql\"\n", "<manual>");
 
         Assert.EndsWith("\n\n[files]\ntrigger = \"{name}.t.sql\"\nindex = \"{name}.i.sql\"\n", triggerFirst.ToToml());
         Assert.EndsWith("\n\n[files]\nindex = \"{name}.i.sql\"\ntrigger = \"{name}.t.sql\"\n", indexFirst.ToToml());
@@ -109,10 +109,10 @@ public class LayoutManifestTests
     [Fact]
     public void The_same_layout_gives_the_same_text_every_time()
     {
-        var layout = Layout.FromToml("base = \"plain\"\n[files]\nindex = \"{name}.index.sql\"\n", "<manual>");
+        var layout = LayoutLoader.FromToml("base = \"plain\"\n[files]\nindex = \"{name}.index.sql\"\n", "<manual>");
         var first = layout.ToToml();
         Assert.Equal(first, layout.ToToml());
-        Assert.Equal(first, Layout.FromToml("base = \"plain\"\n[files]\nindex = \"{name}.index.sql\"\n", "<manual>").ToToml());
+        Assert.Equal(first, LayoutLoader.FromToml("base = \"plain\"\n[files]\nindex = \"{name}.index.sql\"\n", "<manual>").ToToml());
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public class LayoutManifestTests
             Layout.Preset("numbered"),
             Layout.Preset("plain"),
             Layout.Preset("flat"),
-            Layout.FromToml(Fixture("layout-custom.toml"), "<fixture>"),
+            LayoutLoader.FromToml(Fixture("layout-custom.toml"), "<fixture>"),
             new Layout(Layout.Preset("plain").Dirs, "a\rb\r\n", null, "c\rd.sql"),
         };
         foreach (var layout in layouts)
@@ -193,10 +193,10 @@ public class LayoutManifestTests
     [MemberData(nameof(RoundTripDocuments))]
     public void A_written_manifest_loads_back_as_the_same_layout_and_the_same_text(string document)
     {
-        var layout = Layout.FromToml(document, "<document>");
+        var layout = LayoutLoader.FromToml(document, "<document>");
         var text = layout.ToToml();
 
-        var reloaded = Layout.FromToml(text, "<roundtrip>");
+        var reloaded = LayoutLoader.FromToml(text, "<roundtrip>");
         Assert.Equal(layout, reloaded);
         Assert.Equal(text, reloaded.ToToml());
     }
@@ -206,10 +206,10 @@ public class LayoutManifestTests
     {
         // Validation lets U+007F through, and a basic string may not carry it: escaped, the manifest is one
         // fb-dump can read again (1.x wrote it raw and then refused its own manifest).
-        var layout = Layout.FromToml("file = \"{name}\\u007F.sql\"\ndatabase = \"D\\u007F.sql\"\n[dirs]\ntable = \"T\\u007F\"\n", "<document>");
+        var layout = LayoutLoader.FromToml("file = \"{name}\\u007F.sql\"\ndatabase = \"D\\u007F.sql\"\n[dirs]\ntable = \"T\\u007F\"\n", "<document>");
         var text = layout.ToToml();
         Assert.Contains("\\u007f", text);
-        Assert.Equal(layout, Layout.FromToml(text, "<roundtrip>"));
+        Assert.Equal(layout, LayoutLoader.FromToml(text, "<roundtrip>"));
     }
 
     // ---- manifests fb-dump 1.x wrote: they must load ----
@@ -232,12 +232,12 @@ public class LayoutManifestTests
     [Theory]
     [MemberData(nameof(PresetManifests))]
     public void A_manifest_1x_wrote_for_a_preset_loads_as_that_preset(string fixture, string preset) =>
-        Assert.Equal(Layout.Preset(preset), Layout.FromToml(Fixture(fixture), fixture));
+        Assert.Equal(Layout.Preset(preset), LayoutLoader.FromToml(Fixture(fixture), fixture));
 
     [Fact]
     public void A_manifest_1x_wrote_for_a_custom_layout_loads_with_its_directories_and_overrides()
     {
-        var layout = Layout.FromToml(Fixture("layout-custom.toml"), "layout-custom.toml");
+        var layout = LayoutLoader.FromToml(Fixture("layout-custom.toml"), "layout-custom.toml");
 
         Assert.Equal("Tables", layout.Dirs[CategoryKey.Table]);
         Assert.Equal("Tables/Indices", layout.Dirs[CategoryKey.Index]);
@@ -258,7 +258,7 @@ public class LayoutManifestTests
         using var tree = new TempDirectory();
         tree.Copy(FixturePath(fixture), Layout.ManifestName);
 
-        Assert.Equal(Layout.FromToml(Fixture(fixture), fixture), Layout.LoadManifest(tree.Path));
+        Assert.Equal(LayoutLoader.FromToml(Fixture(fixture), fixture), LayoutLoader.LoadManifest(tree.Path));
     }
 
     [Fact]
@@ -286,7 +286,7 @@ public class LayoutManifestTests
 
             [files]
             index = "{name}.index.sql"
-            """ + "\n", Layout.FromToml(Fixture("layout-custom.toml"), "<fixture>").ToToml());
+            """ + "\n", LayoutLoader.FromToml(Fixture("layout-custom.toml"), "<fixture>").ToToml());
     }
 
     // ---- helpers ----

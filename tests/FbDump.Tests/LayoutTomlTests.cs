@@ -35,7 +35,7 @@ public class LayoutTomlTests
     [Fact]
     public void Readme_example_parses_to_the_expected_layout()
     {
-        var layout = Layout.FromToml(Readme, Manual);
+        var layout = LayoutLoader.FromToml(Readme, Manual);
 
         // Mentioned categories take their directory, the rest keep the base preset's.
         Assert.Equal(new Dictionary<CategoryKey, string>
@@ -78,7 +78,7 @@ public class LayoutTomlTests
     [Fact]
     public void The_source_names_the_document_in_every_message()
     {
-        var ex = Assert.Throws<LayoutException>(() => Layout.FromToml("version = 2", "lay.toml"));
+        var ex = Assert.Throws<LayoutException>(() => LayoutLoader.FromToml("version = 2", "lay.toml"));
         Assert.Equal("lay.toml: layout version 2 is not supported by this fb-dump (expected 1)", ex.Message);
     }
 
@@ -87,7 +87,7 @@ public class LayoutTomlTests
     [Fact]
     public void Custom_layout_russian_and_nested()
     {
-        var layout = Layout.FromToml(
+        var layout = LayoutLoader.FromToml(
             """
             base = "plain"
             database = "БАЗА.sql"
@@ -111,7 +111,7 @@ public class LayoutTomlTests
     [Fact]
     public void Dir_normalisation()
     {
-        var layout = Layout.FromToml("[dirs]\ntable = \"a//b/\"\nview = '.\\c'\n", Manual);
+        var layout = LayoutLoader.FromToml("[dirs]\ntable = \"a//b/\"\nview = '.\\c'\n", Manual);
         Assert.Equal("a/b", layout.Dirs[CategoryKey.Table]);
         Assert.Equal("c", layout.Dirs[CategoryKey.View]);
     }
@@ -137,7 +137,7 @@ public class LayoutTomlTests
     {
         // test_layout.py::test_toml_round_trip_with_unicode (the loading half; the manifest round trip is
         // LayoutManifestTests.A_written_manifest_loads_back_as_the_same_layout_and_the_same_text)
-        var layout = Layout.FromToml(
+        var layout = LayoutLoader.FromToml(
             """
             base = "plain"
 
@@ -156,9 +156,9 @@ public class LayoutTomlTests
     public void An_empty_document_is_the_numbered_preset()
     {
         // test_layout.py::test_layout_equality_is_structural: from_dict({}, "t") == preset("numbered").
-        AssertLayoutEquals(Layout.Preset("numbered"), Layout.FromToml("", Manual));
-        AssertLayoutEquals(Layout.Preset("numbered"), Layout.FromToml("# only a comment\n", Manual));
-        AssertLayoutEquals(Layout.Preset("numbered"), Layout.FromToml("base = \"numbered\"\nversion = 1\n", Manual));
+        AssertLayoutEquals(Layout.Preset("numbered"), LayoutLoader.FromToml("", Manual));
+        AssertLayoutEquals(Layout.Preset("numbered"), LayoutLoader.FromToml("# only a comment\n", Manual));
+        AssertLayoutEquals(Layout.Preset("numbered"), LayoutLoader.FromToml("base = \"numbered\"\nversion = 1\n", Manual));
     }
 
     // ---- ports of the Python suite: tests/test_review_fixes.py ----
@@ -176,7 +176,7 @@ public class LayoutTomlTests
     [InlineData("database = \"C:DB.sql\"")]
     [InlineData("database = \"DB?.sql\"")]
     public void Paths_that_escape_or_break_are_rejected(string toml) =>
-        Assert.Throws<LayoutException>(() => Layout.FromToml(toml, Manual));
+        Assert.Throws<LayoutException>(() => LayoutLoader.FromToml(toml, Manual));
 
     [Fact]
     public void Layout_file_with_bom_loads()
@@ -184,10 +184,10 @@ public class LayoutTomlTests
         // test_review_fixes.py::test_layout_file_with_bom_loads: files are read as utf-8-sig.
         using var dir = new TempDir();
         var file = dir.Write("lay.toml", "\uFEFFbase = \"flat\"\n");
-        AssertLayoutEquals(Layout.Preset("flat"), Layout.Load(file));
+        AssertLayoutEquals(Layout.Preset("flat"), LayoutLoader.Load(file));
 
         dir.Write(Layout.ManifestName, "\uFEFFbase = \"plain\"\n");
-        AssertLayoutEquals(Layout.Preset("plain"), Layout.LoadManifest(dir.Path));
+        AssertLayoutEquals(Layout.Preset("plain"), LayoutLoader.LoadManifest(dir.Path));
     }
 
     // ---- ports of the Python suite: tests/test_units.py and test_expertise_fixes.py ----
@@ -197,14 +197,14 @@ public class LayoutTomlTests
     {
         using var dir = new TempDir();
         dir.Write(Layout.ManifestName, "= broken");
-        var ex = Assert.Throws<LayoutException>(() => Layout.LoadManifest(dir.Path));
+        var ex = Assert.Throws<LayoutException>(() => LayoutLoader.LoadManifest(dir.Path));
         Assert.StartsWith(Path.Combine(dir.Path, Layout.ManifestName) + ": ", ex.Message);
     }
 
     [Fact]
     public void Layout_edge_validation()
     {
-        Assert.Equal("10_VIEWS/view-V.sql", Layout.FromToml("[files]\nview = \"{type}-{name}.sql\"\n", Manual)
+        Assert.Equal("10_VIEWS/view-V.sql", LayoutLoader.FromToml("[files]\nview = \"{type}-{name}.sql\"\n", Manual)
             .PathFor(CategoryKey.View, "V"));
         Assert.Contains("files.table must be a non-empty string",
             Refused("[files]\ntable = \"\"").Message);
@@ -216,7 +216,7 @@ public class LayoutTomlTests
     public void Base_plain_with_version_2_is_refused_mentioning_the_version()
     {
         // test_expertise_fixes.py:238-241
-        var ex = Assert.Throws<LayoutException>(() => Layout.FromToml("base = \"plain\"\nversion = 2\n", Manual));
+        var ex = Assert.Throws<LayoutException>(() => LayoutLoader.FromToml("base = \"plain\"\nversion = 2\n", Manual));
         Assert.Contains("version", ex.Message);
     }
 
@@ -229,7 +229,7 @@ public class LayoutTomlTests
     [InlineData("version = 1.0")]
     [InlineData("version = true")]
     public void Accepted_versions(string toml) =>
-        AssertLayoutEquals(Layout.Preset("numbered"), Layout.FromToml(toml, Manual));
+        AssertLayoutEquals(Layout.Preset("numbered"), LayoutLoader.FromToml(toml, Manual));
 
     [Theory]
     [InlineData("version = 0", "layout version 0 is not supported")]
@@ -245,18 +245,18 @@ public class LayoutTomlTests
     [Fact]
     public void Default_base_is_numbered_and_base_flat_keeps_its_template()
     {
-        var flat = Layout.FromToml("base = \"flat\"\n", Manual);
+        var flat = LayoutLoader.FromToml("base = \"flat\"\n", Manual);
         Assert.Equal("{name}.{type}.sql", flat.FileTemplate);
         Assert.Equal("ACCOUNT.table.sql", flat.PathFor(CategoryKey.Table, "ACCOUNT"));
 
         // An explicit file replaces the base's template for every category without an override.
-        flat = Layout.FromToml("base = \"flat\"\nfile = \"{name}.sql\"\n", Manual);
+        flat = LayoutLoader.FromToml("base = \"flat\"\nfile = \"{name}.sql\"\n", Manual);
         Assert.Equal("{name}.sql", flat.FileTemplate);
         Assert.Null(flat.FileOverrides);
         Assert.Equal("ACCOUNT.sql", flat.PathFor(CategoryKey.Table, "ACCOUNT"));
 
         // ...and an explicit directory moves one category only.
-        flat = Layout.FromToml("base = \"flat\"\n[dirs]\ntable = \"X\"\n", Manual);
+        flat = LayoutLoader.FromToml("base = \"flat\"\n[dirs]\ntable = \"X\"\n", Manual);
         Assert.Equal("X/ACCOUNT.table.sql", flat.PathFor(CategoryKey.Table, "ACCOUNT"));
         Assert.Equal("R.role.sql", flat.PathFor(CategoryKey.Role, "R"));
     }
@@ -294,7 +294,7 @@ public class LayoutTomlTests
     [InlineData("NUL.txt", "NUL.txt")]
     [InlineData("Таблицы/Индексы", "Таблицы/Индексы")]
     public void Accepted_directories_are_normalised(string value, string expected) =>
-        Assert.Equal(expected, Layout.FromToml($"[dirs]\ntable = '{value}'\n", Manual).Dirs[CategoryKey.Table]);
+        Assert.Equal(expected, LayoutLoader.FromToml($"[dirs]\ntable = '{value}'\n", Manual).Dirs[CategoryKey.Table]);
 
     [Theory]
     [InlineData("/abs")]                  // absolute
@@ -364,7 +364,7 @@ public class LayoutTomlTests
         Assert.Equal(message, Refused("[dirs]\ntables = \"X\"\n").Message);
         Assert.Equal(message, Refused("dirs.tables = \"X\"\n").Message);
         Assert.Equal(message, Refused("dirs = { tables = \"X\" }\n").Message);
-        Assert.Equal("X/ACC.sql", Layout.FromToml("dirs.table = \"X\"\n", Manual).PathFor(CategoryKey.Table, "ACC"));
+        Assert.Equal("X/ACC.sql", LayoutLoader.FromToml("dirs.table = \"X\"\n", Manual).PathFor(CategoryKey.Table, "ACC"));
     }
 
     // ---- file and [files]: templates take the bare {name} and {type} placeholders only ----
@@ -386,7 +386,7 @@ public class LayoutTomlTests
     [InlineData("{name:}", "{name:}", "07_TABLES/X")]
     public void Accepted_templates(string toml, string template, string path)
     {
-        var layout = Layout.FromToml($"file = \"{toml}\"\n", Manual);
+        var layout = LayoutLoader.FromToml($"file = \"{toml}\"\n", Manual);
         Assert.Equal(template, layout.FileTemplate);
         Assert.Equal(path, layout.PathFor(CategoryKey.Table, "X"));
     }
@@ -396,14 +396,14 @@ public class LayoutTomlTests
     {
         // str.format treats "{name:}" as "{name}", and layout.py:260 lets it through (`if spec or
         // conversion`) — so PathFor must fill it instead of leaving the braces in a file name.
-        var layout = Layout.FromToml("base = \"flat\"\nfile = \"{name:}.{type:}.sql\"\n", Manual);
+        var layout = LayoutLoader.FromToml("base = \"flat\"\nfile = \"{name:}.{type:}.sql\"\n", Manual);
         Assert.Equal("{name:}.{type:}.sql", layout.FileTemplate);
         Assert.Equal("ACC.table.sql", layout.PathFor(CategoryKey.Table, "ACC"));
     }
 
     [Fact]
     public void Toml_string_kinds_give_the_same_template() =>
-        Assert.Equal("{name}.sql", Layout.FromToml("file = '{name}.sql'\n", Manual).FileTemplate);
+        Assert.Equal("{name}.sql", LayoutLoader.FromToml("file = '{name}.sql'\n", Manual).FileTemplate);
 
     [Theory]
     [InlineData("file = \"\"", "file must be a non-empty string")]
@@ -446,7 +446,7 @@ public class LayoutTomlTests
     [Fact]
     public void Files_overrides_take_the_same_rules_as_dirs_and_file()
     {
-        var layout = Layout.FromToml("[files]\nindex = \"{name}.index.sql\"\n", Manual);
+        var layout = LayoutLoader.FromToml("[files]\nindex = \"{name}.index.sql\"\n", Manual);
         Assert.Equal("08_INDICES/IX.index.sql", layout.PathFor(CategoryKey.Index, "IX"));
         Assert.Equal("07_TABLES/X.sql", layout.PathFor(CategoryKey.Table, "X"));
 
@@ -469,7 +469,7 @@ public class LayoutTomlTests
     {
         // layout.py:144 writes [files] back in dict order, which for a loaded layout is the document
         // order — the manifest writes it back in that order (LayoutManifestTests).
-        var layout = Layout.FromToml("[files]\ntrigger = \"{name}.t.sql\"\nindex = \"{name}.i.sql\"\n", Manual);
+        var layout = LayoutLoader.FromToml("[files]\ntrigger = \"{name}.t.sql\"\nindex = \"{name}.i.sql\"\n", Manual);
         Assert.Equal(new[] { CategoryKey.Trigger, CategoryKey.Index }, layout.FileOverrides!.Keys.ToArray());
     }
 
@@ -480,7 +480,7 @@ public class LayoutTomlTests
     [InlineData("DB.sql")]
     [InlineData("a.b.c")]
     public void Accepted_database_names(string name) =>
-        Assert.Equal(name, Layout.FromToml($"database = \"{name}\"\n", Manual).DatabaseFile);
+        Assert.Equal(name, LayoutLoader.FromToml($"database = \"{name}\"\n", Manual).DatabaseFile);
 
     [Theory]
     [InlineData("database = \"\"")]
@@ -503,7 +503,7 @@ public class LayoutTomlTests
 
     [Fact]
     public void Every_allowed_key_can_be_present() => AssertLayoutEquals(Layout.Preset("plain"),
-        Layout.FromToml("version = 1\nbase = \"plain\"\nfile = \"{name}.sql\"\ndatabase = \"DATABASE.sql\"\n\n[dirs]\n\n[files]\n", Manual));
+        LayoutLoader.FromToml("version = 1\nbase = \"plain\"\nfile = \"{name}.sql\"\ndatabase = \"DATABASE.sql\"\n\n[dirs]\n\n[files]\n", Manual));
 
     [Theory]
     [InlineData("[dirz]", "unknown keys: dirz")]
@@ -595,7 +595,7 @@ public class LayoutTomlTests
         // character, so tomllib loads this as "{name}.sql". Tomlyn 2.11 wants the backslash to be the
         // last character before the newline and refuses it. Layout files effectively never contain
         // multi-line strings and the failure is a clean refusal, so this is left as it is.
-        var ex = Assert.Throws<LayoutException>(() => Layout.FromToml("file = \"\"\"{name}\\ \n.sql\"\"\"\n", Manual));
+        var ex = Assert.Throws<LayoutException>(() => LayoutLoader.FromToml("file = \"\"\"{name}\\ \n.sql\"\"\"\n", Manual));
         Assert.StartsWith("<manual>: Invalid escape `\\`. It must skip at least one line.", ex.Message);
     }
 
@@ -606,7 +606,7 @@ public class LayoutTomlTests
         // refuses it in a single-line basic string ("Unescaped '\' in a string"). Tomlyn 2.11 reads it
         // as the multi-line form, so the port accepts a document fb-dump 1.x refused — and builds the
         // layout 1.x built from the equivalent multi-line string.
-        var layout = Layout.FromToml("file = \"{name}\\\n.sql\"\n", Manual);
+        var layout = LayoutLoader.FromToml("file = \"{name}\\\n.sql\"\n", Manual);
         Assert.Equal("{name}.sql", layout.FileTemplate);
         Assert.Equal("07_TABLES/X.sql", layout.PathFor(CategoryKey.Table, "X"));
     }
@@ -614,18 +614,18 @@ public class LayoutTomlTests
     // ---- Load: a preset name or a TOML file ----
 
     [Fact]
-    public void Load_accepts_a_preset_name() => AssertLayoutEquals(Layout.Preset("flat"), Layout.Load("flat"));
+    public void Load_accepts_a_preset_name() => AssertLayoutEquals(Layout.Preset("flat"), LayoutLoader.Load("flat"));
 
     [Fact]
     public void Load_refuses_what_is_neither_a_preset_nor_a_file()
     {
         using var dir = new TempDir();
         Assert.Equal("layout 'does-not-exist' is neither a preset (numbered, plain, flat) nor an existing file",
-            Assert.Throws<LayoutException>(() => Layout.Load("does-not-exist")).Message);
+            Assert.Throws<LayoutException>(() => LayoutLoader.Load("does-not-exist")).Message);
         Assert.Equal("layout '' is neither a preset (numbered, plain, flat) nor an existing file",
-            Assert.Throws<LayoutException>(() => Layout.Load("")).Message);
+            Assert.Throws<LayoutException>(() => LayoutLoader.Load("")).Message);
         Assert.Equal($"layout '{dir.Path}' is neither a preset (numbered, plain, flat) nor an existing file",
-            Assert.Throws<LayoutException>(() => Layout.Load(dir.Path)).Message);
+            Assert.Throws<LayoutException>(() => LayoutLoader.Load(dir.Path)).Message);
     }
 
     [Fact]
@@ -633,7 +633,7 @@ public class LayoutTomlTests
     {
         using var dir = new TempDir();
         var file = dir.Write("lay.toml", "base = \"plain\"\n[dirs]\ntable = \"T\"\n");
-        Assert.Equal("T/X.sql", Layout.Load(file).PathFor(CategoryKey.Table, "X"));
+        Assert.Equal("T/X.sql", LayoutLoader.Load(file).PathFor(CategoryKey.Table, "X"));
     }
 
     [Fact]
@@ -641,9 +641,9 @@ public class LayoutTomlTests
     {
         using var dir = new TempDir();
         var broken = dir.Write("broken.toml", "this is not toml = = =");
-        Assert.StartsWith(broken + ": ", Assert.Throws<LayoutException>(() => Layout.Load(broken)).Message);
+        Assert.StartsWith(broken + ": ", Assert.Throws<LayoutException>(() => LayoutLoader.Load(broken)).Message);
         var unknown = dir.Write("unknown.toml", "foo = 1");
-        Assert.Equal(unknown + ": unknown keys: foo", Assert.Throws<LayoutException>(() => Layout.Load(unknown)).Message);
+        Assert.Equal(unknown + ": unknown keys: foo", Assert.Throws<LayoutException>(() => LayoutLoader.Load(unknown)).Message);
     }
 
     [Fact]
@@ -652,7 +652,7 @@ public class LayoutTomlTests
         using var dir = new TempDir();
         var file = Path.Combine(dir.Path, "latin1.toml");
         File.WriteAllBytes(file, [.. Encoding.UTF8.GetBytes("base = \"flat\" # "), 0xE9]);
-        var ex = Assert.Throws<LayoutException>(() => Layout.Load(file));
+        var ex = Assert.Throws<LayoutException>(() => LayoutLoader.Load(file));
         Assert.StartsWith(file + ": ", ex.Message);
     }
 
@@ -662,10 +662,10 @@ public class LayoutTomlTests
     public void LoadManifest_returns_null_without_a_manifest()
     {
         using var dir = new TempDir();
-        Assert.Null(Layout.LoadManifest(Path.Combine(dir.Path, "no-such-tree")));
-        Assert.Null(Layout.LoadManifest(dir.Path));
+        Assert.Null(LayoutLoader.LoadManifest(Path.Combine(dir.Path, "no-such-tree")));
+        Assert.Null(LayoutLoader.LoadManifest(dir.Path));
         Directory.CreateDirectory(Path.Combine(dir.Path, Layout.ManifestName)); // a directory of that name is not a manifest
-        Assert.Null(Layout.LoadManifest(dir.Path));
+        Assert.Null(LayoutLoader.LoadManifest(dir.Path));
     }
 
     [Fact]
@@ -673,7 +673,7 @@ public class LayoutTomlTests
     {
         using var dir = new TempDir();
         dir.Write(Layout.ManifestName, "base = \"flat\"\n");
-        AssertLayoutEquals(Layout.Preset("flat"), Layout.LoadManifest(dir.Path));
+        AssertLayoutEquals(Layout.Preset("flat"), LayoutLoader.LoadManifest(dir.Path));
     }
 
     [Fact]
@@ -681,7 +681,7 @@ public class LayoutTomlTests
     {
         using var dir = new TempDir();
         dir.Write(Layout.ManifestName, "version = 2\n");
-        var ex = Assert.Throws<LayoutException>(() => Layout.LoadManifest(dir.Path));
+        var ex = Assert.Throws<LayoutException>(() => LayoutLoader.LoadManifest(dir.Path));
         Assert.Equal(Path.Combine(dir.Path, Layout.ManifestName) + ": layout version 2 is not supported by this fb-dump (expected 1)", ex.Message);
     }
 
@@ -709,7 +709,7 @@ public class LayoutTomlTests
         // followed by \n") a file fb-dump 1.x loads. The other file tests write LF only.
         using var dir = new TempDir();
         var file = dir.Write("lay.toml", text);
-        AssertLayoutEquals(Layout.FromToml("base = \"flat\"\n[dirs]\ntable = \"X\"\n", Manual), Layout.Load(file));
+        AssertLayoutEquals(LayoutLoader.FromToml("base = \"flat\"\n[dirs]\ntable = \"X\"\n", Manual), LayoutLoader.Load(file));
     }
 
     [Theory]
@@ -719,7 +719,7 @@ public class LayoutTomlTests
         // layout.py:179 — the manifest is read the same way.
         using var dir = new TempDir();
         dir.Write(Layout.ManifestName, text);
-        AssertLayoutEquals(Layout.FromToml("base = \"flat\"\n[dirs]\ntable = \"X\"\n", Manual), Layout.LoadManifest(dir.Path));
+        AssertLayoutEquals(LayoutLoader.FromToml("base = \"flat\"\n[dirs]\ntable = \"X\"\n", Manual), LayoutLoader.LoadManifest(dir.Path));
     }
 
     [Fact]
@@ -730,8 +730,8 @@ public class LayoutTomlTests
         using var dir = new TempDir();
         var file = dir.Write("lay.toml", text);
         dir.Write(Layout.ManifestName, text);
-        Assert.Equal("{name}.sql", Layout.Load(file).FileTemplate);
-        Assert.Equal("{name}.sql", Layout.LoadManifest(dir.Path)!.FileTemplate);
+        Assert.Equal("{name}.sql", LayoutLoader.Load(file).FileTemplate);
+        Assert.Equal("{name}.sql", LayoutLoader.LoadManifest(dir.Path)!.FileTemplate);
     }
 
     [Fact]
@@ -746,7 +746,7 @@ public class LayoutTomlTests
 
     static LayoutException Refused(string toml, string source = Manual)
     {
-        var ex = Assert.Throws<LayoutException>(() => Layout.FromToml(toml, source));
+        var ex = Assert.Throws<LayoutException>(() => LayoutLoader.FromToml(toml, source));
         Assert.StartsWith(source + ": ", ex.Message);
         return ex;
     }
