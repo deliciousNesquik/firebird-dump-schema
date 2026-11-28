@@ -9,8 +9,8 @@ namespace FbDump;
 /// every routine is first created as a header with an empty body (a stub), which breaks call
 /// cycles without a dependency graph — CHECKs, views, expression indices and real bodies may call
 /// routines, so they follow the stubs; DDL triggers come dead last because, once created, they
-/// fire on every statement that follows. Port of <c>fb_dump/model.py::Phase</c> (IntEnum 0-21);
-/// the numeric values are a frozen contract and the names/values must not be reordered.
+/// fire on every statement that follows. The numeric values are a frozen contract: neither the names
+/// nor their values may be reordered.
 /// </summary>
 public enum Phase
 {

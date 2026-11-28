@@ -211,7 +211,6 @@ public class LayoutTomlTests
     [Fact]
     public void Base_plain_with_version_2_is_refused_mentioning_the_version()
     {
-        // test_expertise_fixes.py:238-241
         var ex = Assert.Throws<LayoutException>(() => LayoutLoader.FromToml("base = \"plain\"\nversion = 2\n", Manual));
         Assert.Contains("version", ex.Message);
     }
@@ -227,7 +226,7 @@ public class LayoutTomlTests
     [Theory]
     [InlineData("version = 0", "layout version must be the integer 1, not 0")]
     [InlineData("version = 2", "layout version must be the integer 1, not 2")]
-    // Other TOML kinds that compare equal to 1 in some languages. Here the version is an integer.
+    // A float, a boolean, a string, a container or a date is not the integer 1.
     [InlineData("version = 1.0", "layout version must be the integer 1, not 1.0")]
     [InlineData("version = 1e0", "layout version must be the integer 1, not 1.0")]
     [InlineData("version = true", "layout version must be the integer 1, not true")]
@@ -304,7 +303,7 @@ public class LayoutTomlTests
     [InlineData("-a", "-a")]
     [InlineData("~", "~")]
     [InlineData("$HOME/x", "$HOME/x")]
-    [InlineData("CON", "CON")]            // reserved device names are safe_component's business, not a directory's
+    [InlineData("CON", "CON")]            // reserved device names are SafeComponent's business, not a directory's
     [InlineData("NUL.txt", "NUL.txt")]
     [InlineData("Таблицы/Индексы", "Таблицы/Индексы")]
     public void Accepted_directories_are_normalised(string value, string expected) =>
@@ -392,7 +391,7 @@ public class LayoutTomlTests
     [InlineData("{name} .sql", "{name} .sql", "07_TABLES/X .sql")]
     [InlineData("{name}\\u00e9.sql", "{name}é.sql", "07_TABLES/Xé.sql")]
     [InlineData("{name}\\u007f.sql", "{name}\u007f.sql", "07_TABLES/X\u007f.sql")] // DEL is not below U+0020
-    // Doubled braces are literal braces (str.format), before and after a field:
+    // Doubled braces are literal braces, before and after a field:
     [InlineData("{name}{{x}}.sql", "{name}{{x}}.sql", "07_TABLES/X{x}.sql")]
     [InlineData("{name}}}.sql", "{name}}}.sql", "07_TABLES/X}.sql")]
     [InlineData("{{{name}}}.sql", "{{{name}}}.sql", "07_TABLES/{X}.sql")]
@@ -812,7 +811,7 @@ public class LayoutTomlTests
         Assert.Equal(Path.Combine(dir.Path, Layout.ManifestName) + ": layout version must be the integer 1, not 2", ex.Message);
     }
 
-    // ---- line endings: a file is read in text mode, where CR ends a line too ----
+    // ---- line endings: a file is read with CR, LF and CRLF each ending a line ----
 
     // Every row is the same layout — base flat, tables in "X" — written with a different line-ending
     // convention.
@@ -831,9 +830,9 @@ public class LayoutTomlTests
     [MemberData(nameof(CrLineEndings))]
     public void Load_reads_CR_CRLF_and_mixed_line_endings(string text)
     {
-        // A file is read in text mode: "\r\n" and a lone "\r" both arrive as "\n". Handed to the
-        // parser raw, a lone "\r" is refused ("Invalid \r not followed by \n"). The other file tests
-        // write LF only.
+        // The line endings of a file are translated as it is read: "\r\n" and a lone "\r" both arrive
+        // as "\n". Handed to the parser raw, a lone "\r" is refused ("Invalid \r not followed by \n").
+        // The other file tests write LF only.
         using var dir = new TempDirectory();
         var file = dir.Write("lay.toml", text);
         AssertLayoutEquals(LayoutLoader.FromToml("base = \"flat\"\n[dirs]\ntable = \"X\"\n", Manual), LayoutLoader.Load(file));

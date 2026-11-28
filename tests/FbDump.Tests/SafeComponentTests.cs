@@ -1,9 +1,8 @@
 namespace FbDump.Tests;
 
 /// <summary>
-/// Port parity of <see cref="Layout.SafeComponent"/> against
-/// <c>fb_dump/layout.py::safe_component</c>: unsafe chars → '_', trailing dots/spaces dropped,
-/// Windows reserved stems get a '_' suffix, non-ASCII passes through.
+/// <see cref="Layout.SafeComponent"/>: unsafe characters become '_', trailing dots and spaces are
+/// dropped, Windows reserved stems get a '_' suffix, and everything else passes through as it is.
 /// </summary>
 public class SafeComponentTests
 {
@@ -13,33 +12,31 @@ public class SafeComponentTests
     [InlineData("a:b", "a_b")]            // drive-letter colon
     [InlineData("x..", "x")]              // trailing dots dropped
     [InlineData(" ", "_")]                // whitespace-only → '_'
-    [InlineData("con.sql", "con.sql_")]   // the '_' suffix goes to the END of the component (Python: safe += "_"),
-                                          // not before the extension — verified against layout.py:89-90
+    [InlineData("con.sql", "con.sql_")]   // the '_' suffix goes to the END of the component, not before the extension
     [InlineData("CON", "CON_")]
     [InlineData("COM1", "COM1_")]
     [InlineData("a\u0001b", "a_b")]       // control chars → '_'
     [InlineData("  name  ", "name")]
     [InlineData("Таблица", "Таблица")]    // non-ASCII passes through untouched
-    // Parity with the Python suite (tests/test_layout.py::test_safe_component):
     [InlineData("A:B*?", "A_B__")]
     [InlineData("com1", "com1_")]         // the stem check is case-insensitive
     [InlineData("Счёт", "Счёт")]
     [InlineData("x.", "x")]
-    [InlineData("...", "_")]              // dots-only: TrimEnd empties it, the empty→'_' fallback fires (layout.py:88)
-    // U+001C..U+001F are whitespace for Python's str.strip() (but not for char.IsWhiteSpace):
-    // they are trimmed before mapping, so "\u001ca." loses the leading char AND the trailing dot.
+    [InlineData("...", "_")]              // dots only: the trailing dots are dropped, and the empty result becomes '_'
+    // U+001C..U+001F are trimmed from the ends like whitespace, although char.IsWhiteSpace does not count
+    // them: "\u001ca." loses the leading character and the trailing dot.
     [InlineData("\u001ca.", "a")]
     [InlineData("\u001c\u001c.", "_")]
     // DEL (127) is not in the unsafe set and not < 32, so it passes through:
     [InlineData("a\u007fb", "a\u007fb")]
-    public void Matches_python_safe_component(string raw, string expected) =>
+    public void Makes_a_name_safe_as_one_file_name_component(string raw, string expected) =>
         Assert.Equal(expected, Layout.SafeComponent(raw));
 
     [Fact]
     public void Braces_are_not_unsafe_and_pass_through()
     {
-        // layout.py:68 _UNSAFE_CHARS = '/\\:*?"<>|' contains no braces, and '{'/'}' are >= 32:
-        // a name may carry template-looking text into the file name (PathFor must not re-scan it).
+        // Braces are neither unsafe characters nor below 32: a name may carry template-looking text into
+        // the file name (PathFor must not re-scan it).
         Assert.Equal("WEIRD{type}", Layout.SafeComponent("WEIRD{type}"));
         Assert.Equal("{name}.sql", Layout.SafeComponent("{name}.sql"));
     }

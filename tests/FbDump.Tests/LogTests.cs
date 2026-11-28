@@ -28,7 +28,7 @@ public class LogTests
     }
 
     [Fact]
-    public void Exit_codes_match_python() =>
+    public void Exit_codes_are_success_infrastructure_usage_and_incomplete() =>
         Assert.Equal(new[] { 0, 1, 2, 3 },
             new[] { (int)ExitCode.Success, (int)ExitCode.Infrastructure, (int)ExitCode.Usage, (int)ExitCode.Incomplete });
 }

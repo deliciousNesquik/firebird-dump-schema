@@ -14,9 +14,8 @@ public class LayoutTests
 
     [Fact]
     public void Root_category_has_no_leading_slash() =>
-        // An empty directory must add no leading slash. The brief's literal expected value
-        // ("MY_ROLE.sql") contradicts the port source of truth: layout.py's flat preset gives
-        // every category the "{name}.{type}.sql" template, so Python yields "MY_ROLE.role.sql".
+        // An empty directory must add no leading slash; the flat preset gives every category the
+        // "{name}.{type}.sql" template.
         Assert.Equal("MY_ROLE.role.sql", Layout.Preset("flat").PathFor(CategoryKey.Role, "MY_ROLE"));
 
     [Fact]
@@ -30,7 +29,7 @@ public class LayoutTests
         Assert.Equal("07_TABLES/ACCOUNT.sql", layout.PathFor(CategoryKey.Table, "ACCOUNT")); // other keys keep the base template
     }
 
-    // -- Frozen data contracts: the presets are byte-identical to fb_dump/layout.py:33-64 --
+    // -- Frozen data contracts: the canonical names and the preset directories --
 
     [Fact]
     public void CategoryKeys_are_the_canonical_snake_case_names_in_dump_order()
@@ -97,7 +96,7 @@ public class LayoutTests
         Assert.Equal("STRLEN.external_function.sql", Layout.Preset("flat").PathFor(CategoryKey.ExternalFunction, "STRLEN"));
 
     [Fact]
-    public void Record_defaults_are_the_python_module_constants()
+    public void Record_defaults_are_the_default_template_and_database_file()
     {
         var layout = new Layout(Layout.Preset("plain").Dirs);
         Assert.Equal("{name}.sql", layout.FileTemplate);
@@ -119,9 +118,9 @@ public class LayoutTests
     [Fact]
     public void Template_fill_is_single_pass_and_never_re_scans_substituted_values()
     {
-        // Braces are not in layout.py:68 _UNSAFE_CHARS, so they survive SafeComponent. The
-        // chained-Replace implementation would substitute the '{type}' inside the name; Python
-        // str.format (layout.py:104) scans the template once and leaves it literal.
+        // Braces are neither unsafe nor control characters, so they survive SafeComponent. The template
+        // is scanned once and a substituted value is never re-scanned: the '{type}' inside the name
+        // stays literal.
         Assert.Equal("WEIRD{type}.table.sql", Layout.Preset("flat").PathFor(CategoryKey.Table, "WEIRD{type}"));
     }
 

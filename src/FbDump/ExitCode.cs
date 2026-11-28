@@ -1,7 +1,7 @@
 namespace FbDump;
 
 /// <summary>
-/// Process exit codes, mirroring the Python CLI contract: 0 ok, 1 infrastructure failure,
+/// Process exit codes: 0 ok, 1 infrastructure failure,
 /// 2 usage error, 3 incomplete result (any skipped object discards the dump).
 /// </summary>
 public enum ExitCode

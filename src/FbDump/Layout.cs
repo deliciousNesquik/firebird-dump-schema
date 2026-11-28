@@ -7,8 +7,7 @@ namespace FbDump;
 /// <summary>
 /// An object category, in canonical dump order — the declaration order is the order of a full
 /// dump and of the numbered preset. The snake_case canonical string is the value substituted for
-/// the <c>{type}</c> template placeholder (and the manifest key in later tasks). Port of
-/// <c>fb_dump/layout.py::CATEGORY_KEYS</c>.
+/// the <c>{type}</c> template placeholder and the key the category is written under in the manifest.
 /// </summary>
 public enum CategoryKey
 {
@@ -83,7 +82,8 @@ public sealed record Layout(
         "table", "index", "function", "view", "procedure", "package", "trigger",
     };
 
-    // The preset directory tables, exactly as in fb_dump/layout.py:44-64.
+    // Where the plain preset puts each category, in canonical order; the numbered preset prefixes each
+    // directory with its number in that order.
     private static readonly (CategoryKey Key, string Dir)[] PlainTable =
     {
         (CategoryKey.Role, "ROLES"),
@@ -170,6 +170,9 @@ public sealed record Layout(
     /// Deterministic: the same layout gives the same text, with LF line endings and one closing
     /// newline, on every platform and under every culture — and the loader reads it back as the same
     /// layout.
+    /// It assumes a layout that <see cref="LayoutLoader"/> or a preset produced: a record built by hand
+    /// throws if its <see cref="Dirs"/> lack a category, and directory values are written as they are
+    /// held, not normalized.
     /// </summary>
     public string ToToml()
     {
@@ -297,8 +300,7 @@ public sealed record Layout(
     /// Makes an object name safe as a single file-name component. Firebird identifiers are usually
     /// <c>[A-Z0-9_$]</c>, but quoted identifiers may contain anything: path separators and characters
     /// Windows rejects become <c>_</c>, trailing dots/spaces are dropped, and Windows reserved device
-    /// names get a <c>_</c> suffix so <c>CON.sql</c> never has to be created. Port of
-    /// <c>fb_dump/layout.py::safe_component</c>.
+    /// names get a <c>_</c> suffix so <c>CON.sql</c> never has to be created.
     /// </summary>
     public static string SafeComponent(string name)
     {
@@ -317,10 +319,9 @@ public sealed record Layout(
     }
 
     /// <summary>
-    /// Substitutes <c>{name}</c> and <c>{type}</c> in a single pass over the template, with Python
-    /// <c>str.format</c> semantics (<c>fb_dump/layout.py:104</c>): doubled braces are literal braces,
-    /// and substituted values are emitted verbatim — never re-scanned, so a name containing
-    /// <c>{type}</c> is not substituted a second time.
+    /// Substitutes <c>{name}</c> and <c>{type}</c> in a single pass over the template: doubled braces
+    /// are literal braces, and substituted values are emitted verbatim — never re-scanned, so a name
+    /// containing <c>{type}</c> is not substituted a second time.
     /// </summary>
     private static string FillTemplate(string template, string name, string type)
     {
@@ -350,8 +351,7 @@ public sealed record Layout(
                     continue;
                 }
                 var field = template[(i + 1)..close];
-                // An empty format spec is the bare placeholder for str.format ("{name:}" is "{name}"),
-                // and validation lets that one through (layout.py:260: `if spec or conversion`).
+                // An empty format spec ("{name:}") is the bare placeholder, and validation lets that one through.
                 if (field.EndsWith(':'))
                 {
                     field = field[..^1];
@@ -360,7 +360,7 @@ public sealed record Layout(
                 {
                     "name" => name,
                     "type" => type,
-                    // Unknown fields stay literal (Python raises KeyError; validation rejects them anyway).
+                    // Unknown fields stay literal; validation rejects them anyway.
                     _ => template[i..(close + 1)],
                 });
                 i = close;
@@ -373,8 +373,7 @@ public sealed record Layout(
     // values it validates.
     internal const string UnsafeChars = "/\\:*?\"<>|";
 
-    // Windows reserves the stem (the part before the first '.'), so CON.LOG is off-limits too;
-    // port of fb_dump/layout.py:71-72 _RESERVED_STEMS.
+    // Windows reserves the stem (the part before the first '.'), so CON.LOG is off-limits too.
     private static readonly HashSet<string> ReservedStems = new()
     {
         "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
@@ -382,19 +381,19 @@ public sealed record Layout(
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
     };
 
-    // Python's str.strip() also treats U+001C..U+001F as whitespace, .NET's char.IsWhiteSpace does
-    // not — the ends are trimmed with Python's set so the port matches layout.py:87 exactly.
+    // The ends of a name are trimmed of whitespace. U+001C..U+001F count as whitespace here too, although
+    // char.IsWhiteSpace does not say so: they are dropped like a space would be, not mapped to '_'.
     private static string StripEnds(string value)
     {
         var start = 0;
         var end = value.Length;
-        while (start < end && IsPythonSpace(value[start]))
+        while (start < end && IsEndWhitespace(value[start]))
             start++;
-        while (end > start && IsPythonSpace(value[end - 1]))
+        while (end > start && IsEndWhitespace(value[end - 1]))
             end--;
         return value[start..end];
     }
 
-    private static bool IsPythonSpace(char c) =>
+    private static bool IsEndWhitespace(char c) =>
         char.IsWhiteSpace(c) || (c >= '\u001c' && c <= '\u001f');
 }

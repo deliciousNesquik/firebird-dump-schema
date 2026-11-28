@@ -2,7 +2,7 @@ namespace FbDump.Tests;
 
 public class RenderTests
 {
-    // ---- the six cases from the task brief; every string is traced from fb_dump/render.py ----
+    // ---- the basics; every expected string is spelled out in full ----
 
     [Fact]
     public void Non_psql_statement_gets_semicolon() =>

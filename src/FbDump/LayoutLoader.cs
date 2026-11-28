@@ -17,7 +17,7 @@ public static class LayoutLoader
     /// <c>numbered</c> preset. <paramref name="source"/> only names the text in error messages.
     /// </summary>
     /// <exception cref="LayoutException">The text is not valid TOML, or not a valid layout.</exception>
-    public static Layout FromToml(string toml, string source) => FromDict(LayoutToml.Parse(toml, source), source);
+    public static Layout FromToml(string toml, string source) => FromDocument(LayoutToml.Parse(toml, source), source);
 
     /// <summary><paramref name="spec"/> is a preset name or a path to a TOML layout file.</summary>
     /// <exception cref="LayoutException"><paramref name="spec"/> is neither, or the file is not a valid layout.</exception>
@@ -46,8 +46,8 @@ public static class LayoutLoader
     private static readonly byte[] Utf8Bom = [0xEF, 0xBB, 0xBF];
 
     // A file is read as UTF-8: a leading byte-order mark is dropped, "\r\n" and a lone "\r" both arrive
-    // as "\n" (text mode), and anything that is not valid UTF-8 is a refusal. Only the file readers
-    // translate newlines; handed a lone "\r" itself, the parser refuses it.
+    // as "\n", and anything that is not valid UTF-8 is a refusal. Only the file readers translate line
+    // endings; handed a lone "\r" itself, the parser refuses it.
     private static string ReadText(string path)
     {
         var bytes = File.ReadAllBytes(path);
@@ -65,17 +65,17 @@ public static class LayoutLoader
     }
 
     // ---- validation ----
-    // `data` is the parsed document: tables are dictionaries in document order, scalars are string /
-    // long / double / bool (date-times keep the reader's own type). TOML has no null.
+    // The parsed document, as FromDocument takes it: a table is a dictionary in document order, a scalar
+    // a string, long, double or bool (a date-time keeps the reader's own type). TOML has no null.
 
     private static readonly HashSet<string> AllowedKeys = new() { "version", "base", "file", "database", "dirs", "files" };
 
     // How many unknown keys a refusal lists; the rest are only counted.
     private const int ListedKeys = 10;
 
-    private static Layout FromDict(IDictionary<string, object> data, string source)
+    private static Layout FromDocument(IDictionary<string, object> document, string source)
     {
-        var unknown = data.Keys.Where(key => !AllowedKeys.Contains(key)).OrderBy(key => key, StringComparer.Ordinal).ToList();
+        var unknown = document.Keys.Where(key => !AllowedKeys.Contains(key)).OrderBy(key => key, StringComparer.Ordinal).ToList();
         if (unknown.Count > 0)
         {
             var more = unknown.Count - ListedKeys;
@@ -85,14 +85,14 @@ public static class LayoutLoader
 
         // The version the document names, or the current one; it has to be the integer 1. A manifest
         // from another version is refused, never guessed at.
-        var version = data.TryGetValue("version", out var declared) ? declared : (long)Layout.LayoutVersion;
+        var version = document.TryGetValue("version", out var declared) ? declared : (long)Layout.LayoutVersion;
         if (version is not long number || number != Layout.LayoutVersion)
         {
             throw new LayoutException(
                 $"{source}: layout version must be the integer {Layout.LayoutVersion.ToString(CultureInfo.InvariantCulture)}, not {Describe(version)}");
         }
 
-        var baseValue = data.TryGetValue("base", out var b) ? b : Layout.DefaultPreset;
+        var baseValue = document.TryGetValue("base", out var b) ? b : Layout.DefaultPreset;
         if (baseValue is not string baseName || !Layout.TryPreset(baseName, out var baseLayout))
         {
             throw new LayoutException($"{source}: unknown base preset {Describe(baseValue)}; choose from {Layout.PresetNames}");
@@ -104,7 +104,7 @@ public static class LayoutLoader
         var file = (object?)baseLayout.FileTemplate;
         var database = (object?)baseLayout.DatabaseFile;
 
-        if (data.TryGetValue("dirs", out var dirsNode))
+        if (document.TryGetValue("dirs", out var dirsNode))
         {
             foreach (var (key, value) in StrTable(dirsNode, $"{source}: [dirs]"))
             {
@@ -116,7 +116,7 @@ public static class LayoutLoader
                 dirs[(CategoryKey)i] = NormalizeDir(dirs[(CategoryKey)i], $"{source}: dirs.{Layout.CategoryKeys[i]}");
             }
         }
-        if (data.TryGetValue("files", out var filesNode))
+        if (document.TryGetValue("files", out var filesNode))
         {
             // Document order is kept: the manifest writes [files] back in it.
             foreach (var (key, value) in StrTable(filesNode, $"{source}: [files]"))
@@ -124,11 +124,11 @@ public static class LayoutLoader
                 files[key] = value;
             }
         }
-        if (data.TryGetValue("file", out var fileNode))
+        if (document.TryGetValue("file", out var fileNode))
         {
             file = fileNode;
         }
-        if (data.TryGetValue("database", out var databaseNode))
+        if (document.TryGetValue("database", out var databaseNode))
         {
             database = databaseNode;
         }

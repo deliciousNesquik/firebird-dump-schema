@@ -15,8 +15,8 @@ public enum Level
 /// Diagnostics on stderr. stdout is reserved for data (object names in <c>--list</c>, SQL when dumping
 /// without <c>--out</c>), so everything here goes to stderr and the tool stays pipe-friendly.
 /// No timestamps and no log files: that is the caller's job (<c>tee</c>, a scheduler, a CI runner).
-/// Port of <c>fb_dump/log.py</c>; output must stay byte-identical: <c>[TAG] message</c> lines ending
-/// in <c>\n</c> (never <see cref="Environment.NewLine"/>), flushed after every line.
+/// The output is the same on every platform: <c>[TAG] message</c> lines ending in <c>\n</c> (never
+/// <see cref="Environment.NewLine"/>), flushed after every line.
 /// </summary>
 public static class Log
 {
