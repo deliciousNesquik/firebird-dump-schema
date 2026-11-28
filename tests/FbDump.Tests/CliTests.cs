@@ -79,9 +79,7 @@ public class CliTests : IDisposable
             Assert.Contains($"-{shortName}, --{longName}", usage);
         }
         // And the parser knows it: an option the usage text lists is never unrecognized.
-        var err = new StringWriter();
-        ArgParser.Parse(["--" + longName], err);
-        Assert.NotEqual($"[ERROR] unrecognized arguments: \"--{longName}\"\n", err.ToString());
+        Assert.NotEqual($"unrecognized arguments: \"--{longName}\"", Refusal(["--" + longName]));
     }
 
     [Fact]
@@ -190,6 +188,8 @@ public class CliTests : IDisposable
 
         var r = Run(["--force"]);
         Assert.Equal("[ERROR] --force applies to --out only\n", r.Err);
+        // A parser refusal takes the same way: one format, one writer.
+        Assert.Equal("[ERROR] unrecognized arguments: \"--bogus\"\n", Run(["--bogus"]).Err);
         Assert.Equal("", decoy.ToString());
     }
 
@@ -470,15 +470,25 @@ public class CliTests : IDisposable
         Assert.Equal("[ERROR] IOException: stdout is gone\n", stderr.ToString());
     }
 
-    [Fact]
-    public void The_exit_code_comes_out_even_when_stderr_is_gone()
+    [Theory]
+    [InlineData(new[] { "--force" }, ExitCode.Usage)] // the rules of combination
+    [InlineData(new[] { "--bogus" }, ExitCode.Usage)] // the parser: its refusal carries the same code
+    [InlineData(new[] { "-d" }, ExitCode.Usage)]
+    [InlineData(new[] { "-d", "DSN" }, ExitCode.Infrastructure)] // the stub's own line
+    public void The_exit_code_comes_out_even_when_stderr_is_gone(string[] argv, ExitCode code)
     {
-        // A script reads the exit code; a stderr pipe that closed must not turn a refusal into a crash.
-        var code = Cli.Run(["--force"], NoEnv, new StringWriter(), new ThrowingWriter("stderr is gone"));
-        Assert.Equal(ExitCode.Usage, code);
+        // A script reads the exit code; a stderr pipe that closed must not turn a refusal into a crash
+        // — nor into the infrastructure code, whichever part of the run refused.
+        Assert.Equal(code, Cli.Run(argv, NoEnv, new StringWriter(), new ThrowingWriter("stderr is gone")));
+    }
 
-        code = Cli.Run(["--help"], NoEnv, new ThrowingWriter("stdout is gone"), new ThrowingWriter("stderr is gone"));
-        Assert.Equal(ExitCode.Infrastructure, code);
+    [Fact]
+    public void The_exit_code_comes_out_even_when_both_streams_are_gone()
+    {
+        Assert.Equal(ExitCode.Infrastructure,
+            Cli.Run(["--help"], NoEnv, new ThrowingWriter("stdout is gone"), new ThrowingWriter("stderr is gone")));
+        Assert.Equal(ExitCode.Usage,
+            Cli.Run(["--bogus"], NoEnv, new ThrowingWriter("stdout is gone"), new ThrowingWriter("stderr is gone")));
     }
 
     // ---- line endings ----
@@ -532,11 +542,18 @@ public class CliTests : IDisposable
 
     const string Letters = "abcdefghijklmnopqrstuvwxyz";
 
-    // The one [ERROR] line a command line is refused with, or null when it parses.
+    // The message a command line is refused with, or null when it parses.
     static string? Refusal(string[] argv)
     {
-        var err = new StringWriter();
-        return ArgParser.Parse(argv, err) is null ? err.ToString() : null;
+        try
+        {
+            ArgParser.Parse(argv);
+            return null;
+        }
+        catch (UsageException ex)
+        {
+            return ex.Message;
+        }
     }
 
     // Every long option the parser knows, read off what it answers to one letter after "--": a letter
@@ -568,7 +585,7 @@ public class CliTests : IDisposable
 
     // The short options, by letter: one is known when "-x" is not unrecognized.
     static string[] ShortOptions() =>
-        Letters.Where(letter => Refusal(["-" + letter]) != $"[ERROR] unrecognized arguments: \"-{letter}\"\n")
+        Letters.Where(letter => Refusal(["-" + letter]) != $"unrecognized arguments: \"-{letter}\"")
             .Select(letter => letter.ToString())
             .ToArray();
 

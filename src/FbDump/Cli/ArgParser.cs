@@ -19,7 +19,8 @@ namespace FbDump;
 /// <item>no switch takes a value; <c>-h</c>/<c>--help</c> and <c>--version</c> end the command line
 /// where they stand, and a token that names no option is reported after everything else.</item>
 /// </list>
-/// A command line that cannot be read is refused with one <c>[ERROR]</c> line on the error writer.
+/// A command line that cannot be read is refused with a <see cref="UsageException"/>; <see cref="Cli"/>
+/// reports it and exits with the usage code.
 /// </summary>
 public static class ArgParser
 {
@@ -72,26 +73,12 @@ public static class ArgParser
         Names: []);
 
     /// <summary>
-    /// Parses the command line. A command line that cannot be read is reported as one
-    /// <c>[ERROR]</c> line on <paramref name="err"/> and yields null.
+    /// Parses the command line.
     /// </summary>
-    public static Args? Parse(string[] argv, TextWriter err)
-    {
-        try
-        {
-            return Read(argv);
-        }
-        catch (UsageException ex)
-        {
-            // The line Log.Error writes — to the writer this call was given: the caller decides where
-            // diagnostics go, and a test hands in its own.
-            err.Write($"[ERROR] {ex.Message}\n");
-            err.Flush();
-            return null;
-        }
-    }
-
-    private static Args Read(string[] argv)
+    /// <exception cref="UsageException">
+    /// An option names none, lacks its value, was given one it takes none of, or excludes one already on.
+    /// </exception>
+    public static Args Parse(string[] argv)
     {
         var tokens = Tokenize(argv);
         var values = new Dictionary<Opt, string>();   // options with a value: the last one given

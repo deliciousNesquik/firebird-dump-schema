@@ -25,7 +25,7 @@ public static class Cli
         Log.SetWriter(stderr);
         try
         {
-            return Decide(argv, env, stdout, stderr);
+            return Decide(argv, env, stdout);
         }
         catch (Exception ex) when (ex is UsageException or ConfigException or LayoutException)
         {
@@ -40,15 +40,12 @@ public static class Cli
         }
     }
 
-    // The decisions, in order; a refusal is thrown and Run maps it to the exit code.
-    private static ExitCode Decide(string[] argv, IReadOnlyDictionary<string, string?> env, TextWriter stdout, TextWriter stderr)
+    // The decisions, in order; a refusal is thrown and Run maps it to the exit code. Diagnostics go
+    // through the Log, which Run has already pointed at this run's stderr.
+    private static ExitCode Decide(string[] argv, IReadOnlyDictionary<string, string?> env, TextWriter stdout)
     {
-        // The command line. What cannot be read is reported by the parser itself, on stderr.
-        var args = ArgParser.Parse(argv, stderr);
-        if (args is null)
-        {
-            return ExitCode.Usage;
-        }
+        // The command line. What cannot be read is thrown, and Run reports it like any other refusal.
+        var args = ArgParser.Parse(argv);
 
         // --help and --version end the command line where they stand: nothing after them is looked
         // at, and neither waits for the rules of combination.
