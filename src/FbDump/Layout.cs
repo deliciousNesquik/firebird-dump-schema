@@ -206,9 +206,12 @@ public sealed record Layout(
     private static int CategoryIndex(CategoryKey key) =>
         (uint)key < (uint)CategoryKeys.Length ? (int)key : throw new InvalidOperationException($"{key} is not a category.");
 
-    // A value as a TOML basic string. The quote, the backslash, the control characters and DEL have to be
-    // escaped; every other character is written as it is.
-    private static string Quote(string value)
+    /// <summary>
+    /// A value as a TOML basic string. The quote, the backslash, the control characters and DEL are
+    /// escaped; every other character is written as it is. The manifest writes its values this way, and
+    /// a refusal names a value this way, so that quotes or line breaks in it cannot break the line.
+    /// </summary>
+    internal static string Quote(string value)
     {
         var sb = new StringBuilder(value.Length + 2);
         sb.Append('"');

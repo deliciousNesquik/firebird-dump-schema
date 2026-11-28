@@ -204,7 +204,7 @@ public class LayoutTomlTests
             .PathFor(CategoryKey.View, "V"));
         Assert.Contains("files.table must be a non-empty string",
             Refused("[files]\ntable = \"\"").Message);
-        Assert.Contains("file: expected '}' before end of string", Refused("file = \"{name\"").Message);
+        Assert.Contains("file: template has an unmatched '{'", Refused("file = \"{name\"").Message);
         Assert.Contains("dirs.table: directory must be relative", Refused("[dirs]\ntable = \"C:\\\\x\"").Message);
     }
 
@@ -272,6 +272,21 @@ public class LayoutTomlTests
     [InlineData("base = { name = \"plain\" }", "unknown base preset a table; choose from numbered, plain, flat")]
     public void An_unknown_base_preset_is_refused(string toml, string message) =>
         Assert.Equal(Manual + ": " + message, Refused(toml).Message);
+
+    [Fact]
+    public void A_value_is_named_as_a_quoted_string_that_stays_on_one_line()
+    {
+        // A quote, a backslash, a line break or a control character in a value is escaped as in a TOML
+        // basic string, so the refusal stays one unambiguous line whatever the document holds.
+        Assert.Equal("<manual>: unknown base preset \"a\\\"b\\\\c\"; choose from numbered, plain, flat",
+            Refused("base = \"a\\\"b\\\\c\"").Message);
+        Assert.Equal("<manual>: layout version must be the integer 1, not \"line1\\nline2\"",
+            Refused("version = \"\"\"line1\nline2\"\"\"").Message);
+        Assert.Equal("<manual>: layout version must be the integer 1, not \"a\\u0001\\u007f\\t\\rb\"",
+            Refused("version = \"a\\u0001\\u007F\\t\\rb\"").Message);
+        Assert.Equal("<manual>: unknown base preset \"Таблица\"; choose from numbered, plain, flat",
+            Refused("base = \"Таблица\"").Message);
+    }
 
     // ---- [dirs]: "" is the tree root, "/" nests (backslashes count as "/"), "." and empty parts drop ----
 
@@ -419,8 +434,23 @@ public class LayoutTomlTests
     [InlineData("file = \"{email}.sql\"", "file: template must contain {name}")] // no {name} at all: that is reported first
     [InlineData("file = \"{name}.{owner}.sql\"", "file: unknown placeholders owner; allowed: {name}, {type}")]
     [InlineData("file = \"{zeta}{Alpha}{name}{beta}\"", "file: unknown placeholders Alpha, beta, zeta; allowed: {name}, {type}")]
+    // Braces: doubled ones are a literal brace; a single one opens or closes a placeholder and nothing else.
+    [InlineData("file = \"{name\"", "file: template has an unmatched '{'")]
+    [InlineData("file = \"{name.sql\"", "file: template has an unmatched '{'")]
+    [InlineData("file = \"{\"", "file: template has an unmatched '{'")]
+    [InlineData("file = \"{name}{\"", "file: template has an unmatched '{'")]
+    [InlineData("file = \"{name}}.sql\"", "file: template has an unmatched '}'")]
+    [InlineData("file = \"{ {name} }\"", "file: template has a '{' inside a placeholder")]
+    [InlineData("file = \"{na{me}\"", "file: template has a '{' inside a placeholder")]
+    // A placeholder is {name} and nothing more: a conversion or a format spec is refused, closed or not.
     [InlineData("file = \"{name!r}.sql\"", "file: placeholders take no format spec or conversion ({name} only)")]
+    [InlineData("file = \"{name!\"", "file: placeholders take no format spec or conversion ({name} only)")]
+    [InlineData("file = \"{name!xyz}\"", "file: placeholders take no format spec or conversion ({name} only)")]
     [InlineData("file = \"{name:>10}.sql\"", "file: placeholders take no format spec or conversion ({name} only)")]
+    [InlineData("file = \"{name:>5\"", "file: placeholders take no format spec or conversion ({name} only)")]
+    [InlineData("file = \"{name:{x}\"", "file: placeholders take no format spec or conversion ({name} only)")]
+    [InlineData("file = \"{name:\"", "file: placeholders take no format spec or conversion ({name} only)")]
+    [InlineData("file = \"{owner!\"", "file: placeholders take no format spec or conversion ({owner} only)")] // before the unknown placeholder
     [InlineData("file = \"{name:>{type}}\"", "file: placeholders take no format spec or conversion ({name} only)")]
     [InlineData("file = \"sub/{name}.sql\"", "file: template must not contain path separators (use [dirs])")]
     [InlineData("file = \"a\\\\{name}.sql\"", "file: template must not contain path separators (use [dirs])")]
@@ -428,19 +458,16 @@ public class LayoutTomlTests
     [InlineData("file = \"{name}?.sql\"", "file: template must not contain : * ? \" < > | or control characters")]
     [InlineData("file = \"{name}\\u0001.sql\"", "file: template must not contain : * ? \" < > | or control characters")]
     [InlineData("file = \"{name}\\t.sql\"", "file: template must not contain : * ? \" < > | or control characters")]
-    [InlineData("file = \"{name\"", "file: expected '}' before end of string")]
-    [InlineData("file = \"{name.sql\"", "file: expected '}' before end of string")]
-    [InlineData("file = \"{\"", "file: Single '{' encountered in format string")]
-    [InlineData("file = \"{name}{\"", "file: Single '{' encountered in format string")]
-    [InlineData("file = \"{name}}.sql\"", "file: Single '}' encountered in format string")]
-    [InlineData("file = \"{ {name} }\"", "file: unexpected '{' in field name")]
-    [InlineData("file = \"{na{me}\"", "file: unexpected '{' in field name")]
-    [InlineData("file = \"{name!\"", "file: end of string while looking for conversion specifier")]
-    [InlineData("file = \"{name!xyz}\"", "file: expected ':' after conversion specifier")]
-    [InlineData("file = \"{name:>5\"", "file: unmatched '{' in format spec")]
-    [InlineData("file = \"{name:{x}\"", "file: unmatched '{' in format spec")]
     public void Refused_templates(string toml, string message) =>
         Assert.Equal(Manual + ": " + message, Refused(toml).Message);
+
+    [Fact]
+    public void The_template_rules_name_the_entry_of_files_the_same_way()
+    {
+        Assert.Equal("<manual>: files.index: template has an unmatched '{'", Refused("[files]\nindex = \"{name\"\n").Message);
+        Assert.Equal("<manual>: files.index: template has an unmatched '}'", Refused("[files]\nindex = \"{name}}\"\n").Message);
+        Assert.Equal("<manual>: files.index: placeholders take no format spec or conversion ({name} only)", Refused("[files]\nindex = \"{name!r}\"\n").Message);
+    }
 
     [Fact]
     public void Files_overrides_take_the_same_rules_as_dirs_and_file()
@@ -512,6 +539,18 @@ public class LayoutTomlTests
     public void Unknown_top_level_keys_are_refused(string toml, string message) =>
         Assert.Equal(Manual + ": " + message, Refused(toml).Message);
 
+    [Theory]
+    [InlineData(10, "k00, k01, k02, k03, k04, k05, k06, k07, k08, k09")]
+    [InlineData(11, "k00, k01, k02, k03, k04, k05, k06, k07, k08, k09, … and 1 more")]
+    [InlineData(13, "k00, k01, k02, k03, k04, k05, k06, k07, k08, k09, … and 3 more")]
+    [InlineData(40, "k00, k01, k02, k03, k04, k05, k06, k07, k08, k09, … and 30 more")]
+    public void Unknown_keys_are_listed_up_to_ten_then_counted(int count, string list)
+    {
+        // Written in reverse order: the list follows ordinal order whatever the document's.
+        var document = string.Join("\n", Enumerable.Range(0, count).Reverse().Select(i => $"k{i:D2} = 1")) + "\n";
+        Assert.Equal("<manual>: unknown keys: " + list, Refused(document).Message);
+    }
+
     // ---- TOML syntax and duplicate keys: the parser's verdict ----
 
     [Theory]
@@ -536,23 +575,86 @@ public class LayoutTomlTests
     }
 
     [Theory]
-    [InlineData("file = \"a\\")]
-    [InlineData("file = \"a\\u")]
-    [InlineData("file = \"a\\U00")]
-    public void An_escape_sequence_cut_off_by_the_end_of_the_input_is_a_refusal_not_a_crash(string toml) =>
-        // Tomlyn 2.11 throws ArgumentOutOfRangeException here instead of reporting a diagnostic.
-        Assert.Equal("<manual>: unterminated string or escape sequence", Refused(toml).Message);
+    [InlineData("file = \"a\\", "unterminated string or escape sequence (line 1, column 10)")]
+    [InlineData("file = \"a\\u", "unterminated string or escape sequence (line 1, column 10)")]
+    [InlineData("file = \"a\\u12", "unterminated string or escape sequence (line 1, column 10)")]
+    [InlineData("file = \"a\\U00", "unterminated string or escape sequence (line 1, column 10)")]
+    [InlineData("file = \"a\\U0000000", "unterminated string or escape sequence (line 1, column 10)")] // one digit short of a complete \U escape
+    [InlineData("file = \"\"\"a\\u", "unterminated string or escape sequence (line 1, column 12)")]
+    [InlineData("file = \"a\\\\\\u", "unterminated string or escape sequence (line 1, column 12)")] // of a run of backslashes, the one that starts the cut-off escape
+    [InlineData("\"a\\u", "unterminated string or escape sequence (line 1, column 3)")] // in a quoted key
+    [InlineData("version = 1\nfile = \"a\\u", "unterminated string or escape sequence (line 2, column 10)")]
+    [InlineData("version = 1\r\nfile = \"a\\u1", "unterminated string or escape sequence (line 2, column 10)")]
+    [InlineData("version = 1\rfile = \"a\\u", "unterminated string or escape sequence (line 1, column 22)")] // a lone CR is not a line break
+    [InlineData("\tfile = \"a\\u", "unterminated string or escape sequence (line 1, column 11)")]
+    [InlineData("file = \"\U0001F600\\u", "unterminated string or escape sequence (line 1, column 10)")] // a surrogate pair is one column, as the parser counts
+    public void An_escape_sequence_cut_off_by_the_end_of_the_input_is_a_refusal_not_a_crash(string toml, string message)
+    {
+        // Tomlyn reads the digits of a "\u" or "\U" escape — or the character after a backslash — without
+        // checking that the text still has them, and throws instead of reporting a diagnostic. The refusal
+        // names the backslash's position, counted as the parser counts its own.
+        Assert.Equal("<manual>: " + message, Refused(toml).Message);
+    }
 
     [Fact]
-    public void A_document_nested_deeper_than_the_reader_takes_is_a_refusal_not_a_crash()
+    public void A_document_nested_deeper_than_the_parser_takes_is_a_refusal_not_a_crash()
     {
-        // Tomlyn 2.11 throws its own exception at its nesting limit (64 levels) instead of reporting a
-        // diagnostic; the refusal carries its message.
+        // The parser throws at its nesting limit (64 levels) instead of reporting a diagnostic. The refusal
+        // quotes the first sentence of its message — the rest advises the program and names the library's
+        // options — and carries no position, because the exception names none.
         var deep = "x = " + new string('[', 64) + new string(']', 64) + "\n";
-        Assert.StartsWith("<manual>: The maximum depth of 64 has been exceeded.", Refused(deep).Message);
+        Assert.Equal("<manual>: The maximum depth of 64 has been exceeded.", Refused(deep).Message);
         // One level less is simply a document with an unknown key.
         var shallow = "x = " + new string('[', 63) + new string(']', 63) + "\n";
         Assert.Equal("<manual>: unknown keys: x", Refused(shallow).Message);
+    }
+
+    [Fact]
+    public void A_deeply_dotted_key_is_refused_with_the_cause_and_where_the_reader_stopped()
+    {
+        // A key or header with more than 64 segments passes the parser and makes the reader throw. The
+        // reader wraps that exception in a message naming its converter and its target type ("Exception
+        // while trying to convert TOML value to type '…' using converter '…'. Reason: …"); the refusal
+        // quotes the reason, and the position of the 64th segment.
+        var key = string.Join(".", Enumerable.Repeat("a", 65));
+        var header = "[" + string.Join(".", Enumerable.Repeat("a", 64)) + "]";
+        Assert.Equal("<manual>: The maximum depth of 64 has been exceeded. (line 1, column 127)", Refused(key + " = 1\n").Message);
+        Assert.Equal("<manual>: The maximum depth of 64 has been exceeded. (line 1, column 128)", Refused(header + "\n").Message);
+        Assert.Equal("<manual>: The maximum depth of 64 has been exceeded. (line 2, column 128)", Refused("version = 1\n" + header + "\n").Message);
+    }
+
+    [Fact]
+    public void Positions_in_a_message_are_all_counted_from_one()
+    {
+        // The parser quotes the earlier definition's position inside its own message ("at (1,11)"), and the
+        // refusal appends the later one. Both are counted from one, as an editor counts: the first `index`
+        // starts at column 11 of line 1 and the second at column 24; the two `table` keys open lines 2 and 3.
+        Assert.Equal("<manual>: The key `files.index` is already defined at (1,11) with `index = \"a\"` and cannot be redefined (line 1, column 24)",
+            Refused("files = { index = \"a\", index = \"b\" }\n").Message);
+        Assert.Equal("<manual>: The key `dirs.table` is already defined at (2,1) with `table = \"A\"` and cannot be redefined (line 3, column 1)",
+            Refused("[dirs]\ntable = \"A\"\ntable = \"B\"\n").Message);
+    }
+
+    [Fact]
+    public void A_refusal_shows_neither_the_librarys_types_nor_its_own_position_format()
+    {
+        string[] documents =
+        [
+            "x = " + new string('[', 64) + new string(']', 64) + "\n",
+            string.Join(".", Enumerable.Repeat("a", 65)) + " = 1\n",
+            "file = \"a\\u",
+            "file = \"a\\",
+            "this is not toml = = =",
+            "file = \"a\"\nfile = \"b\"\n",
+        ];
+        foreach (var document in documents)
+        {
+            var message = Refused(document).Message;
+            Assert.DoesNotContain("Toml", message, StringComparison.Ordinal);
+            Assert.DoesNotContain("Reason:", message, StringComparison.Ordinal);
+            Assert.DoesNotContain(" : error : ", message, StringComparison.Ordinal);
+            Assert.DoesNotContain('\n', message);
+        }
     }
 
     [Fact]

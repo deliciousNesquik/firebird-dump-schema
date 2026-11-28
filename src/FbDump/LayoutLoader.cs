@@ -70,12 +70,17 @@ public static class LayoutLoader
 
     private static readonly HashSet<string> AllowedKeys = new() { "version", "base", "file", "database", "dirs", "files" };
 
+    // How many unknown keys a refusal lists; the rest are only counted.
+    private const int ListedKeys = 10;
+
     private static Layout FromDict(IDictionary<string, object> data, string source)
     {
         var unknown = data.Keys.Where(key => !AllowedKeys.Contains(key)).OrderBy(key => key, StringComparer.Ordinal).ToList();
         if (unknown.Count > 0)
         {
-            throw new LayoutException($"{source}: unknown keys: {string.Join(", ", unknown)}");
+            var more = unknown.Count - ListedKeys;
+            throw new LayoutException(
+                $"{source}: unknown keys: {string.Join(", ", unknown.Take(ListedKeys))}{(more > 0 ? $", … and {more} more" : "")}");
         }
 
         // The version the document names, or the current one; it has to be the integer 1. A manifest
@@ -207,7 +212,7 @@ public static class LayoutLoader
             var doubled = i + 1 < text.Length && text[i + 1] == c;
             if (c == '}' && !doubled)
             {
-                throw new LayoutException($"{where}: Single '}}' encountered in format string");
+                throw new LayoutException($"{where}: template has an unmatched '}}'");
             }
             if (doubled)
             {
@@ -216,53 +221,30 @@ public static class LayoutLoader
                 continue;
             }
 
-            // A replacement field: {name}, optionally with a conversion "!" or a format spec ":".
+            // A placeholder: "{" + name + "}". The name runs to the "}", or to the "!" or ":" that would
+            // start a conversion or a format spec.
             var end = i + 1;
             while (end < text.Length && text[end] is not ('}' or ':' or '!'))
             {
                 if (text[end] == '{')
                 {
-                    throw new LayoutException($"{where}: unexpected '{{' in field name");
+                    throw new LayoutException($"{where}: template has a '{{' inside a placeholder");
                 }
                 end++;
             }
             if (end >= text.Length)
             {
-                throw new LayoutException($"{where}: {(end == i + 1
-                    ? "Single '{' encountered in format string"
-                    : "expected '}' before end of string")}");
+                throw new LayoutException($"{where}: template has an unmatched '{{'");
             }
             var name = text[(i + 1)..end];
             fields.Add(name);
-            var decorated = false;
-            if (text[end] == '!')
+            if (text[end] == '!' || (text[end] == ':' && (end + 1 >= text.Length || text[end + 1] != '}')))
             {
-                if (end + 1 >= text.Length)
-                {
-                    throw new LayoutException($"{where}: end of string while looking for conversion specifier");
-                }
-                end += 2;
-                decorated = true;
-                if (end < text.Length && text[end] is not ('}' or ':'))
-                {
-                    throw new LayoutException($"{where}: expected ':' after conversion specifier");
-                }
-            }
-            if (end < text.Length && text[end] == ':')
-            {
-                var specStart = end + 1;
-                end = SpecEnd(text, specStart, where);
-                decorated |= end > specStart; // an empty spec does not count as one
-            }
-            if (end >= text.Length || text[end] != '}')
-            {
-                throw new LayoutException($"{where}: unmatched '{{' in format spec");
-            }
-            i = end + 1;
-            if (decorated)
-            {
+                // A conversion in any form, and any format spec but the empty one ("{name:}" is "{name}").
                 throw new LayoutException($"{where}: placeholders take no format spec or conversion ({{{name}}} only)");
             }
+            // The placeholder ends at its "}"; of "{name:}" that is the "}" right after the ":".
+            i = text[end] == ':' ? end + 2 : end + 1;
         }
 
         var literalText = literal.ToString();
@@ -286,24 +268,6 @@ public static class LayoutLoader
         return text;
     }
 
-    // The index of the '}' closing a format spec that starts at `start`; nested braces balance.
-    private static int SpecEnd(string text, int start, string where)
-    {
-        var depth = 0;
-        for (var i = start; i < text.Length; i++)
-        {
-            if (text[i] == '{')
-            {
-                depth++;
-            }
-            else if (text[i] == '}' && depth-- == 0)
-            {
-                return i;
-            }
-        }
-        throw new LayoutException($"{where}: unmatched '{{' in format spec");
-    }
-
     // The same set without the two separators, which callers check where they belong: in a directory
     // they are the nesting syntax, in a template or a file name they are refused outright.
     private static readonly string UnsafeNoSeparator = new(Layout.UnsafeChars.Where(c => c is not ('/' or '\\')).ToArray());
@@ -311,11 +275,12 @@ public static class LayoutLoader
     // How the messages spell the set.
     private const string UnsafeList = ": * ? \" < > |";
 
-    // A value as a message names it: a string in double quotes, numbers and booleans as written, a
+    // A value as a message names it: a string as a quoted TOML string — quotes, backslashes, line breaks
+    // and control characters escaped, so the message stays one line — numbers and booleans as written, a
     // container or a date by what it is.
     private static string Describe(object? value) => value switch
     {
-        string text => $"\"{text}\"",
+        string text => Layout.Quote(text),
         bool flag => flag ? "true" : "false",
         long number => number.ToString(CultureInfo.InvariantCulture),
         double number => PlainNumber(number),
