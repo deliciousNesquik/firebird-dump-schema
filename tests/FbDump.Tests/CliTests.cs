@@ -17,13 +17,10 @@ public class CliTests : IDisposable
         + "connected, nothing is read or written\n";
     const string NotALayout = " is neither a preset (numbered, plain, flat) nor an existing file\n";
 
-    public void Dispose()
-    {
-        // Run routes the process-wide Log to the writer it is given and sets its level: undo both, so
-        // that the next test starts from the defaults.
-        Log.SetWriter(Console.Error);
-        Log.SetLevel(Level.Normal);
-    }
+    // Run routes the process-wide Log to the writer it is given and sets its level; the scope puts both back.
+    readonly LogScope log = new();
+
+    public void Dispose() => log.Dispose();
 
     // ---- the usage text and the version: data on stdout, before anything is checked ----
 

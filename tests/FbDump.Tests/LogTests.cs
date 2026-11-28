@@ -1,7 +1,12 @@
 namespace FbDump.Tests;
 
-public class LogTests
+public class LogTests : IDisposable
 {
+    // Every test here points the Log at its own writer and sets the level; the scope puts both back.
+    readonly LogScope log = new();
+
+    public void Dispose() => log.Dispose();
+
     [Fact]
     public void Info_goes_to_stderr_with_tag_and_newline()
     {
@@ -25,6 +30,29 @@ public class LogTests
         Log.Info("i");
         Log.Debug("d");
         Assert.Equal(expected, w.ToString());
+    }
+
+    [Fact]
+    public void The_log_is_at_its_defaults_when_a_test_starts()
+    {
+        // Nothing an earlier test did to the Log is left over: neither the level a row of this class
+        // set nor the writer a run was given.
+        Assert.Same(Console.Error, Log.Writer);
+        Assert.Equal(Level.Normal, Log.Level);
+    }
+
+    [Fact]
+    public void A_scope_puts_the_log_back_as_it_found_it()
+    {
+        var (writer, level) = (Log.Writer, Log.Level);
+        using (new LogScope())
+        {
+            Log.SetWriter(new StringWriter());
+            Log.SetLevel(Level.Verbose);
+            Log.Debug("dirty");
+        }
+        Assert.Same(writer, Log.Writer);
+        Assert.Equal(level, Log.Level);
     }
 
     [Fact]

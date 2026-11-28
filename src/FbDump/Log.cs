@@ -28,6 +28,12 @@ public static class Log
     static TextWriter writer = Console.Error;
     static Level level = Level.Normal;
 
+    /// <summary>Where diagnostics go: the console's error stream until <see cref="SetWriter"/> is called.</summary>
+    public static TextWriter Writer => writer;
+
+    /// <summary>The gate: <see cref="Level.Normal"/> until <see cref="SetLevel"/> is called.</summary>
+    public static Level Level => level;
+
     /// <summary>Redirects diagnostics (tests capture them with a <see cref="StringWriter"/>).</summary>
     public static void SetWriter(TextWriter value) => writer = value;
 

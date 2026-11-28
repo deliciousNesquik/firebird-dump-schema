@@ -1,0 +1,25 @@
+# AGENTS.md
+
+`fb-dump` is a native C# CLI (`src/FbDump`, .NET 10, published with NativeAOT) that reads a live Firebird 3/4/5 catalog and writes the schema as one `.sql` file per object. It replaces the Python 1.x tool outright: same command surface, canonical — not byte-compatible — output. Decisions live in `docs/adr/`.
+
+## Commands
+
+```bash
+dotnet build                                                   # 0 warnings required (TreatWarningsAsErrors)
+dotnet test                                                    # the whole suite (Microsoft.Testing.Platform)
+dotnet test -- --filter-class FbDump.Tests.RenderTests         # one class; --filter-method and --filter-namespace likewise
+dotnet publish src/FbDump -r osx-arm64 -p:PublishAot=true      # the native binary for one RID; no diagnostic allowed
+```
+
+A filter that matches nothing exits 8. Run the whole suite before a commit, never a filter alone.
+
+## Hard rules
+
+- **Output lines end in an explicit `\n`** — never `Environment.NewLine`, `WriteLine` or `AppendLine`. No BOM and no `\r` in anything fb-dump writes.
+- **Every number in output uses `CultureInfo.InvariantCulture`** — no locale formatting.
+- **Names are compared and sorted ordinally** — `StringComparer.Ordinal` / `StringComparison.Ordinal`; never the default, culture-aware comparer.
+- **Firebird transactions are read-only and NO WAIT** — pass `Read | ReadCommitted | RecVersion | NoWait` explicitly, because the provider defaults to WAIT. Binding once the catalog code lands.
+- **Exit codes**: `0` success, `1` infrastructure failure, `2` usage error, `3` incomplete result (one skipped object discards a full dump). stdout carries data only; every diagnostic is a `[TAG] message` line on stderr.
+- **Tests run serially** because `Log` is static state. Every test class that touches it, itself or through `Cli.Run`, holds a `LogScope` per test (`tests/FbDump.Tests/Support/LogScope.cs`): a field initializer opens it, `Dispose` restores the writer and the level.
+- **`tests/Fixtures/` holds 1.x manifests**: parsing input, never byte fixtures. They carry `-text` in `.gitattributes`, so git never touches their bytes.
+- **Commits carry no AI mentions** — no `Co-Authored-By`, no "generated with". Conventional commit, imperative subject, a body that says why.
