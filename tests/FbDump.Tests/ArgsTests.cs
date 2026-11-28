@@ -1,0 +1,322 @@
+namespace FbDump.Tests;
+
+/// <summary>
+/// The command line of the previous fb-dump was read by Python's argparse; the parser keeps its
+/// semantics so that the scripts in use keep working. On top of the syntax come five rules of
+/// combination. Refusals that look odd are argparse's own behaviour, pinned on purpose: a name after
+/// an option is unrecognized, and an unknown option is reported last.
+/// </summary>
+public class ArgsTests
+{
+    const string Types =
+        "collation, domain, exception, external-function, external_function, function, generator, index, " +
+        "package, proc, procedure, role, sequence, table, trigger, udf, view";
+    const string Isolations = "read-committed, read-consistency, snapshot";
+
+    // ---- what a command line parses to ----
+
+    [Theory]
+    [InlineData(new[] { "-d", "DSN" }, "database=DSN")]
+    [InlineData(new[] { "-d", "DSN", "ACCOUNT", "--type", "table" }, "database=DSN type=table names=[ACCOUNT]")]
+    [InlineData(new[] { "--print-layout" }, "print-layout")]
+    [InlineData(new[] { "-o", "out", "--layout", "my.toml" }, "out=out layout=my.toml")]
+    [InlineData(new[] { "-d", "DSN", "-q" }, "database=DSN quiet")]
+    // A value after a space or after "=", attached to a short option or after "=" there.
+    [InlineData(new[] { "--database=DSN" }, "database=DSN")]
+    [InlineData(new[] { "-dDSN" }, "database=DSN")]
+    [InlineData(new[] { "-d=DSN" }, "database=DSN")]
+    [InlineData(new[] { "-d=a=b" }, "database=a=b")]
+    [InlineData(new[] { "-oout" }, "out=out")]
+    [InlineData(new[] { "-uo", "-ro" }, "user=o role=o")]
+    [InlineData(new[] { "--layout=-x" }, "layout=-x")] // after "=" the value may look like an option
+    [InlineData(new[] { "-d", "-1" }, "database=-1")] // so may a negative number
+    [InlineData(new[] { "-d", "-" }, "database=-")]
+    [InlineData(new[] { "-d", "-x y" }, "database=-x y")] // and a token with a space
+    // An unambiguous prefix of a long option names it.
+    [InlineData(new[] { "--data", "DSN" }, "database=DSN")]
+    [InlineData(new[] { "--d=DSN" }, "database=DSN")]
+    [InlineData(new[] { "--typ", "table", "A" }, "type=table names=[A]")]
+    [InlineData(new[] { "--t=proc", "A" }, "type=proc names=[A]")]
+    [InlineData(new[] { "--li" }, "list")]
+    [InlineData(new[] { "--la=x" }, "layout=x")]
+    [InlineData(new[] { "--p" }, "print-layout")]
+    [InlineData(new[] { "--a" }, "allow-partial")]
+    [InlineData(new[] { "--verb" }, "verbose")]
+    [InlineData(new[] { "--fallback", "UTF8" }, "fallback-charset=UTF8")]
+    [InlineData(new[] { "--iso=snapshot" }, "isolation=snapshot")]
+    // Short switches cluster; a cluster may end with an option that takes a value.
+    [InlineData(new[] { "-qdDSN" }, "database=DSN quiet")]
+    [InlineData(new[] { "-d", "DSN", "-v" }, "database=DSN verbose")]
+    [InlineData(new[] { "-d", "DSN", "-qq" }, "database=DSN quiet")] // a repeated switch stays on
+    [InlineData(new[] { "-v", "-od", "x" }, "out=d verbose names=[x]")] // a switch, then an option with its value
+    [InlineData(new[] { "--list", "--list" }, "list")]
+    [InlineData(new[] { "-q", "--quiet" }, "quiet")]
+    // The last occurrence of an option wins.
+    [InlineData(new[] { "-d", "a", "-d", "b" }, "database=b")]
+    [InlineData(new[] { "-d", "a", "--database=b" }, "database=b")]
+    [InlineData(new[] { "--layout", "plain", "A", "--layout", "flat" }, "layout=flat names=[A]")]
+    // An empty value counts as no value.
+    [InlineData(new[] { "--out=" }, "")]
+    [InlineData(new[] { "--out", "" }, "")]
+    [InlineData(new[] { "--database=" }, "")]
+    [InlineData(new[] { "-d=" }, "")]
+    [InlineData(new[] { "--layout=" }, "")]
+    [InlineData(new[] { "--database=", "DSN" }, "names=[DSN]")] // the empty value is the value
+    [InlineData(new[] { "--list", "-o", "" }, "list")]
+    // Every option.
+    [InlineData(
+        new[] { "-d", "DSN", "-o", "out", "-u", "U", "-r", "R", "--charset", "win1251", "--fallback-charset", "UTF8",
+            "--isolation", "snapshot" },
+        "database=DSN user=U role=R charset=win1251 fallback-charset=UTF8 isolation=snapshot out=out")]
+    [InlineData(new[] { "-o", "out", "--force", "--allow-partial", "--print-layout" },
+        "out=out print-layout allow-partial force")]
+    [InlineData(new[] { "--list", "--type", "table" }, "type=table list")]
+    // Object names.
+    [InlineData(new string[0], "")]
+    [InlineData(new[] { "A", "B" }, "names=[A, B]")]
+    [InlineData(new[] { "A", "A", "B" }, "names=[A, A, B]")] // as given: order and repeats
+    [InlineData(new[] { "", "A" }, "names=[, A]")]
+    [InlineData(new[] { "-", "-" }, "names=[-, -]")]
+    [InlineData(new[] { "-1", "-12", "-.5", "-1.5", "-1x", "-5", "-.5x", "-1.5.5" },
+        "names=[-1, -12, -.5, -1.5, -1x, -5, -.5x, -1.5.5]")] // what starts like a negative number is a name
+    // Names come before the options, or — when the command line starts with an option — after them.
+    [InlineData(new[] { "A", "B", "--type", "table" }, "type=table names=[A, B]")]
+    [InlineData(new[] { "--type", "table", "A", "B" }, "type=table names=[A, B]")]
+    [InlineData(new[] { "ACCOUNT", "PROC", "-d", "DSN", "--type", "procedure" },
+        "database=DSN type=procedure names=[ACCOUNT, PROC]")]
+    [InlineData(new[] { "-q", "A" }, "quiet names=[A]")]
+    [InlineData(new[] { "A", "-q" }, "quiet names=[A]")]
+    [InlineData(new[] { "-d", "DSN", "-o", "out", "A", "-q" }, "database=DSN out=out quiet names=[A]")]
+    // The first "--" ends the options; what follows is names, whatever it looks like.
+    [InlineData(new[] { "--" }, "")]
+    [InlineData(new[] { "--", "--list" }, "names=[--list]")]
+    [InlineData(new[] { "--", "-d", "X" }, "names=[-d, X]")]
+    [InlineData(new[] { "--", "--", "A" }, "names=[--, A]")]
+    [InlineData(new[] { "A", "--", "B" }, "names=[A, B]")]
+    [InlineData(new[] { "A", "--", "--type", "table" }, "names=[A, --type, table]")]
+    [InlineData(new[] { "-d", "DSN", "A", "--", "B" }, "database=DSN names=[A, B]")]
+    [InlineData(new[] { "-d", "DSN", "--", "A", "B" }, "database=DSN names=[A, B]")]
+    [InlineData(new[] { "-d", "DSN", "A", "B", "--" }, "database=DSN names=[A, B]")]
+    public void A_command_line_parses_to_its_arguments(string[] argv, string expected) =>
+        Assert.Equal(expected, Describe(Parse(argv)));
+
+    [Theory]
+    [InlineData(new[] { "-h" }, "help")]
+    [InlineData(new[] { "--help" }, "help")]
+    [InlineData(new[] { "--he" }, "help")]
+    [InlineData(new[] { "-hq" }, "help")]
+    [InlineData(new[] { "-vh" }, "help")]
+    [InlineData(new[] { "-q", "-h" }, "help")]
+    [InlineData(new[] { "--version" }, "version")]
+    [InlineData(new[] { "--vers" }, "version")]
+    // The first of the two ends the command line, whatever else is on it — an unknown option included.
+    [InlineData(new[] { "-h", "--version" }, "help")]
+    [InlineData(new[] { "--version", "--help" }, "version")]
+    [InlineData(new[] { "--help", "-qv" }, "help")]
+    [InlineData(new[] { "--version", "--bogus" }, "version")]
+    [InlineData(new[] { "--bogus", "--help" }, "help")]
+    [InlineData(new[] { "-d", "DSN", "-q", "--help" }, "help")] // what came before is not read into the result
+    [InlineData(new[] { "-h", "-qd" }, "help")] // the cluster after --help is never read
+    [InlineData(new[] { "-hd", "x" }, "help")] // the cluster reads, so --help is reached
+    [InlineData(new[] { "--", "--help" }, "names=[--help]")] // after "--" it is a name
+    public void Help_and_version_end_the_command_line(string[] argv, string expected) =>
+        Assert.Equal(expected, Describe(Parse(argv)));
+
+    // ---- what is refused ----
+
+    [Theory]
+    [InlineData(new[] { "-d" }, "--database expects a value")]
+    [InlineData(new[] { "-d", "-x" }, "--database expects a value")] // the next token looks like an option
+    [InlineData(new[] { "-d", "--" }, "--database expects a value")]
+    [InlineData(new[] { "-d", "--bogus" }, "--database expects a value")]
+    [InlineData(new[] { "-o" }, "--out expects a value")]
+    [InlineData(new[] { "-o", "-x" }, "--out expects a value")]
+    [InlineData(new[] { "--layout", "-x" }, "--layout expects a value")]
+    [InlineData(new[] { "--c" }, "--charset expects a value")]
+    [InlineData(new[] { "--i" }, "--isolation expects a value")]
+    [InlineData(new[] { "--r" }, "--role expects a value")] // a long option that has a short form too
+    [InlineData(new[] { "-qd" }, "--database expects a value")]
+    [InlineData(new[] { "A", "-d" }, "--database expects a value")]
+    [InlineData(new[] { "--force=1" }, "--force takes no value")]
+    [InlineData(new[] { "--force=" }, "--force takes no value")]
+    [InlineData(new[] { "--fo=1" }, "--force takes no value")]
+    [InlineData(new[] { "--list=1" }, "--list takes no value")]
+    [InlineData(new[] { "-q=1" }, "--quiet takes no value")]
+    [InlineData(new[] { "-q=" }, "--quiet takes no value")]
+    [InlineData(new[] { "-vq=1" }, "--quiet takes no value")]
+    [InlineData(new[] { "--l" }, "ambiguous option \"--l\" could match --layout, --list")]
+    [InlineData(new[] { "--v" }, "ambiguous option \"--v\" could match --version, --verbose")]
+    [InlineData(new[] { "--ver" }, "ambiguous option \"--ver\" could match --version, --verbose")]
+    [InlineData(new[] { "--f" }, "ambiguous option \"--f\" could match --fallback-charset, --force")]
+    // Quiet and verbose exclude each other; the second one is refused.
+    [InlineData(new[] { "-qv" }, "--verbose cannot be used with --quiet")]
+    [InlineData(new[] { "-vq" }, "--quiet cannot be used with --verbose")]
+    [InlineData(new[] { "-qqv" }, "--verbose cannot be used with --quiet")]
+    [InlineData(new[] { "-q", "-v" }, "--verbose cannot be used with --quiet")]
+    [InlineData(new[] { "--verbose", "-q" }, "--quiet cannot be used with --verbose")]
+    [InlineData(new[] { "--quiet", "--verbose" }, "--verbose cannot be used with --quiet")]
+    [InlineData(new[] { "-qv", "--help" }, "--verbose cannot be used with --quiet")] // before --help is reached
+    // An option-like token that names no option.
+    [InlineData(new[] { "--bogus" }, "unrecognized arguments: \"--bogus\"")]
+    [InlineData(new[] { "--bogus", "--other" }, "unrecognized arguments: \"--bogus\", \"--other\"")]
+    [InlineData(new[] { "-x" }, "unrecognized arguments: \"-x\"")]
+    [InlineData(new[] { "-xh" }, "unrecognized arguments: \"-xh\"")] // a cluster is read from its first letter
+    [InlineData(new[] { "-qx" }, "unrecognized arguments: \"-x\"")] // the unread rest of a cluster
+    [InlineData(new[] { "--lo" }, "unrecognized arguments: \"--lo\"")]
+    [InlineData(new[] { "--z" }, "unrecognized arguments: \"--z\"")]
+    [InlineData(new[] { "---x" }, "unrecognized arguments: \"---x\"")]
+    [InlineData(new[] { "--bogus", "-d" }, "--database expects a value")] // an unknown option is reported last
+    [InlineData(new[] { "--bogus\nx" }, "unrecognized arguments: \"--bogus\\nx\"")] // a name is quoted, not raw
+    // A cluster of short options is read whole before any of them is acted on: a fault in it is
+    // reported first, whatever the options before it in the cluster — or earlier on the command line —
+    // would have said.
+    [InlineData(new[] { "-v", "-qd" }, "--database expects a value")]
+    [InlineData(new[] { "-qqd" }, "--database expects a value")]
+    [InlineData(new[] { "-hd" }, "--database expects a value")] // before --help, in the same cluster
+    [InlineData(new[] { "-hd", "-x" }, "--database expects a value")]
+    [InlineData(new[] { "-hd", "--" }, "--database expects a value")]
+    [InlineData(new[] { "-q", "-vq=1" }, "--quiet takes no value")]
+    [InlineData(new[] { "-hq=1" }, "--quiet takes no value")]
+    [InlineData(new[] { "-v", "-qd", "x" }, "--quiet cannot be used with --verbose")] // the cluster reads: the conflict is next
+    [InlineData(new[] { "-v", "-qdDSN" }, "--quiet cannot be used with --verbose")]
+    // A name after the stretch of names.
+    [InlineData(new[] { "A", "--type", "table", "B" }, "unrecognized arguments: \"B\"")]
+    [InlineData(new[] { "A", "-q", "B" }, "unrecognized arguments: \"B\"")]
+    [InlineData(new[] { "-q", "A", "--list", "B" }, "unrecognized arguments: \"B\"")]
+    [InlineData(new[] { "-d", "DSN", "ACCOUNT", "--type", "table", "PROC" }, "unrecognized arguments: \"PROC\"")]
+    [InlineData(new[] { "A", "-q", "--", "B" }, "unrecognized arguments: \"--\", \"B\"")]
+    // A value that must be one of a set.
+    [InlineData(new[] { "--isolation", "SNAPSHOT" }, "unknown isolation \"SNAPSHOT\"; choose from " + Isolations)]
+    [InlineData(new[] { "--iso=bogus" }, "unknown isolation \"bogus\"; choose from " + Isolations)]
+    [InlineData(new[] { "--isolation", "snapshot", "--isolation", "bogus" },
+        "unknown isolation \"bogus\"; choose from " + Isolations)]
+    [InlineData(new[] { "--list", "--type", "bogus" }, "unknown type \"bogus\"; choose from " + Types)]
+    [InlineData(new[] { "--type", "" }, "unknown type \"\"; choose from " + Types)]
+    public void A_misused_command_line_is_refused_with_one_error_line(string[] argv, string message)
+    {
+        var err = new StringWriter();
+        var args = ArgParser.Parse(argv, err);
+        Assert.True(args is null, args is null ? "" : "parsed as: " + Describe(args));
+        Assert.Equal("[ERROR] " + message + "\n", err.ToString());
+    }
+
+    [Fact]
+    public void A_valid_command_line_writes_nothing_to_the_error_writer()
+    {
+        var err = new StringWriter();
+        Assert.NotNull(ArgParser.Parse(["-d", "DSN", "ACCOUNT", "-q"], err));
+        Assert.Equal("", err.ToString());
+    }
+
+    [Fact]
+    public void Type_choices_are_every_category_and_its_aliases()
+    {
+        // A category is always its own type; the aliases are the other accepted spellings.
+        Assert.Equal(
+            ["collation", "domain", "exception", "external-function", "external_function", "function", "generator",
+                "index", "package", "proc", "procedure", "role", "sequence", "table", "trigger", "udf", "view"],
+            ArgParser.TypeChoices);
+        Assert.All(Layout.CategoryKeys, key => Assert.Contains(key, ArgParser.TypeChoices));
+    }
+
+    // ---- the rules of combination ----
+
+    [Theory]
+    [InlineData(new[] { "--list", "A" }, "--list cannot be combined with object names")]
+    [InlineData(new[] { "--list", "-o", "out" }, "--list prints to stdout; --out makes no sense with it")]
+    [InlineData(new[] { "--type", "table" }, "--type needs object names or --list")]
+    [InlineData(new[] { "--allow-partial", "A" }, "--allow-partial applies to the full dump only")]
+    [InlineData(new[] { "--allow-partial", "--list" }, "--allow-partial applies to the full dump only")]
+    [InlineData(new[] { "--force" }, "--force applies to --out only")]
+    // --print-layout does not suspend the rules: they are checked before it is honoured.
+    [InlineData(new[] { "--print-layout", "--force" }, "--force applies to --out only")]
+    [InlineData(new[] { "--force", "-o", "" }, "--force applies to --out only")] // an empty --out is no --out
+    [InlineData(new[] { "--print-layout", "--type", "table" }, "--type needs object names or --list")]
+    [InlineData(new[] { "--print-layout", "--list", "A" }, "--list cannot be combined with object names")]
+    // The first rule that is broken is the one reported.
+    [InlineData(new[] { "--list", "A", "-o", "out", "--type", "table", "--allow-partial", "--force" },
+        "--list cannot be combined with object names")]
+    [InlineData(new[] { "--list", "-o", "out", "--type", "table", "--allow-partial", "--force" },
+        "--list prints to stdout; --out makes no sense with it")]
+    [InlineData(new[] { "--type", "table", "--allow-partial", "--force" }, "--type needs object names or --list")]
+    [InlineData(new[] { "--allow-partial", "--list", "--force" }, "--allow-partial applies to the full dump only")]
+    public void A_broken_rule_of_combination_is_a_usage_exception(string[] argv, string message) =>
+        Assert.Equal(message, Assert.Throws<UsageException>(() => Validator.Validate(Parse(argv))).Message);
+
+    [Theory]
+    [InlineData(new string[0], "")]
+    [InlineData(new[] { "--print-layout" }, "print-layout")]
+    [InlineData(new[] { "-d", "DSN", "ACCOUNT", "--type", "table" }, "database=DSN type=table names=[ACCOUNT]")]
+    [InlineData(new[] { "-o", "out", "--layout", "my.toml" }, "out=out layout=my.toml")]
+    [InlineData(new[] { "--print-layout", "--list" }, "print-layout list")]
+    [InlineData(new[] { "--print-layout", "--allow-partial" }, "print-layout allow-partial")]
+    [InlineData(new[] { "--print-layout", "A" }, "print-layout names=[A]")]
+    [InlineData(new[] { "--print-layout", "A", "--force", "-o", "out" }, "out=out print-layout force names=[A]")]
+    [InlineData(new[] { "--list", "--type", "table" }, "type=table list")]
+    // A targeted export into a tree: --force and --layout are its options too.
+    [InlineData(new[] { "-d", "DSN", "-o", "out", "A", "--force", "--layout", "plain" },
+        "database=DSN out=out layout=plain force names=[A]")]
+    [InlineData(new[] { "--force", "--allow-partial", "--print-layout", "-o", "out" },
+        "out=out print-layout allow-partial force")]
+    public void A_command_line_that_breaks_no_rule_validates(string[] argv, string parsed)
+    {
+        var args = Parse(argv);
+        Assert.Equal(parsed, Describe(args));
+        Assert.Null(Record.Exception(() => Validator.Validate(args)));
+    }
+
+    [Fact]
+    public void No_database_is_not_a_usage_error()
+    {
+        // Which database is Config's to demand, after --print-layout has had its way — never the parser's.
+        Assert.Equal("", Describe(Parse([])));
+        Assert.Null(Record.Exception(() => Validator.Validate(Parse([]))));
+    }
+
+    [Fact]
+    public void A_name_is_a_list_of_strings()
+    {
+        var args = Parse(["-d", "DSN", "ACCOUNT", "PROC"]);
+        Assert.Equal(new[] { "ACCOUNT", "PROC" }, args.Names);
+        Assert.Empty(Parse([]).Names);
+    }
+
+    // ---- helpers ----
+
+    private static Args Parse(string[] argv)
+    {
+        var err = new StringWriter();
+        var args = ArgParser.Parse(argv, err);
+        if (args is null)
+        {
+            Assert.Fail("refused: " + err);
+        }
+        return args;
+    }
+
+    // What differs from an empty command line, as "option=value" and the switches by name.
+    private static string Describe(Args a) =>
+        string.Join(" ", new[]
+        {
+            Given("database", a.Database),
+            Given("user", a.User),
+            Given("role", a.Role),
+            Given("charset", a.Charset),
+            Given("fallback-charset", a.FallbackCharset),
+            Given("isolation", a.Isolation),
+            Given("out", a.OutDir),
+            Given("layout", a.Layout),
+            a.PrintLayout ? "print-layout" : null,
+            a.AllowPartial ? "allow-partial" : null,
+            a.Force ? "force" : null,
+            Given("type", a.Type),
+            a.List ? "list" : null,
+            a.Quiet ? "quiet" : null,
+            a.Verbose ? "verbose" : null,
+            a.Names.Count > 0 ? "names=[" + string.Join(", ", a.Names) + "]" : null,
+            a.Help ? "help" : null,
+            a.Version ? "version" : null,
+        }.OfType<string>());
+
+    private static string? Given(string option, string? value) => value is null ? null : option + "=" + value;
+}
