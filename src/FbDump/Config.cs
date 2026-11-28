@@ -70,26 +70,26 @@ public static class Config
         string? isolation = null)
     {
         var db = FirstSet(database, Get(env, EnvDatabase)) ?? "";
-        if (db.Trim().Length == 0)
+        if (string.IsNullOrWhiteSpace(db))
         {
             throw new ConfigException($"no database given: use --database or set {EnvDatabase}");
         }
-        var cs = NormalizeCharset(FirstSet(charset, Get(env, EnvCharset)) ?? DefaultCharset);
+        var cs = NormalizeCharset(FirstSet(charset, Get(env, EnvCharset), DefaultCharset));
         var fb = string.IsNullOrEmpty(fallbackCharset) ? null : NormalizeCharset(fallbackCharset);
         if (fb is not null && fb == cs)
         {
             throw new ConfigException("--fallback-charset must differ from --charset");
         }
-        var iso = (FirstSet(isolation, Get(env, EnvIsolation)) ?? DefaultIsolation).Trim().ToLowerInvariant();
+        var iso = FirstSet(isolation, Get(env, EnvIsolation), DefaultIsolation).Trim().ToLowerInvariant();
         if (!Isolations.Contains(iso))
         {
             throw new ConfigException($"unknown isolation \"{iso}\"; choose from {string.Join(", ", Isolations)}");
         }
         return new Settings(
             Database: db.Trim(),
-            User: FirstSet(user, Get(env, EnvUser)),
+            User: FirstSet(FirstSet(user, Get(env, EnvUser)), null),
             Password: FirstSet(Get(env, EnvPassword), null),
-            Role: FirstSet(role, Get(env, EnvRole)),
+            Role: FirstSet(FirstSet(role, Get(env, EnvRole)), null),
             Charset: cs,
             FallbackCharset: fb,
             Isolation: iso);
@@ -101,6 +101,11 @@ public static class Config
     // The first value that is actually set — the Python "or" chain: null and "" both mean "not given".
     private static string? FirstSet(string? first, string? second) =>
         !string.IsNullOrEmpty(first) ? first : second;
+
+    // The same chain, closed with the terminal default: when neither the flag nor the environment
+    // names a value, the default does.
+    private static string FirstSet(string? first, string? second, string fallback) =>
+        FirstSet(first, second) is { Length: > 0 } value ? value : fallback;
 
     // A missing key and a null value are the same "not set".
     private static string? Get(IReadOnlyDictionary<string, string?> env, string key) =>

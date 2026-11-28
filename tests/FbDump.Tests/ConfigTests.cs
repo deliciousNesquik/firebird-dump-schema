@@ -82,6 +82,10 @@ public class ConfigTests
     {
         var ex = Assert.Throws<ConfigException>(() => Config.Resolve(DbX, isolation: "serializable"));
         Assert.Contains("unknown isolation", ex.Message);
+        // The refusal lists the options, so it names all three levels.
+        Assert.Contains("read-committed", ex.Message);
+        Assert.Contains("read-consistency", ex.Message);
+        Assert.Contains("snapshot", ex.Message);
         Assert.Throws<ConfigException>(() => Config.Resolve(Env(("FB_DATABASE", "x"), ("FB_ISOLATION", "repeatable-read"))));
     }
 
@@ -93,5 +97,18 @@ public class ConfigTests
         var s = Config.Resolve(Env(("FB_DATABASE", "envdb"), ("ISC_USER", "ENVU")), database: "", user: "");
         Assert.Equal(("envdb", "ENVU"), (s.Database, s.User));
         Assert.Null(Config.Resolve(Env(("FB_DATABASE", "x"), ("ISC_PASSWORD", ""))).Password);
+    }
+
+    [Fact]
+    public void Empty_env_values_fall_through_to_the_defaults()
+    {
+        // The chain does not stop at the environment: an explicitly empty value there defers to the
+        // terminal default, and the isolation default applies without a throw.
+        var s = Config.Resolve(Env(("FB_DATABASE", "x"), ("ISC_USER", ""), ("FB_ROLE", ""),
+            ("FB_CHARSET", ""), ("FB_ISOLATION", "")));
+        Assert.Null(s.User);
+        Assert.Null(s.Role);
+        Assert.Equal("UTF8", s.Charset);
+        Assert.Equal("read-committed", s.Isolation);
     }
 }
