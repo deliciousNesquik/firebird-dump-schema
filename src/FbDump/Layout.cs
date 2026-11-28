@@ -29,8 +29,8 @@ public enum CategoryKey
 
 /// <summary>
 /// Invalid layout specification: an unknown preset, a file that is not TOML or not a valid layout,
-/// a manifest written by a newer fb-dump. The one type for every layout refusal, like Python's single
-/// <c>fb_dump/layout.py::LayoutError</c>; the CLI maps it to the usage exit code.
+/// a manifest written by a newer fb-dump. The one type for every layout refusal; the CLI maps it to
+/// the usage exit code.
 /// </summary>
 public sealed class LayoutException(string message, Exception? innerException = null)
     : Exception(message, innerException);
@@ -118,7 +118,7 @@ public sealed record Layout(
     private static readonly Layout Plain = new(PlainDirs);
     private static readonly Layout Flat = new(FlatDirs, "{name}.{type}.sql");
 
-    // The built-in layouts, named in the order error messages list them (fb_dump/layout.py:60-64 PRESETS).
+    // The built-in layouts, named in the order error messages list them.
     private static readonly (string Name, Layout Layout)[] Presets =
     [
         ("numbered", Numbered),
@@ -135,7 +135,7 @@ public sealed record Layout(
     public static Layout Preset(string name) =>
         TryPreset(name, out var layout)
             ? layout
-            : throw new LayoutException($"unknown layout preset {PythonRepr.Of(name)}; choose from {PresetNames}");
+            : throw new LayoutException($"unknown layout preset \"{name}\"; choose from {PresetNames}");
 
     internal static bool TryPreset(string? name, [NotNullWhen(true)] out Layout? layout)
     {

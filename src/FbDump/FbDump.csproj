@@ -9,12 +9,9 @@
   </PropertyGroup>
 
   <!--
-    Syntax reader for layout files and tree manifests. Only the plain parser is used (SyntaxParser): the
-    library's model deserializer is reflection-based or needs a source-generated context, and neither it
-    nor its semantic check rejects every redefinition tomllib did — TomlDocument.cs builds the tables
-    itself, with tomllib's rules. Tomlyn 2.x reads TOML 1.1, so the port reads a superset of what Python's
-    tomllib read in fb-dump 1.x — EXCEPT for the labelled known divergences (the Known_divergence_ tests
-    in LayoutTomlTests), where the two differ in either direction.
+    TOML reader for layout files and tree manifests, used directly: the validated syntax tree decides whether a
+    document is TOML (syntax, duplicate keys — its diagnostics are the error messages), and the TomlTable model
+    supplies the values. The model is read through source-generated metadata (LayoutToml.cs), so no reflection.
   -->
   <ItemGroup>
     <PackageReference Include="Tomlyn" Version="2.11.1" />

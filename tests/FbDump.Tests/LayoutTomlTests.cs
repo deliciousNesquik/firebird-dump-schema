@@ -3,10 +3,11 @@ using System.Text;
 namespace FbDump.Tests;
 
 /// <summary>
-/// Port parity of layout loading — <c>fb_dump/layout.py</c> <c>load</c>, <c>load_manifest</c>,
-/// <c>from_dict</c> and their helpers: a layout is data (a preset name or a TOML document), and every
-/// refusal is a <see cref="LayoutException"/>. Expected values were traced against layout.py and
-/// verified with the Python oracle; the rules that look like mistakes are pinned on purpose.
+/// Reading a layout from TOML: what is accepted, what is refused, and with which message. Whether a
+/// document is valid TOML — its syntax and its duplicate keys — is the parser's verdict (Tomlyn,
+/// reported as the first error and its position); the rules on top of that are the layout's own, and a
+/// document that breaks one is refused with a <see cref="LayoutException"/>. Rules that look like
+/// mistakes are pinned on purpose.
 /// </summary>
 public class LayoutTomlTests
 {
@@ -30,7 +31,7 @@ public class LayoutTomlTests
         index  = "{name}.index.sql"
         """;
 
-    // ---- the brief's step 1: a valid document, then one refusal per rule ----
+    // ---- a valid document, then one refusal per rule ----
 
     [Fact]
     public void Readme_example_parses_to_the_expected_layout()
@@ -66,8 +67,8 @@ public class LayoutTomlTests
     }
 
     [Theory]
-    [InlineData("version = 2", "layout version 2 is not supported by this fb-dump (expected 1)")]
-    [InlineData("base = \"nope\"", "unknown base preset 'nope'; choose from numbered, plain, flat")]
+    [InlineData("version = 2", "layout version must be the integer 1, not 2")]
+    [InlineData("base = \"nope\"", "unknown base preset \"nope\"; choose from numbered, plain, flat")]
     [InlineData("dirs.table = \"../x\"", "dirs.table: directory must be relative to the tree")]
     [InlineData("dirs.table = \"/abs\"", "dirs.table: directory must be relative to the tree")]
     [InlineData("file = \"{email}.sql\"", "file: template must contain {name}")]
@@ -79,11 +80,10 @@ public class LayoutTomlTests
     public void The_source_names_the_document_in_every_message()
     {
         var ex = Assert.Throws<LayoutException>(() => LayoutLoader.FromToml("version = 2", "lay.toml"));
-        Assert.Equal("lay.toml: layout version 2 is not supported by this fb-dump (expected 1)", ex.Message);
+        Assert.Equal("lay.toml: layout version must be the integer 1, not 2", ex.Message);
     }
 
-    // ---- ports of the Python suite: tests/test_layout.py ----
-
+    // ---- directories: a base preset, then what the document changes ----
     [Fact]
     public void Custom_layout_russian_and_nested()
     {
@@ -119,12 +119,12 @@ public class LayoutTomlTests
     [Theory]
     [InlineData("[dirs]\ntable = \"../x\"", "dirs.table: directory must be relative")]
     [InlineData("[dirs]\ntable = \"/abs\"", "dirs.table: directory must be relative")]
-    [InlineData("[dirs]\ntables = \"X\"", "[dirs]: unknown category 'tables'; known: " + KnownCategories)]
+    [InlineData("[dirs]\ntables = \"X\"", "[dirs]: unknown category \"tables\"; known: " + KnownCategories)]
     [InlineData("[dirz]", "unknown keys: dirz")]
     [InlineData("file = \"{type}.sql\"", "file: template must contain {name}")]
     [InlineData("file = \"{name}.{owner}.sql\"", "file: unknown placeholders owner; allowed: {name}, {type}")]
     [InlineData("file = \"sub/{name}.sql\"", "file: template must not contain path separators (use [dirs])")]
-    [InlineData("base = \"nope\"", "unknown base preset 'nope'")]
+    [InlineData("base = \"nope\"", "unknown base preset \"nope\"")]
     [InlineData("database = \"dir/DB.sql\"", "database must be a plain file name without : * ? \" < > |")]
     [InlineData("database = \"\"", "database must be a plain file name")]
     [InlineData("dirs = \"not a table\"", "<manual>: [dirs] must be a table")]
@@ -135,8 +135,8 @@ public class LayoutTomlTests
     [Fact]
     public void Unicode_layout_loads_with_every_category_present()
     {
-        // test_layout.py::test_toml_round_trip_with_unicode (the loading half; the manifest round trip is
-        // LayoutManifestTests.A_written_manifest_loads_back_as_the_same_layout_and_the_same_text)
+        // The manifest round trip of this layout is
+        // LayoutManifestTests.A_written_manifest_loads_back_as_the_same_layout_and_the_same_text.
         var layout = LayoutLoader.FromToml(
             """
             base = "plain"
@@ -155,13 +155,11 @@ public class LayoutTomlTests
     [Fact]
     public void An_empty_document_is_the_numbered_preset()
     {
-        // test_layout.py::test_layout_equality_is_structural: from_dict({}, "t") == preset("numbered").
+        // An empty document is the numbered preset, whichever way it is spelled.
         AssertLayoutEquals(Layout.Preset("numbered"), LayoutLoader.FromToml("", Manual));
         AssertLayoutEquals(Layout.Preset("numbered"), LayoutLoader.FromToml("# only a comment\n", Manual));
         AssertLayoutEquals(Layout.Preset("numbered"), LayoutLoader.FromToml("base = \"numbered\"\nversion = 1\n", Manual));
     }
-
-    // ---- ports of the Python suite: tests/test_review_fixes.py ----
 
     [Theory]
     [InlineData("[dirs]\ntable = './C:/x'")]
@@ -181,8 +179,8 @@ public class LayoutTomlTests
     [Fact]
     public void Layout_file_with_bom_loads()
     {
-        // test_review_fixes.py::test_layout_file_with_bom_loads: files are read as utf-8-sig.
-        using var dir = new TempDir();
+        // Files are read as UTF-8; a leading byte-order mark is dropped.
+        using var dir = new TempDirectory();
         var file = dir.Write("lay.toml", "\uFEFFbase = \"flat\"\n");
         AssertLayoutEquals(Layout.Preset("flat"), LayoutLoader.Load(file));
 
@@ -190,12 +188,10 @@ public class LayoutTomlTests
         AssertLayoutEquals(Layout.Preset("plain"), LayoutLoader.LoadManifest(dir.Path));
     }
 
-    // ---- ports of the Python suite: tests/test_units.py and test_expertise_fixes.py ----
-
     [Fact]
     public void Manifest_with_broken_toml_is_refused()
     {
-        using var dir = new TempDir();
+        using var dir = new TempDirectory();
         dir.Write(Layout.ManifestName, "= broken");
         var ex = Assert.Throws<LayoutException>(() => LayoutLoader.LoadManifest(dir.Path));
         Assert.StartsWith(Path.Combine(dir.Path, Layout.ManifestName) + ": ", ex.Message);
@@ -220,25 +216,28 @@ public class LayoutTomlTests
         Assert.Contains("version", ex.Message);
     }
 
-    // ---- version ----
+    // ---- version: the integer 1, and nothing else ----
 
     [Theory]
-    // layout.py:190 is `version != LAYOUT_VERSION`, and in Python 1 == 1.0 == True: the float and the
-    // boolean pass exactly like the integer does.
     [InlineData("version = 1")]
-    [InlineData("version = 1.0")]
-    [InlineData("version = true")]
-    public void Accepted_versions(string toml) =>
+    [InlineData("version = +1")]
+    public void The_version_1_is_accepted(string toml) =>
         AssertLayoutEquals(Layout.Preset("numbered"), LayoutLoader.FromToml(toml, Manual));
 
     [Theory]
-    [InlineData("version = 0", "layout version 0 is not supported")]
-    [InlineData("version = 1.5", "layout version 1.5 is not supported")]
-    [InlineData("version = false", "layout version False is not supported")]
-    [InlineData("version = \"1\"", "layout version '1' is not supported")]
-    [InlineData("version = [1]", "layout version [1] is not supported")]
-    public void Refused_versions(string toml, string message) =>
-        Assert.Contains(message, Refused(toml).Message);
+    [InlineData("version = 0", "layout version must be the integer 1, not 0")]
+    [InlineData("version = 2", "layout version must be the integer 1, not 2")]
+    // Other TOML kinds that compare equal to 1 in some languages. Here the version is an integer.
+    [InlineData("version = 1.0", "layout version must be the integer 1, not 1.0")]
+    [InlineData("version = 1e0", "layout version must be the integer 1, not 1.0")]
+    [InlineData("version = true", "layout version must be the integer 1, not true")]
+    [InlineData("version = false", "layout version must be the integer 1, not false")]
+    [InlineData("version = \"1\"", "layout version must be the integer 1, not \"1\"")]
+    [InlineData("version = [1]", "layout version must be the integer 1, not an array")]
+    [InlineData("version = { major = 1 }", "layout version must be the integer 1, not a table")]
+    [InlineData("version = 1979-05-27", "layout version must be the integer 1, not a date or time")]
+    public void Any_other_version_is_refused(string toml, string message) =>
+        Assert.Equal(Manual + ": " + message, Refused(toml).Message);
 
     // ---- base and the overlay ----
 
@@ -262,17 +261,17 @@ public class LayoutTomlTests
     }
 
     [Theory]
-    // An empty base is not "no preset": only a Python None means that (layout.py:195), and TOML has no null.
-    [InlineData("base = \"\"", "unknown base preset ''")]
-    [InlineData("base = \"Flat\"", "unknown base preset 'Flat'")]
-    [InlineData("base = 1", "unknown base preset 1")]
-    [InlineData("base = true", "unknown base preset True")]
-    [InlineData("base = 1.5", "unknown base preset 1.5")]
-    // Python cannot even look an unhashable base up (TypeError, a crash); the port refuses it like any other.
-    [InlineData("base = [\"plain\"]", "unknown base preset ['plain']")]
-    [InlineData("base = { name = \"plain\" }", "unknown base preset {'name': 'plain'}")]
-    public void Unknown_base_preset_is_refused(string toml, string message) =>
-        Assert.Contains(message, Refused(toml).Message);
+    // An empty base is not "no preset": the document starts from a named one or from the default.
+    [InlineData("base = \"\"", "unknown base preset \"\"; choose from numbered, plain, flat")]
+    [InlineData("base = \"Flat\"", "unknown base preset \"Flat\"; choose from numbered, plain, flat")]
+    [InlineData("base = 1", "unknown base preset 1; choose from numbered, plain, flat")]
+    [InlineData("base = true", "unknown base preset true; choose from numbered, plain, flat")]
+    [InlineData("base = 1.5", "unknown base preset 1.5; choose from numbered, plain, flat")]
+    // A base that is not even a string is refused like any other unknown one.
+    [InlineData("base = [\"plain\"]", "unknown base preset an array; choose from numbered, plain, flat")]
+    [InlineData("base = { name = \"plain\" }", "unknown base preset a table; choose from numbered, plain, flat")]
+    public void An_unknown_base_preset_is_refused(string toml, string message) =>
+        Assert.Equal(Manual + ": " + message, Refused(toml).Message);
 
     // ---- [dirs]: "" is the tree root, "/" nests (backslashes count as "/"), "." and empty parts drop ----
 
@@ -353,14 +352,14 @@ public class LayoutTomlTests
     [InlineData("external-function")]
     [InlineData("")]
     public void Unknown_category_in_dirs_is_refused(string key) =>
-        Assert.Equal("<manual>: [dirs]: unknown category '" + key + "'; known: " + KnownCategories,
+        Assert.Equal("<manual>: [dirs]: unknown category \"" + key + "\"; known: " + KnownCategories,
             Refused($"[dirs]\n\"{key}\" = \"X\"\n").Message);
 
     [Fact]
     public void Every_syntax_for_a_table_works_the_same()
     {
         // A dotted key, a header and an inline table all produce the same [dirs] table.
-        const string message = "<manual>: [dirs]: unknown category 'tables'; known: " + KnownCategories;
+        const string message = "<manual>: [dirs]: unknown category \"tables\"; known: " + KnownCategories;
         Assert.Equal(message, Refused("[dirs]\ntables = \"X\"\n").Message);
         Assert.Equal(message, Refused("dirs.tables = \"X\"\n").Message);
         Assert.Equal(message, Refused("dirs = { tables = \"X\" }\n").Message);
@@ -382,7 +381,7 @@ public class LayoutTomlTests
     [InlineData("{name}{{x}}.sql", "{name}{{x}}.sql", "07_TABLES/X{x}.sql")]
     [InlineData("{name}}}.sql", "{name}}}.sql", "07_TABLES/X}.sql")]
     [InlineData("{{{name}}}.sql", "{{{name}}}.sql", "07_TABLES/{X}.sql")]
-    // An empty format spec is falsy for layout.py:260 (`if spec or conversion`), so {name:} passes.
+    // An empty format spec does not count as one, so {name:} passes.
     [InlineData("{name:}", "{name:}", "07_TABLES/X")]
     public void Accepted_templates(string toml, string template, string path)
     {
@@ -394,8 +393,8 @@ public class LayoutTomlTests
     [Fact]
     public void An_empty_format_spec_fills_like_the_bare_placeholder()
     {
-        // str.format treats "{name:}" as "{name}", and layout.py:260 lets it through (`if spec or
-        // conversion`) — so PathFor must fill it instead of leaving the braces in a file name.
+        // The empty format spec is the bare placeholder, and validation lets it through — so PathFor
+        // must fill it instead of leaving the braces in a file name.
         var layout = LayoutLoader.FromToml("base = \"flat\"\nfile = \"{name:}.{type:}.sql\"\n", Manual);
         Assert.Equal("{name:}.{type:}.sql", layout.FileTemplate);
         Assert.Equal("ACC.table.sql", layout.PathFor(CategoryKey.Table, "ACC"));
@@ -451,7 +450,7 @@ public class LayoutTomlTests
         Assert.Equal("07_TABLES/X.sql", layout.PathFor(CategoryKey.Table, "X"));
 
         Assert.Equal("<manual>: [files] must be a table", Refused("files = \"{name}.sql\"\n").Message);
-        Assert.Equal("<manual>: [files]: unknown category 'indices'; known: " + KnownCategories,
+        Assert.Equal("<manual>: [files]: unknown category \"indices\"; known: " + KnownCategories,
             Refused("[files]\nindices = \"{name}.sql\"\n").Message);
         Assert.Equal("<manual>: [files]: index must be a string", Refused("[files]\nindex = 5\n").Message);
         Assert.Equal("<manual>: files.index: template must contain {name}", Refused("[files]\nindex = \"{type}.sql\"\n").Message);
@@ -460,15 +459,14 @@ public class LayoutTomlTests
     [Fact]
     public void File_is_checked_before_the_per_category_templates()
     {
-        // layout.py:216-218: _check_template(file) runs before the loop over files.
+        // The template is checked before the per-category ones, so it is the one reported.
         Assert.Equal("<manual>: file: template must contain {name}", Refused("file = \"a\"\n[files]\ntable = \"b\"\n").Message);
     }
 
     [Fact]
     public void Files_overrides_keep_document_order()
     {
-        // layout.py:144 writes [files] back in dict order, which for a loaded layout is the document
-        // order — the manifest writes it back in that order (LayoutManifestTests).
+        // The manifest writes [files] back in this order (LayoutManifestTests).
         var layout = LayoutLoader.FromToml("[files]\ntrigger = \"{name}.t.sql\"\nindex = \"{name}.i.sql\"\n", Manual);
         Assert.Equal(new[] { CategoryKey.Trigger, CategoryKey.Index }, layout.FileOverrides!.Keys.ToArray());
     }
@@ -514,98 +512,125 @@ public class LayoutTomlTests
     public void Unknown_top_level_keys_are_refused(string toml, string message) =>
         Assert.Equal(Manual + ": " + message, Refused(toml).Message);
 
-    // ---- TOML syntax: a document that does not parse is a refusal with a position ----
+    // ---- TOML syntax and duplicate keys: the parser's verdict ----
 
     [Theory]
     [InlineData("this is not toml = = =")]
     [InlineData("version = 1\nfoo = \n")]
     [InlineData("file = \"abc\n")]
-    // An escape sequence cut off by the end of the input: Tomlyn's syntax parser throws on these
-    // instead of reporting a diagnostic (found by differential fuzzing against tomllib).
+    [InlineData("file = \"\\uD800\"")]              // a lone surrogate is no Unicode scalar value
+    [InlineData("file = \"a\u007Fb\"")]            // a raw DEL is a control character
+    [InlineData("version = 9223372036854775808")]
+    public void A_document_that_is_not_valid_toml_is_refused_with_the_first_error_and_its_position(string toml) =>
+        Assert.Matches(@"^<manual>: .+ \(line \d+, column \d+\)$", Refused(toml).Message);
+
+    [Fact]
+    public void The_first_error_comes_with_its_line_and_column()
+    {
+        Assert.Equal("<manual>: Unexpected token end-of-line found while expecting a value (line 2, column 7)",
+            Refused("version = 1\nfoo = \n").Message);
+        Assert.Equal("<manual>: Invalid control character found (line 1, column 8)",
+            Refused("file = \"a\u007Fb\"").Message);
+        // Of several errors, the first one.
+        Assert.Equal("<manual>: Invalid newline in a string (line 1, column 12)", Refused("file = \"abc\n").Message);
+    }
+
+    [Theory]
     [InlineData("file = \"a\\")]
     [InlineData("file = \"a\\u")]
     [InlineData("file = \"a\\U00")]
-    [InlineData("file = \"\\uD800\"")]
-    // tomllib refuses these; Tomlyn's own checks do not — TomlDocument does, with tomllib's words.
+    public void An_escape_sequence_cut_off_by_the_end_of_the_input_is_a_refusal_not_a_crash(string toml) =>
+        // Tomlyn 2.11 throws ArgumentOutOfRangeException here instead of reporting a diagnostic.
+        Assert.Equal("<manual>: unterminated string or escape sequence", Refused(toml).Message);
+
+    [Fact]
+    public void A_document_nested_deeper_than_the_reader_takes_is_a_refusal_not_a_crash()
+    {
+        // Tomlyn 2.11 throws its own exception at its nesting limit (64 levels) instead of reporting a
+        // diagnostic; the refusal carries its message.
+        var deep = "x = " + new string('[', 64) + new string(']', 64) + "\n";
+        Assert.StartsWith("<manual>: The maximum depth of 64 has been exceeded.", Refused(deep).Message);
+        // One level less is simply a document with an unknown key.
+        var shallow = "x = " + new string('[', 63) + new string(']', 63) + "\n";
+        Assert.Equal("<manual>: unknown keys: x", Refused(shallow).Message);
+    }
+
+    [Fact]
+    public void A_byte_order_mark_in_the_text_is_accepted() =>
+        // The parser reads it; the file readers strip one before that anyway.
+        AssertLayoutEquals(Layout.Preset("numbered"), LayoutLoader.FromToml("\uFEFFversion = 1", Manual));
+
+    [Theory]
     [InlineData("file = \"a\"\nfile = \"b\"\n")]
     [InlineData("[dirs]\ntable = \"A\"\ntable = \"B\"\n")]
     [InlineData("[dirs]\ntable = \"A\"\n\n[dirs]\nview = \"B\"\n")]
-    // tomllib.loads refuses a byte-order mark; only the file readers strip one (utf-8-sig).
-    [InlineData("\uFEFFversion = 1")]
-    public void Malformed_toml_is_refused_with_a_position(string toml) =>
-        Assert.Matches(@"^<manual>: .+ \(at (line \d+, column \d+|end of document)\)$", Refused(toml).Message);
+    [InlineData("dirs = 1\nversion = 1\n[dirs]\ntable = \"T\"\n")]
+    [InlineData("files = { index = \"a\", index = \"b\" }\n")]
+    [InlineData("files = { index = \"a\", index.b = 1 }\n")]
+    [InlineData("files = { a = { b = 1 }, a.c = 2 }\n")]
+    [InlineData("dirs = { table = \"X\" }\ndirs.view = \"Y\"\n")]
+    [InlineData("x = [1]\n[[x]]\n")]
+    [InlineData("x = [1]\n[x]\n")]
+    [InlineData("[a]\nb.c = 1\n[a.b]\nd = 2\n")]
+    [InlineData("a.b = 1\n[a.b]\nc = 2\n")]
+    [InlineData("[a]\nb = 1\n[a.b]\n")]
+    [InlineData("version = 1\n[version]\n")]
+    [InlineData("dirs.table = \"A\"\ndirs.view = \"B\"\ndirs.table = \"C\"\n")]
+    [InlineData("x = [{a = 1, a = 2}]\n")]
+    [InlineData("x = 1\ny = [{a = 1}]\n[x]\n")]
+    // A header over a root key, whatever else follows it.
+    [InlineData("version = 1\nbase = \"plain\"\n[version]\nx = 1\n")]
+    [InlineData("file = \"{name}.sql\"\nbase = \"plain\"\n[file]\nx = 1\n")]
+    public void A_redefined_key_is_refused(string toml) =>
+        Assert.Matches(
+            @"^<manual>: The key `.+` is already defined at \(\d+,\d+\) with `.+` and cannot be redefined \(line \d+, column \d+\)$",
+            Refused(toml).Message);
 
     [Fact]
-    public void An_escape_cut_off_by_the_end_of_the_input_is_refused_as_an_unterminated_string()
+    public void A_redefinition_names_the_key_and_where_it_was_first_defined()
     {
-        // tomllib's wording, for the input Tomlyn's syntax parser throws on instead of diagnosing.
-        Assert.Equal("<manual>: Unterminated string (at end of document)", Refused("file = \"a\\u").Message);
-        Assert.Equal("<manual>: Unterminated string (at end of document)", Refused("file = \"a\\U00").Message);
+        Assert.Equal("<manual>: The key `file` is already defined at (1,1) with `file = \"a\"` and cannot be redefined (line 2, column 1)",
+            Refused("file = \"a\"\nfile = \"b\"\n").Message);
+        // A definition that spans lines is quoted on one line, its line break shown as a symbol.
+        Assert.Equal("<manual>: The key `dirs` is already defined at (1,1) with `[dirs]\u2424table = \"A\"` and cannot be redefined (line 4, column 1)",
+            Refused("[dirs]\ntable = \"A\"\n\n[dirs]\nview = \"B\"\n").Message);
     }
 
-    // ---- redefined keys: tomllib's rules, wording and positions ----
-
-    [Theory]
-    [InlineData("file = \"a\"\nfile = \"b\"\n", "Cannot overwrite a value (at line 2, column 11)")]
-    [InlineData("[dirs]\ntable = \"A\"\ntable = \"B\"\n", "Cannot overwrite a value (at line 3, column 12)")]
-    [InlineData("[dirs]\ntable = \"A\"\n\n[dirs]\nview = \"B\"\n", "Cannot declare ('dirs',) twice (at line 4, column 6)")]
-    // A header over a key that is not the last entry of its table. Tomlyn 2.11's own semantic
-    // check lets these through; the layout rules caught them only because a string slot became a table.
-    [InlineData("[files]\nextra = 5\ne = 7\n[files.extra]\n", "Cannot overwrite a value (at line 4, column 13)")]
-    [InlineData("[files]\nextra = 5\ne = 7\n[[files.extra]]\n", "Cannot overwrite a value (at line 4, column 14)")]
-    [InlineData("[files]\nextra = 5\ne = 7\n[files.extra.deeper]\nx = 1\n", "Cannot overwrite a value (at line 4, column 20)")]
-    [InlineData("dirs = 1\nversion = 1\n[dirs]\ntable = \"T\"\n", "Cannot overwrite a value (at line 3, column 6)")]
-    [InlineData("base = \"plain\"\n[dirs]\nrole = \"\"\ntable = \"Tables\"\nview = \"Views\"\n[dirs.role]\n", "Cannot overwrite a value (at line 6, column 11)")]
-    [InlineData("files = { index = \"a\", index = \"b\" }\n", "Duplicate inline table key 'index' (at line 1, column 35)")]
-    [InlineData("files = { index = \"a\", index.b = 1 }\n", "Cannot overwrite a value (at line 1, column 35)")]
-    [InlineData("files = { a = { b = 1 }, a.c = 2 }\n", "Cannot mutate immutable namespace ('a', 'c') (at line 1, column 33)")]
-    [InlineData("dirs = { table = \"X\" }\ndirs.view = \"Y\"\n", "Cannot mutate immutable namespace ('dirs',) (at line 2, column 16)")]
-    [InlineData("x = [1]\n[[x]]\n", "Cannot mutate immutable namespace ('x',) (at line 2, column 4)")]
-    [InlineData("x = [1]\n[x]\n", "Cannot declare ('x',) twice (at line 2, column 3)")]
-    [InlineData("[a]\nb.c = 1\n[a.b]\nd = 2\n", "Cannot declare ('a', 'b') twice (at line 3, column 5)")]
-    [InlineData("a.b = 1\n[a.b]\nc = 2\n", "Cannot overwrite a value (at line 2, column 5)")]
-    [InlineData("[a]\nb = 1\n[a.b]\n", "Cannot overwrite a value (at line 3, column 5)")]
-    [InlineData("version = 1\n[version]\n", "Cannot overwrite a value (at line 2, column 9)")]
-    [InlineData("[files]\nindex = \"{name}.sql\"\nx = 1\n[files.index]\n", "Cannot overwrite a value (at line 4, column 13)")]
-    [InlineData("dirs.table = \"A\"\ndirs.view = \"B\"\ndirs.table = \"C\"\n", "Cannot overwrite a value (at line 3, column 17)")]
-    [InlineData("x = [{a = 1, a = 2}]\n", "Duplicate inline table key 'a' (at line 1, column 19)")]
-    [InlineData("x = 1\ny = [{a = 1}]\n[x]\n", "Cannot overwrite a value (at line 3, column 3)")]
-    public void Redefined_keys_are_refused_with_tomllibs_words(string toml, string message) =>
-        Assert.Equal(Manual + ": " + message, Refused(toml).Message);
-
     [Fact]
-    public void What_tomllib_accepts_is_not_mistaken_for_a_redefinition()
+    public void What_the_parser_accepts_is_not_second_guessed()
     {
-        // Appending to an array of tables and opening a sub-table of its last element are legal.
+        // Appending to an array of tables and opening a sub-table of its last element are legal...
         Assert.Equal("<manual>: unknown keys: x", Refused("[[x]]\na = 1\n[[x]]\na = 2\n[x.b]\nc = 1\n").Message);
-        // Implicitly created super-tables may be opened by a header, once.
+        // ...and so is opening an implicitly created super-table with a header, once.
         Assert.Equal("<manual>: unknown keys: a", Refused("a.b.c = 1\nversion = 1\n[a.b.d]\ne = 2\n").Message);
         Assert.Equal("<manual>: unknown keys: a", Refused("[a.b]\nc = 1\n[a.d]\ne = 2\n").Message);
     }
 
-    // ---- known divergences from tomllib (labelled on the controller's ruling) ----
-    // The port reads a superset of what fb-dump 1.x read — EXCEPT for the two forms pinned below, one in
-    // each direction. FbDump.csproj and TomlDocument.cs point here. If either test starts failing, the
-    // divergence has moved: update this list and those comments together.
-
-    [Fact]
-    public void Known_divergence_line_ending_backslash_after_whitespace_is_refused()
+    [Theory]
+    [InlineData("[files]\nextra = 5\ne = 7\n[files.extra]\n", "[files]: unknown category \"extra\"; known: " + KnownCategories)]
+    [InlineData("[files]\nextra = 5\ne = 7\n[[files.extra]]\n", "[files]: unknown category \"extra\"; known: " + KnownCategories)]
+    [InlineData("base = \"plain\"\n[dirs]\nrole = \"\"\ntable = \"Tables\"\nview = \"Views\"\n[dirs.role]\n", "[dirs]: role must be a string")]
+    [InlineData("[files]\nindex = \"{name}.sql\"\nx = 1\n[files.index]\n", "[files]: index must be a string")]
+    public void A_table_header_over_an_earlier_value_inside_a_table_is_refused_by_the_layout_rules(string toml, string message)
     {
-        // TOML trims a line-ending backslash "along with all whitespace" up to the next non-whitespace
-        // character, so tomllib loads this as "{name}.sql". Tomlyn 2.11 wants the backslash to be the
-        // last character before the newline and refuses it. Layout files effectively never contain
-        // multi-line strings and the failure is a clean refusal, so this is left as it is.
-        var ex = Assert.Throws<LayoutException>(() => LayoutLoader.FromToml("file = \"\"\"{name}\\ \n.sql\"\"\"\n", Manual));
-        Assert.StartsWith("<manual>: Invalid escape `\\`. It must skip at least one line.", ex.Message);
+        // The parser's duplicate check does not see a "[header]" over a key of a table when other keys
+        // follow it (at the document root it does). That is accepted as it is: the header turns the value
+        // into a table, and no slot of a layout takes a table — so the document is refused all the same,
+        // by the layout rules.
+        Assert.Equal(Manual + ": " + message, Refused(toml).Message);
     }
 
     [Fact]
-    public void Known_divergence_backslash_newline_in_a_single_line_string_is_accepted()
+    public void A_backslash_that_ends_a_line_after_whitespace_is_refused()
     {
-        // The other way round: the line-ending backslash belongs to multi-line strings, and tomllib
-        // refuses it in a single-line basic string ("Unescaped '\' in a string"). Tomlyn 2.11 reads it
-        // as the multi-line form, so the port accepts a document fb-dump 1.x refused — and builds the
-        // layout 1.x built from the equivalent multi-line string.
+        // The line-ending backslash of a multi-line string has to be the last character of its line.
+        var ex = Assert.Throws<LayoutException>(() => LayoutLoader.FromToml("file = \"\"\"{name}\\ \n.sql\"\"\"\n", Manual));
+        Assert.Equal("<manual>: Invalid escape `\\`. It must skip at least one line. (line 1, column 18)", ex.Message);
+    }
+
+    [Fact]
+    public void A_backslash_newline_inside_a_single_line_string_joins_the_lines()
+    {
         var layout = LayoutLoader.FromToml("file = \"{name}\\\n.sql\"\n", Manual);
         Assert.Equal("{name}.sql", layout.FileTemplate);
         Assert.Equal("07_TABLES/X.sql", layout.PathFor(CategoryKey.Table, "X"));
@@ -619,19 +644,19 @@ public class LayoutTomlTests
     [Fact]
     public void Load_refuses_what_is_neither_a_preset_nor_a_file()
     {
-        using var dir = new TempDir();
-        Assert.Equal("layout 'does-not-exist' is neither a preset (numbered, plain, flat) nor an existing file",
+        using var dir = new TempDirectory();
+        Assert.Equal("layout \"does-not-exist\" is neither a preset (numbered, plain, flat) nor an existing file",
             Assert.Throws<LayoutException>(() => LayoutLoader.Load("does-not-exist")).Message);
-        Assert.Equal("layout '' is neither a preset (numbered, plain, flat) nor an existing file",
+        Assert.Equal("layout \"\" is neither a preset (numbered, plain, flat) nor an existing file",
             Assert.Throws<LayoutException>(() => LayoutLoader.Load("")).Message);
-        Assert.Equal($"layout '{dir.Path}' is neither a preset (numbered, plain, flat) nor an existing file",
+        Assert.Equal($"layout \"{dir.Path}\" is neither a preset (numbered, plain, flat) nor an existing file",
             Assert.Throws<LayoutException>(() => LayoutLoader.Load(dir.Path)).Message);
     }
 
     [Fact]
     public void Load_reads_a_toml_file()
     {
-        using var dir = new TempDir();
+        using var dir = new TempDirectory();
         var file = dir.Write("lay.toml", "base = \"plain\"\n[dirs]\ntable = \"T\"\n");
         Assert.Equal("T/X.sql", LayoutLoader.Load(file).PathFor(CategoryKey.Table, "X"));
     }
@@ -639,7 +664,7 @@ public class LayoutTomlTests
     [Fact]
     public void Load_names_the_file_in_its_messages()
     {
-        using var dir = new TempDir();
+        using var dir = new TempDirectory();
         var broken = dir.Write("broken.toml", "this is not toml = = =");
         Assert.StartsWith(broken + ": ", Assert.Throws<LayoutException>(() => LayoutLoader.Load(broken)).Message);
         var unknown = dir.Write("unknown.toml", "foo = 1");
@@ -649,7 +674,7 @@ public class LayoutTomlTests
     [Fact]
     public void Load_refuses_a_file_that_is_not_utf8()
     {
-        using var dir = new TempDir();
+        using var dir = new TempDirectory();
         var file = Path.Combine(dir.Path, "latin1.toml");
         File.WriteAllBytes(file, [.. Encoding.UTF8.GetBytes("base = \"flat\" # "), 0xE9]);
         var ex = Assert.Throws<LayoutException>(() => LayoutLoader.Load(file));
@@ -661,7 +686,7 @@ public class LayoutTomlTests
     [Fact]
     public void LoadManifest_returns_null_without_a_manifest()
     {
-        using var dir = new TempDir();
+        using var dir = new TempDirectory();
         Assert.Null(LayoutLoader.LoadManifest(Path.Combine(dir.Path, "no-such-tree")));
         Assert.Null(LayoutLoader.LoadManifest(dir.Path));
         Directory.CreateDirectory(Path.Combine(dir.Path, Layout.ManifestName)); // a directory of that name is not a manifest
@@ -671,7 +696,7 @@ public class LayoutTomlTests
     [Fact]
     public void LoadManifest_reads_the_tree_manifest()
     {
-        using var dir = new TempDir();
+        using var dir = new TempDirectory();
         dir.Write(Layout.ManifestName, "base = \"flat\"\n");
         AssertLayoutEquals(Layout.Preset("flat"), LayoutLoader.LoadManifest(dir.Path));
     }
@@ -679,16 +704,16 @@ public class LayoutTomlTests
     [Fact]
     public void LoadManifest_refuses_a_manifest_from_a_newer_fb_dump()
     {
-        using var dir = new TempDir();
+        using var dir = new TempDirectory();
         dir.Write(Layout.ManifestName, "version = 2\n");
         var ex = Assert.Throws<LayoutException>(() => LayoutLoader.LoadManifest(dir.Path));
-        Assert.Equal(Path.Combine(dir.Path, Layout.ManifestName) + ": layout version 2 is not supported by this fb-dump (expected 1)", ex.Message);
+        Assert.Equal(Path.Combine(dir.Path, Layout.ManifestName) + ": layout version must be the integer 1, not 2", ex.Message);
     }
 
-    // ---- universal newlines: layout.py reads its files in text mode, where CR ends a line too ----
+    // ---- line endings: a file is read in text mode, where CR ends a line too ----
 
     // Every row is the same layout — base flat, tables in "X" — written with a different line-ending
-    // convention. Each was checked against layout.load() on the real file.
+    // convention.
     public static TheoryData<string> CrLineEndings => new()
     {
         "base = \"flat\"\r[dirs]\rtable = \"X\"\r",                         // CR-only line endings
@@ -702,22 +727,22 @@ public class LayoutTomlTests
 
     [Theory]
     [MemberData(nameof(CrLineEndings))]
-    public void Load_reads_CR_line_endings_like_pythons_text_mode(string text)
+    public void Load_reads_CR_CRLF_and_mixed_line_endings(string text)
     {
-        // layout.py:167 reads the file with Path.read_text(): in text mode "\r\n" and a lone "\r" both
-        // arrive as "\n". Handing the raw bytes to the parser makes Tomlyn refuse ("Invalid \r not
-        // followed by \n") a file fb-dump 1.x loads. The other file tests write LF only.
-        using var dir = new TempDir();
+        // A file is read in text mode: "\r\n" and a lone "\r" both arrive as "\n". Handed to the
+        // parser raw, a lone "\r" is refused ("Invalid \r not followed by \n"). The other file tests
+        // write LF only.
+        using var dir = new TempDirectory();
         var file = dir.Write("lay.toml", text);
         AssertLayoutEquals(LayoutLoader.FromToml("base = \"flat\"\n[dirs]\ntable = \"X\"\n", Manual), LayoutLoader.Load(file));
     }
 
     [Theory]
     [MemberData(nameof(CrLineEndings))]
-    public void LoadManifest_reads_CR_line_endings_like_pythons_text_mode(string text)
+    public void LoadManifest_reads_CR_CRLF_and_mixed_line_endings(string text)
     {
-        // layout.py:179 — the manifest is read the same way.
-        using var dir = new TempDir();
+        // The manifest is read the same way.
+        using var dir = new TempDirectory();
         dir.Write(Layout.ManifestName, text);
         AssertLayoutEquals(LayoutLoader.FromToml("base = \"flat\"\n[dirs]\ntable = \"X\"\n", Manual), LayoutLoader.LoadManifest(dir.Path));
     }
@@ -727,7 +752,7 @@ public class LayoutTomlTests
     {
         // A newline right after the opening delimiter is the one TOML trims; unread, it is a lone CR.
         const string text = "file = \"\"\"\r{name}.sql\"\"\"\rbase = \"flat\"\r";
-        using var dir = new TempDir();
+        using var dir = new TempDirectory();
         var file = dir.Write("lay.toml", text);
         dir.Write(Layout.ManifestName, text);
         Assert.Equal("{name}.sql", LayoutLoader.Load(file).FileTemplate);
@@ -735,11 +760,10 @@ public class LayoutTomlTests
     }
 
     [Fact]
-    public void FromToml_keeps_a_lone_CR_like_tomllib_loads()
+    public void FromToml_refuses_a_lone_CR_in_the_text_it_is_given()
     {
-        // The translation belongs to the file readers only. tomllib.loads() refuses a lone CR in the
-        // text it is given ("Expected newline or end of document after a statement"), and so does FromToml.
-        Assert.StartsWith("<manual>: Invalid \\r not followed by \\n", Refused("base = \"flat\"\r[dirs]\r").Message);
+        // The translation belongs to the file readers: handed a lone CR itself, the parser refuses it.
+        Assert.Equal("<manual>: Invalid \\r not followed by \\n (line 1, column 14)", Refused("base = \"flat\"\r[dirs]\r").Message);
     }
 
     // ---- helpers ----
@@ -767,28 +791,4 @@ public class LayoutTomlTests
 
     static KeyValuePair<CategoryKey, string>[]? Sorted(IReadOnlyDictionary<CategoryKey, string>? table) =>
         table?.OrderBy(kv => kv.Key).ToArray();
-
-    sealed class TempDir : IDisposable
-    {
-        public TempDir()
-        {
-            Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "fb-dump-tests-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(Path);
-        }
-
-        public string Path { get; }
-
-        public string Write(string name, string text)
-        {
-            var file = System.IO.Path.Combine(Path, name);
-            File.WriteAllText(file, text, new UTF8Encoding(false));
-            return file;
-        }
-
-        public void Dispose()
-        {
-            if (Directory.Exists(Path))
-                Directory.Delete(Path, recursive: true);
-        }
-    }
 }

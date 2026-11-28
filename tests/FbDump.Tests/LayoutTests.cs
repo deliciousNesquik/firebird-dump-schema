@@ -109,9 +109,9 @@ public class LayoutTests
     [Fact]
     public void Unknown_preset_names_are_rejected_with_the_layout_error()
     {
-        // One exception type for every layout refusal, like Python's single LayoutError.
+        // One exception type for every layout refusal.
         var ex = Assert.Throws<LayoutException>(() => Layout.Preset("nope"));
-        Assert.Equal("unknown layout preset 'nope'; choose from numbered, plain, flat", ex.Message);
+        Assert.Equal("unknown layout preset \"nope\"; choose from numbered, plain, flat", ex.Message);
     }
 
     // -- Controller rulings carried from the Task 5 review (Task 6) --

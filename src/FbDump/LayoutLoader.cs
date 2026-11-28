@@ -1,5 +1,7 @@
-using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text;
+using Tomlyn;
+using Tomlyn.Model;
 
 namespace FbDump;
 
@@ -11,30 +13,11 @@ namespace FbDump;
 public static class LayoutLoader
 {
     /// <summary>
-    /// Parses and validates a TOML layout document — the format described at the top of
-    /// <c>fb_dump/layout.py</c>: every key optional, starting from the <c>numbered</c> preset.
-    /// <paramref name="source"/> only names the text in error messages.
+    /// Parses and validates a TOML layout document: every key optional, starting from the
+    /// <c>numbered</c> preset. <paramref name="source"/> only names the text in error messages.
     /// </summary>
-    /// <exception cref="LayoutException">The text is not TOML this fb-dump reads, or not a valid layout.</exception>
-    public static Layout FromToml(string toml, string source)
-    {
-        if (toml.StartsWith('\uFEFF'))
-        {
-            // tomllib.loads() refuses a byte-order mark; only the file readers strip one (see ReadText).
-            throw new LayoutException($"{source}: Unexpected byte order mark (at line 1, column 1)");
-        }
-
-        IDictionary<string, object> data;
-        try
-        {
-            data = TomlDocument.Parse(toml);
-        }
-        catch (TomlDocumentException ex)
-        {
-            throw new LayoutException($"{source}: {ex.Description}", ex);
-        }
-        return FromDict(data, source);
-    }
+    /// <exception cref="LayoutException">The text is not valid TOML, or not a valid layout.</exception>
+    public static Layout FromToml(string toml, string source) => FromDict(LayoutToml.Parse(toml, source), source);
 
     /// <summary><paramref name="spec"/> is a preset name or a path to a TOML layout file.</summary>
     /// <exception cref="LayoutException"><paramref name="spec"/> is neither, or the file is not a valid layout.</exception>
@@ -46,7 +29,7 @@ public static class LayoutLoader
         }
         if (!File.Exists(spec))
         {
-            throw new LayoutException($"layout {PythonRepr.Of(spec)} is neither a preset ({Layout.PresetNames}) nor an existing file");
+            throw new LayoutException($"layout \"{spec}\" is neither a preset ({Layout.PresetNames}) nor an existing file");
         }
         return FromToml(ReadText(spec), spec);
     }
@@ -62,10 +45,9 @@ public static class LayoutLoader
     private static readonly UTF8Encoding Utf8Strict = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
     private static readonly byte[] Utf8Bom = [0xEF, 0xBB, 0xBF];
 
-    // layout.py reads layout files in text mode (Path.read_text(encoding="utf-8-sig")): a leading
-    // byte-order mark is dropped, "\r\n" and a lone "\r" both arrive as "\n", and anything else that is
-    // not valid UTF-8 is a refusal (Python: UnicodeDecodeError → LayoutError). Only the file readers
-    // translate newlines; FromToml keeps tomllib.loads() semantics and refuses a lone "\r" itself.
+    // A file is read as UTF-8: a leading byte-order mark is dropped, "\r\n" and a lone "\r" both arrive
+    // as "\n" (text mode), and anything that is not valid UTF-8 is a refusal. Only the file readers
+    // translate newlines; handed a lone "\r" itself, the parser refuses it.
     private static string ReadText(string path)
     {
         var bytes = File.ReadAllBytes(path);
@@ -82,9 +64,9 @@ public static class LayoutLoader
         }
     }
 
-    // ---- validation: port of fb_dump/layout.py:185-271 ----
-    // `data` is the parsed document, as tomllib would hand Python a dict: tables are dictionaries
-    // in document order, scalars are string / long / double / bool. TOML has no null.
+    // ---- validation ----
+    // `data` is the parsed document: tables are dictionaries in document order, scalars are string /
+    // long / double / bool (date-times keep the reader's own type). TOML has no null.
 
     private static readonly HashSet<string> AllowedKeys = new() { "version", "base", "file", "database", "dirs", "files" };
 
@@ -96,19 +78,19 @@ public static class LayoutLoader
             throw new LayoutException($"{source}: unknown keys: {string.Join(", ", unknown)}");
         }
 
-        var version = data.TryGetValue("version", out var versionValue) ? versionValue : (long)Layout.LayoutVersion;
-        if (!IsLayoutVersion(version))
+        // The version the document names, or the current one; it has to be the integer 1. A manifest
+        // from another version is refused, never guessed at.
+        var version = data.TryGetValue("version", out var declared) ? declared : (long)Layout.LayoutVersion;
+        if (version is not long number || number != Layout.LayoutVersion)
         {
             throw new LayoutException(
-                $"{source}: layout version {PythonRepr.Of(version)} is not supported by this fb-dump (expected {Layout.LayoutVersion})");
+                $"{source}: layout version must be the integer {Layout.LayoutVersion.ToString(CultureInfo.InvariantCulture)}, not {Describe(version)}");
         }
 
-        // Python's from_dict also takes base=None for "no preset at all" — reachable only from its own
-        // preset(), which builds the layouts this port keeps as static records. TOML has no null.
         var baseValue = data.TryGetValue("base", out var b) ? b : Layout.DefaultPreset;
         if (baseValue is not string baseName || !Layout.TryPreset(baseName, out var baseLayout))
         {
-            throw new LayoutException($"{source}: unknown base preset {PythonRepr.Of(baseValue)}; choose from {Layout.PresetNames}");
+            throw new LayoutException($"{source}: unknown base preset {Describe(baseValue)}; choose from {Layout.PresetNames}");
         }
 
         // Preset defaults, then the document's own values.
@@ -159,17 +141,7 @@ public static class LayoutLoader
         return new Layout(dirs, fileTemplate, files.Count == 0 ? null : files, databaseFile);
     }
 
-    // Python compares `version != LAYOUT_VERSION`, and in Python 1 == 1.0 == True: the float and the
-    // boolean pass exactly like the integer does (layout.py:190).
-    private static bool IsLayoutVersion(object? value) => value switch
-    {
-        long n => n == Layout.LayoutVersion,
-        double d => d == Layout.LayoutVersion,
-        bool b => b,
-        _ => false,
-    };
-
-    // layout.py:225-235: the [dirs] / [files] table must map known category keys to strings.
+    // The [dirs] / [files] table must map known category keys to strings.
     private static List<KeyValuePair<CategoryKey, string>> StrTable(object? value, string where)
     {
         if (value is not IDictionary<string, object> table)
@@ -182,7 +154,7 @@ public static class LayoutLoader
             var index = Array.IndexOf(Layout.CategoryKeys, key);
             if (index < 0)
             {
-                throw new LayoutException($"{where}: unknown category {PythonRepr.Of(key)}; known: {string.Join(", ", Layout.CategoryKeys)}");
+                throw new LayoutException($"{where}: unknown category \"{key}\"; known: {string.Join(", ", Layout.CategoryKeys)}");
             }
             if (item is not string text)
             {
@@ -193,10 +165,10 @@ public static class LayoutLoader
         return entries;
     }
 
-    // layout.py:238-239: a name must not carry what Windows rejects, nor control characters.
+    // A name must not carry what Windows rejects, nor control characters.
     private static bool Unsafe(string text) => text.Any(c => c < ' ' || UnsafeNoSeparator.Contains(c));
 
-    // layout.py:242-247: separators become "/", "." and empty parts drop; the result stays inside the tree.
+    // Separators become "/", "." and empty parts drop; the result stays inside the tree.
     private static string NormalizeDir(string value, string where)
     {
         var parts = value.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries).Where(p => p != ".").ToList();
@@ -209,8 +181,8 @@ public static class LayoutLoader
         return string.Join("/", parts);
     }
 
-    // layout.py:250-271: a file-name template takes the bare {name} and {type} placeholders and
-    // nothing else that could leave the directory. Returns the template once it passes.
+    // A file-name template takes the bare {name} and {type} placeholders and nothing else that could
+    // leave the directory. Returns the template once it passes.
     private static string CheckTemplate(object? template, string where)
     {
         if (template is not string text || text.Length == 0)
@@ -218,8 +190,8 @@ public static class LayoutLoader
             throw new LayoutException($"{where} must be a non-empty string");
         }
 
-        // Python walks the template with string.Formatter().parse(); this is the same walk. Doubled
-        // braces are literal braces, so braces alone are safe; everything outside the fields is the literal.
+        // Doubled braces are literal braces, so braces alone are safe; everything outside the fields is
+        // the literal.
         var fields = new HashSet<string>();
         var literal = new StringBuilder(text.Length);
         var i = 0;
@@ -280,7 +252,7 @@ public static class LayoutLoader
             {
                 var specStart = end + 1;
                 end = SpecEnd(text, specStart, where);
-                decorated |= end > specStart; // an empty spec is falsy for layout.py:260
+                decorated |= end > specStart; // an empty spec does not count as one
             }
             if (end >= text.Length || text[end] != '}')
             {
@@ -333,10 +305,32 @@ public static class LayoutLoader
     }
 
     // The same set without the two separators, which callers check where they belong: in a directory
-    // they are the nesting syntax, in a template or a file name they are refused outright (layout.py:69).
+    // they are the nesting syntax, in a template or a file name they are refused outright.
     private static readonly string UnsafeNoSeparator = new(Layout.UnsafeChars.Where(c => c is not ('/' or '\\')).ToArray());
 
-    // How layout.py:70 spells the set in its messages.
+    // How the messages spell the set.
     private const string UnsafeList = ": * ? \" < > |";
+
+    // A value as a message names it: a string in double quotes, numbers and booleans as written, a
+    // container or a date by what it is.
+    private static string Describe(object? value) => value switch
+    {
+        string text => $"\"{text}\"",
+        bool flag => flag ? "true" : "false",
+        long number => number.ToString(CultureInfo.InvariantCulture),
+        double number => PlainNumber(number),
+        TomlTable => "a table",
+        TomlArray => "an array",
+        TomlTableArray => "an array of tables",
+        TomlDateTime => "a date or time",
+        _ => value?.ToString() ?? "null",
+    };
+
+    private static string PlainNumber(double value)
+    {
+        var text = value.ToString("R", CultureInfo.InvariantCulture);
+        // 1.0 prints as "1"; it must not read as the integer.
+        return text.IndexOfAny(['.', 'E', 'e', 'N', 'n', 'I', 'i']) < 0 ? text + ".0" : text;
+    }
 
 }
