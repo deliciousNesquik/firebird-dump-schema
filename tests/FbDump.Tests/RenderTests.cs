@@ -72,6 +72,7 @@ public class RenderTests
     [Theory]
     [InlineData("  P \n ", "SET TERM ^ ;\n\nP\n^\n\nSET TERM ; ^\n")]
     [InlineData("   -- note", "-- note\n")]
+    [InlineData("\u001C-- note", "SET TERM ^ ;\n\n\u001C-- note\n^\n\nSET TERM ; ^\n")] // U+001C is not trimmed, so this is a statement, not a comment
     public void Statements_are_stripped_before_they_are_classified(string sql, string expected) =>
         Assert.Equal(expected, Renderer.Render([Psql(sql)]));
 
@@ -98,20 +99,24 @@ public class RenderTests
     public void Trailing_semicolon_run_is_stripped_then_one_is_added() =>
         Assert.Equal("GRANT ALL;;;\n", Renderer.Render([Plain("GRANT ALL;;  ; \n")]));
 
-    // ---- strip() must use Python's whitespace set: U+001C..U+001F count there, not for char.IsWhiteSpace ----
+    // ---- the ends are trimmed with the runtime's whitespace set (Trim/TrimEnd): U+001C..U+001F are not part of
+    // it, so they stay on a body — and a terminator they follow is then not a trailing one ----
 
     [Theory]
-    [InlineData("P\u001C", "SET TERM ^ ;\n\nP\n^\n\nSET TERM ; ^\n")]
-    [InlineData("\u001D P \u001E", "SET TERM ^ ;\n\nP\n^\n\nSET TERM ; ^\n")]
-    [InlineData("P\u001C^", "SET TERM ^ ;\n\nP\n^\n\nSET TERM ; ^\n")]
+    [InlineData("P\u001C", "SET TERM ^ ;\n\nP\u001C\n^\n\nSET TERM ; ^\n")]
+    [InlineData("\u001D P \u001E", "SET TERM ^ ;\n\n\u001D P \u001E\n^\n\nSET TERM ; ^\n")]
+    [InlineData("P\u001C^", "SET TERM ^ ;\n\nP\u001C\n^\n\nSET TERM ; ^\n")] // the trailing terminator is dropped; the character before it stays
+    [InlineData("P ^ \u001C", "SET TERM ~ ;\n\nP ^ \u001C\n~\n\nSET TERM ; ~\n")] // not a trailing terminator: it reserves '^' like any other
     [InlineData("P\r\n", "SET TERM ^ ;\n\nP\n^\n\nSET TERM ; ^\n")]
-    public void Psql_bodies_are_stripped_like_python_rstrip(string body, string expected) =>
+    public void Psql_bodies_are_trimmed_at_the_ends(string body, string expected) =>
         Assert.Equal(expected, Renderer.Render([Psql(body)]));
 
     [Theory]
-    [InlineData("GRANT\u001C\u001F", "GRANT;\n")]
-    [InlineData("A\r\nB", "A\r\nB;\n")] // only the ends are stripped: line endings inside a statement stay as they are
-    public void Plain_statements_are_stripped_like_python_strip(string sql, string expected) =>
+    [InlineData("GRANT\u001C\u001F", "GRANT\u001C\u001F;\n")]
+    [InlineData("\u001DGRANT", "\u001DGRANT;\n")]
+    [InlineData("GRANT;\u001F", "GRANT;\u001F;\n")] // the stray ';' is no longer the last character: it stays, and one is added
+    [InlineData("A\r\nB", "A\r\nB;\n")] // only the ends are trimmed: line endings inside a statement stay as they are
+    public void Plain_statements_are_trimmed_at_the_ends(string sql, string expected) =>
         Assert.Equal(expected, Renderer.Render([Plain(sql)]));
 
     // ---- non-PSQL: a trailing line comment would swallow a `;`, so it moves to its own line ----

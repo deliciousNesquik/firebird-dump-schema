@@ -2,7 +2,6 @@ namespace FbDump;
 
 /// <summary>
 /// One statement of a file and how it must be terminated: (<see cref="Sql"/>, <see cref="Psql"/>).
-/// <c>fb_dump/render.py</c> spells this <c>tuple[str, bool]</c>.
 /// </summary>
 /// <param name="Sql">Statement text without terminator; the catalog may still leave a stray one at the end.</param>
 /// <param name="Psql">True -> the body ends with a SET TERM terminator instead of <c>;</c>.</param>
@@ -13,10 +12,12 @@ public readonly record struct Statement(string Sql, bool Psql);
 /// The catalog returns statements without terminators and without <c>SET TERM</c>; both are added here.
 /// Consecutive PSQL statements share one <c>SET TERM</c> block; everything else ends with <c>;</c>.
 /// A statement starting with <c>--</c> is a comment and is emitted verbatim.
-/// Line-for-line port of <c>fb_dump/render.py</c>. The result is a byte-parity artifact: it joins
-/// with explicit <c>\n</c> (never <see cref="Environment.NewLine"/>) and strips exactly what
-/// Python's <c>strip()</c> strips.
 /// </summary>
+/// <remarks>
+/// Deterministic: the same statements give the same text on every platform. The lines are joined with
+/// an explicit <c>\n</c> (never <see cref="Environment.NewLine"/>), and a statement is trimmed with the
+/// runtime's whitespace set (<see cref="string.Trim()"/>), which does not include U+001C..U+001F.
+/// </remarks>
 public static class Renderer
 {
     // Candidates for the PSQL terminator, in preference order. A body may legally contain '^' inside
@@ -27,8 +28,8 @@ public static class Renderer
     /// <summary>Drops the terminator the catalog sometimes leaves at the end of a body.</summary>
     static string StripTerminator(string text)
     {
-        text = RStrip(text);
-        return text.Length > 0 && Terminators.Contains(text[^1]) ? RStrip(text[..^1]) : text;
+        text = text.TrimEnd();
+        return text.Length > 0 && Terminators.Contains(text[^1]) ? text[..^1].TrimEnd() : text;
     }
 
     /// <summary>The first candidate that no PSQL body contains; <c>^</c> again when the bodies hold all six.</summary>
@@ -55,7 +56,7 @@ public static class Renderer
         var inPsql = false;
         foreach (var (sql, psql) in items)
         {
-            var text = Strip(sql);
+            var text = sql.Trim();
             if (text.Length == 0)
             {
                 continue;
@@ -97,7 +98,7 @@ public static class Renderer
             }
             else
             {
-                var body = RStrip(text.TrimEnd(';'));
+                var body = text.TrimEnd(';').TrimEnd();
                 if (EndsInLineComment(body))
                 {
                     output.Add(body);
@@ -120,34 +121,4 @@ public static class Renderer
 
         return string.Join("\n", output);
     }
-
-    // Python's str.strip()/rstrip() also remove U+001C..U+001F; char.IsWhiteSpace does not count them,
-    // so the built-in Trim()/TrimEnd() would leave those four on a body and break byte parity.
-
-    /// <summary>Python <c>str.strip()</c>.</summary>
-    static string Strip(string text)
-    {
-        text = RStrip(text);
-        var start = 0;
-        while (start < text.Length && IsPythonWhitespace(text[start]))
-        {
-            start++;
-        }
-
-        return start == 0 ? text : text[start..];
-    }
-
-    /// <summary>Python <c>str.rstrip()</c>.</summary>
-    static string RStrip(string text)
-    {
-        var end = text.Length;
-        while (end > 0 && IsPythonWhitespace(text[end - 1]))
-        {
-            end--;
-        }
-
-        return end == text.Length ? text : text[..end];
-    }
-
-    static bool IsPythonWhitespace(char c) => char.IsWhiteSpace(c) || c is >= '\u001C' and <= '\u001F';
 }
