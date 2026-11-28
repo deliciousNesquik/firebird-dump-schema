@@ -72,7 +72,7 @@ public class LayoutTomlTests
     [InlineData("dirs.table = \"../x\"", "dirs.table: directory must be relative to the tree")]
     [InlineData("dirs.table = \"/abs\"", "dirs.table: directory must be relative to the tree")]
     [InlineData("file = \"{email}.sql\"", "file: template must contain {name}")]
-    [InlineData("foo = 1", "unknown keys: foo")]
+    [InlineData("foo = 1", "unknown keys: \"foo\"")]
     public void Refusals_named_in_the_brief(string toml, string message) =>
         Assert.Contains(message, Refused(toml).Message);
 
@@ -120,7 +120,7 @@ public class LayoutTomlTests
     [InlineData("[dirs]\ntable = \"../x\"", "dirs.table: directory must be relative")]
     [InlineData("[dirs]\ntable = \"/abs\"", "dirs.table: directory must be relative")]
     [InlineData("[dirs]\ntables = \"X\"", "[dirs]: unknown category \"tables\"; known: " + KnownCategories)]
-    [InlineData("[dirz]", "unknown keys: dirz")]
+    [InlineData("[dirz]", "unknown keys: \"dirz\"")]
     [InlineData("file = \"{type}.sql\"", "file: template must contain {name}")]
     [InlineData("file = \"{name}.{owner}.sql\"", "file: unknown placeholders owner; allowed: {name}, {type}")]
     [InlineData("file = \"sub/{name}.sql\"", "file: template must not contain path separators (use [dirs])")]
@@ -539,24 +539,32 @@ public class LayoutTomlTests
         LayoutLoader.FromToml("version = 1\nbase = \"plain\"\nfile = \"{name}.sql\"\ndatabase = \"DATABASE.sql\"\n\n[dirs]\n\n[files]\n", Manual));
 
     [Theory]
-    [InlineData("[dirz]", "unknown keys: dirz")]
-    [InlineData("foo = 1", "unknown keys: foo")]
-    [InlineData("extra = 1\n[files]\nindex = \"{name}.sql\"\n", "unknown keys: extra")]
-    [InlineData("foo = 1\nbar = 2\nBaz = 3", "unknown keys: Baz, bar, foo")]
-    [InlineData("foo.bar = 1", "unknown keys: foo")]
+    [InlineData("[dirz]", "unknown keys: \"dirz\"")]
+    [InlineData("foo = 1", "unknown keys: \"foo\"")]
+    [InlineData("extra = 1\n[files]\nindex = \"{name}.sql\"\n", "unknown keys: \"extra\"")]
+    [InlineData("foo = 1\nbar = 2\nBaz = 3", "unknown keys: \"Baz\", \"bar\", \"foo\"")]
+    [InlineData("foo.bar = 1", "unknown keys: \"foo\"")]
     public void Unknown_top_level_keys_are_refused(string toml, string message) =>
         Assert.Equal(Manual + ": " + message, Refused(toml).Message);
 
     [Theory]
-    [InlineData(10, "k00, k01, k02, k03, k04, k05, k06, k07, k08, k09")]
-    [InlineData(11, "k00, k01, k02, k03, k04, k05, k06, k07, k08, k09, … and 1 more")]
-    [InlineData(13, "k00, k01, k02, k03, k04, k05, k06, k07, k08, k09, … and 3 more")]
-    [InlineData(40, "k00, k01, k02, k03, k04, k05, k06, k07, k08, k09, … and 30 more")]
+    [InlineData(10, "\"k00\", \"k01\", \"k02\", \"k03\", \"k04\", \"k05\", \"k06\", \"k07\", \"k08\", \"k09\"")]
+    [InlineData(11, "\"k00\", \"k01\", \"k02\", \"k03\", \"k04\", \"k05\", \"k06\", \"k07\", \"k08\", \"k09\", … and 1 more")]
+    [InlineData(13, "\"k00\", \"k01\", \"k02\", \"k03\", \"k04\", \"k05\", \"k06\", \"k07\", \"k08\", \"k09\", … and 3 more")]
+    [InlineData(40, "\"k00\", \"k01\", \"k02\", \"k03\", \"k04\", \"k05\", \"k06\", \"k07\", \"k08\", \"k09\", … and 30 more")]
     public void Unknown_keys_are_listed_up_to_ten_then_counted(int count, string list)
     {
         // Written in reverse order: the list follows ordinal order whatever the document's.
         var document = string.Join("\n", Enumerable.Range(0, count).Reverse().Select(i => $"k{i:D2} = 1")) + "\n";
         Assert.Equal("<manual>: unknown keys: " + list, Refused(document).Message);
+    }
+
+    [Fact]
+    public void An_unknown_key_is_reported_escaped()
+    {
+        // A key of the document is a user string too: the refusal quotes it like any other value, so a
+        // quote or a line break in it arrives escaped, not raw.
+        Assert.Equal("<manual>: unknown keys: \"a\\\"b\\n\"", Refused("\"a\\\"b\\n\" = 1\n").Message);
     }
 
     // ---- TOML syntax and duplicate keys: the parser's verdict ----
@@ -614,7 +622,7 @@ public class LayoutTomlTests
         Assert.Equal("<manual>: The maximum depth of 64 has been exceeded.", Refused(deep).Message);
         // One level less is simply a document with an unknown key.
         var shallow = "x = " + new string('[', 63) + new string(']', 63) + "\n";
-        Assert.Equal("<manual>: unknown keys: x", Refused(shallow).Message);
+        Assert.Equal("<manual>: unknown keys: \"x\"", Refused(shallow).Message);
     }
 
     [Fact]
@@ -710,10 +718,10 @@ public class LayoutTomlTests
     public void What_the_parser_accepts_is_not_second_guessed()
     {
         // Appending to an array of tables and opening a sub-table of its last element are legal...
-        Assert.Equal("<manual>: unknown keys: x", Refused("[[x]]\na = 1\n[[x]]\na = 2\n[x.b]\nc = 1\n").Message);
+        Assert.Equal("<manual>: unknown keys: \"x\"", Refused("[[x]]\na = 1\n[[x]]\na = 2\n[x.b]\nc = 1\n").Message);
         // ...and so is opening an implicitly created super-table with a header, once.
-        Assert.Equal("<manual>: unknown keys: a", Refused("a.b.c = 1\nversion = 1\n[a.b.d]\ne = 2\n").Message);
-        Assert.Equal("<manual>: unknown keys: a", Refused("[a.b]\nc = 1\n[a.d]\ne = 2\n").Message);
+        Assert.Equal("<manual>: unknown keys: \"a\"", Refused("a.b.c = 1\nversion = 1\n[a.b.d]\ne = 2\n").Message);
+        Assert.Equal("<manual>: unknown keys: \"a\"", Refused("[a.b]\nc = 1\n[a.d]\ne = 2\n").Message);
     }
 
     [Theory]
@@ -778,7 +786,7 @@ public class LayoutTomlTests
         var broken = dir.Write("broken.toml", "this is not toml = = =");
         Assert.StartsWith(broken + ": ", Assert.Throws<LayoutException>(() => LayoutLoader.Load(broken)).Message);
         var unknown = dir.Write("unknown.toml", "foo = 1");
-        Assert.Equal(unknown + ": unknown keys: foo", Assert.Throws<LayoutException>(() => LayoutLoader.Load(unknown)).Message);
+        Assert.Equal(unknown + ": unknown keys: \"foo\"", Assert.Throws<LayoutException>(() => LayoutLoader.Load(unknown)).Message);
     }
 
     [Fact]

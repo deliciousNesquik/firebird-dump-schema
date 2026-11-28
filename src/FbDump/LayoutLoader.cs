@@ -80,7 +80,7 @@ public static class LayoutLoader
         {
             var more = unknown.Count - ListedKeys;
             throw new LayoutException(
-                $"{source}: unknown keys: {string.Join(", ", unknown.Take(ListedKeys))}{(more > 0 ? $", … and {more} more" : "")}");
+                $"{source}: unknown keys: {string.Join(", ", unknown.Take(ListedKeys).Select(Layout.Quote))}{(more > 0 ? $", … and {more} more" : "")}");
         }
 
         // The version the document names, or the current one; it has to be the integer 1. A manifest
