@@ -13,21 +13,19 @@ namespace FbDump;
 /// </summary>
 public static class Cli
 {
-    // This Main is called, never run: the entry point is the top-level code of Program.cs, and the
-    // compiler reports every other static Main it can see as an ignored entry point (CS7022).
-#pragma warning disable CS7022
     /// <summary>
     /// Runs the command line <paramref name="argv"/> with the environment <paramref name="env"/>,
     /// writing data to <paramref name="stdout"/> and diagnostics to <paramref name="stderr"/> — the
-    /// process-wide <see cref="Log"/> included. Returns the exit code of the process.
+    /// process-wide <see cref="Log"/> included. Returns the exit code; the entry point hands it to the
+    /// process.
     /// </summary>
-    public static int Main(string[] argv, IReadOnlyDictionary<string, string?> env, TextWriter stdout, TextWriter stderr)
+    public static ExitCode Run(string[] argv, IReadOnlyDictionary<string, string?> env, TextWriter stdout, TextWriter stderr)
     {
         // Diagnostics go where this run is told they go, whatever they were told before.
         Log.SetWriter(stderr);
         try
         {
-            return Run(argv, env, stdout, stderr);
+            return Decide(argv, env, stdout, stderr);
         }
         catch (Exception ex) when (ex is UsageException or ConfigException or LayoutException)
         {
@@ -41,15 +39,15 @@ public static class Cli
             return Fail($"{ex.GetType().Name}: {ex.Message}", ExitCode.Infrastructure);
         }
     }
-#pragma warning restore CS7022
 
-    private static int Run(string[] argv, IReadOnlyDictionary<string, string?> env, TextWriter stdout, TextWriter stderr)
+    // The decisions, in order; a refusal is thrown and Run maps it to the exit code.
+    private static ExitCode Decide(string[] argv, IReadOnlyDictionary<string, string?> env, TextWriter stdout, TextWriter stderr)
     {
         // The command line. What cannot be read is reported by the parser itself, on stderr.
         var args = ArgParser.Parse(argv, stderr);
         if (args is null)
         {
-            return (int)ExitCode.Usage;
+            return ExitCode.Usage;
         }
 
         // --help and --version end the command line where they stand: nothing after them is looked
@@ -57,12 +55,12 @@ public static class Cli
         if (args.Help)
         {
             stdout.Write(UsageText);
-            return (int)ExitCode.Success;
+            return ExitCode.Success;
         }
         if (args.Version)
         {
             stdout.Write($"fb-dump {Meta.Version}\n");
-            return (int)ExitCode.Success;
+            return ExitCode.Success;
         }
 
         // Which options go together — before anything is done, --print-layout included.
@@ -78,19 +76,24 @@ public static class Cli
         if (args.PrintLayout)
         {
             stdout.Write(layout.ToToml());
-            return (int)ExitCode.Success;
+            return ExitCode.Success;
         }
 
         // The connection settings: a database must be named, here or in the environment.
         Config.Resolve(env, args.Database, args.User, args.Role, args.Charset, args.FallbackCharset, args.Isolation);
 
-        // Everything from here on reads the catalog, which this build cannot do.
-        Log.Error(NoCatalog);
-        return (int)ExitCode.Infrastructure;
+        // The connection settings are the last decision this build makes. A dump would go on to check
+        // the target directory (--out), report the resolved settings at debug level, connect, read the
+        // catalog and write — none of which is here yet. The run stops with the one line.
+        Log.Error(NoDump);
+        return ExitCode.Infrastructure;
     }
 
-    // Why a run that names a database ends without one.
-    const string NoCatalog = "dumping requires a database connection (not implemented in this build)";
+    // Why a run that names a database ends without one: the dump is not there, and neither is what a
+    // dump does before it connects.
+    const string NoDump =
+        "dumping is not implemented in this build: the target directory is not checked, no database is "
+        + "connected, nothing is read or written";
 
     // The layout of the run. --layout names one — a preset or a file — and it is read first, so a
     // --layout that cannot be read is refused whatever else is given. A targeted export into a tree
@@ -114,7 +117,7 @@ public static class Cli
 
     // One line on stderr, and the exit code even when stderr itself is gone (a closed pipe): the
     // code is what a script reads.
-    private static int Fail(string message, ExitCode code)
+    private static ExitCode Fail(string message, ExitCode code)
     {
         try
         {
@@ -124,7 +127,7 @@ public static class Cli
         {
             // Nothing left to report it on.
         }
-        return (int)code;
+        return code;
     }
 
     const string UsageText = """
@@ -150,7 +153,9 @@ public static class Cli
           --charset CHARSET           connection character set [env FB_CHARSET, default UTF8]
           --isolation LEVEL           transaction isolation for reading the catalog: read-committed |
                                       read-consistency | snapshot [env FB_ISOLATION, default
-                                      read-committed]; all are read-only and never wait on a lock
+                                      read-committed]; snapshot gives one consistent view of the schema,
+                                      read-consistency (Firebird 4+) gives it per collection. All are
+                                      read-only and never wait on a lock
           --fallback-charset CHARSET  re-read a metadata collection through a second connection with this
                                       charset when the primary one fails to decode it (mixed-encoding legacy
                                       databases)

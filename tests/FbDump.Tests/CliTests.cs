@@ -12,12 +12,14 @@ namespace FbDump.Tests;
 public class CliTests : IDisposable
 {
     const string NoDatabase = "[ERROR] no database given: use --database or set FB_DATABASE\n";
-    const string NoCatalog = "[ERROR] dumping requires a database connection (not implemented in this build)\n";
+    const string NoDump =
+        "[ERROR] dumping is not implemented in this build: the target directory is not checked, no database is "
+        + "connected, nothing is read or written\n";
     const string NotALayout = " is neither a preset (numbered, plain, flat) nor an existing file\n";
 
     public void Dispose()
     {
-        // Main routes the process-wide Log to the writer it is given and sets its level: undo both, so
+        // Run routes the process-wide Log to the writer it is given and sets its level: undo both, so
         // that the next test starts from the defaults.
         Log.SetWriter(Console.Error);
         Log.SetLevel(Level.Normal);
@@ -44,7 +46,7 @@ public class CliTests : IDisposable
     public void Help_prints_the_usage_text_to_stdout_and_exits_0(string[] argv)
     {
         var r = Run(argv);
-        Assert.Equal(ExitCode.Success, (ExitCode)r.Code);
+        Assert.Equal(ExitCode.Success, r.Code);
         Assert.Equal("", r.Err);
         Assert.StartsWith("usage: fb-dump [-h] [--version] [-q | -v]", r.Out);
         Assert.Contains("[NAME ...]", r.Out);
@@ -83,6 +85,27 @@ public class CliTests : IDisposable
     }
 
     [Fact]
+    public void The_usage_text_lists_every_option_the_parser_knows()
+    {
+        // The options are read off the parser, not off the table above: an option added to the parser
+        // and not to the usage text fails here, and so does a short form left out of it. The table is
+        // what the reading has to agree with.
+        var usage = Run(["--help"]).Out;
+        var table = Options.Select(row => row.Data).ToArray();
+
+        Assert.Equal(table.Select(option => option.Item1).Order(StringComparer.Ordinal), LongOptions());
+        Assert.Equal(table.Select(option => option.Item2).OfType<string>().Order(StringComparer.Ordinal), ShortOptions());
+        foreach (var name in LongOptions())
+        {
+            Assert.True(Regex.IsMatch(usage, "--" + name + @"(?![a-z-])"), $"the usage text does not list --{name}");
+        }
+        foreach (var letter in ShortOptions())
+        {
+            Assert.True(Regex.IsMatch(usage, @"(?<![a-z-])-" + letter + @"(?![a-z-])"), $"the usage text does not list -{letter}");
+        }
+    }
+
+    [Fact]
     public void The_usage_text_says_what_the_options_stand_for()
     {
         // However the text is wrapped, so that re-wrapping a line is not a test change.
@@ -95,6 +118,10 @@ public class CliTests : IDisposable
         }
         Assert.Contains("numbered, plain, flat", usage);
         Assert.Contains("read-committed | read-consistency | snapshot", usage);
+        // What the levels differ in, which the help has to say.
+        Assert.Contains("snapshot gives one consistent view of the schema", usage);
+        Assert.Contains("read-consistency (Firebird 4+) gives it per collection", usage);
+        Assert.Contains("All are read-only and never wait on a lock", usage);
         Assert.Contains("collation, domain, exception, external-function, external_function, function, generator, "
             + "index, package, proc, procedure, role, sequence, table, trigger, udf, view", usage);
         Assert.Contains("Diagnostics always go to stderr.", usage);
@@ -116,7 +143,7 @@ public class CliTests : IDisposable
     public void Version_prints_the_version_to_stdout_and_exits_0(string[] argv)
     {
         var r = Run(argv, Env(("FB_DATABASE", "x")));
-        Assert.Equal(ExitCode.Success, (ExitCode)r.Code);
+        Assert.Equal(ExitCode.Success, r.Code);
         Assert.Equal("fb-dump 1.0.0\n", r.Out);
         Assert.Equal("", r.Err);
     }
@@ -131,7 +158,7 @@ public class CliTests : IDisposable
     public void A_command_line_that_cannot_be_read_exits_with_the_usage_code(string[] argv, string err)
     {
         var r = Run(argv);
-        Assert.Equal(ExitCode.Usage, (ExitCode)r.Code);
+        Assert.Equal(ExitCode.Usage, r.Code);
         Assert.Equal("", r.Out);
         Assert.Equal(err, r.Err);
     }
@@ -149,15 +176,15 @@ public class CliTests : IDisposable
     public void A_broken_rule_of_combination_exits_with_the_usage_code(string[] argv, string err)
     {
         var r = Run(argv);
-        Assert.Equal(ExitCode.Usage, (ExitCode)r.Code);
+        Assert.Equal(ExitCode.Usage, r.Code);
         Assert.Equal("", r.Out);
         Assert.Equal(err, r.Err);
     }
 
     [Fact]
-    public void Diagnostics_go_to_the_error_writer_main_was_given()
+    public void Diagnostics_go_to_the_error_writer_run_was_given()
     {
-        // The Log is process-wide; Main routes it to the stderr it was given, wherever it went before.
+        // The Log is process-wide; Run routes it to the stderr it was given, wherever it went before.
         var decoy = new StringWriter();
         Log.SetWriter(decoy);
 
@@ -177,7 +204,7 @@ public class CliTests : IDisposable
     {
         string[] argv = layout is null ? ["--print-layout"] : ["--print-layout", "--layout", layout];
         var r = Run(argv); // no database on the command line, none in the environment
-        Assert.Equal(ExitCode.Success, (ExitCode)r.Code);
+        Assert.Equal(ExitCode.Success, r.Code);
         Assert.Equal(Layout.Preset(preset).ToToml(), r.Out);
         Assert.Equal("", r.Err);
     }
@@ -205,7 +232,7 @@ public class CliTests : IDisposable
         // The connection settings are never resolved: an environment that would be refused passes.
         var r = Run(["--print-layout", "-d", "DSN", "--isolation", "snapshot"],
             Env(("FB_ISOLATION", "bogus"), ("FB_CHARSET", " ")));
-        Assert.Equal(ExitCode.Success, (ExitCode)r.Code);
+        Assert.Equal(ExitCode.Success, r.Code);
         Assert.Equal(Layout.Preset("numbered").ToToml(), r.Out);
         Assert.Equal("", r.Err);
     }
@@ -218,7 +245,7 @@ public class CliTests : IDisposable
             "base = \"plain\"\n[dirs]\ntable = \"Tables\"\n[files]\nindex = \"{name}.index.sql\"\n");
 
         var r = Run(["--print-layout", "--layout", custom]);
-        Assert.Equal(ExitCode.Success, (ExitCode)r.Code);
+        Assert.Equal(ExitCode.Success, r.Code);
         Assert.Equal(LayoutLoader.FromToml(File.ReadAllText(custom), custom).ToToml(), r.Out);
         Assert.Equal("", r.Err);
 
@@ -236,18 +263,18 @@ public class CliTests : IDisposable
 
         // Before --print-layout is honoured, a database named or not.
         var r = Run(["--print-layout", "--layout", "nope", "-d", "DSN"]);
-        Assert.Equal(ExitCode.Usage, (ExitCode)r.Code);
+        Assert.Equal(ExitCode.Usage, r.Code);
         Assert.Equal("", r.Out);
         Assert.Equal("[ERROR] layout \"nope\"" + NotALayout, r.Err);
 
         r = Run(["--print-layout", "--layout", bad]);
-        Assert.Equal(ExitCode.Usage, (ExitCode)r.Code);
+        Assert.Equal(ExitCode.Usage, r.Code);
         Assert.Equal("", r.Out);
         Assert.Equal($"[ERROR] {bad}: layout version must be the integer 1, not 2\n", r.Err);
 
         // And before the connection settings: the bad layout is reported, not the missing database.
         r = Run(["--layout", missing]);
-        Assert.Equal(ExitCode.Usage, (ExitCode)r.Code);
+        Assert.Equal(ExitCode.Usage, r.Code);
         Assert.Equal($"[ERROR] layout \"{missing}\"{NotALayout}", r.Err);
     }
 
@@ -279,16 +306,16 @@ public class CliTests : IDisposable
             + "drop --layout to reuse it, or run a full dump to rebuild the tree\n";
 
         var r = Run(["--print-layout", "A", "-o", tree.Path, "--layout", "plain"]);
-        Assert.Equal(ExitCode.Usage, (ExitCode)r.Code);
+        Assert.Equal(ExitCode.Usage, r.Code);
         Assert.Equal("", r.Out);
         Assert.Equal(err, r.Err);
 
         // --force does not suspend the check, and a dump is refused the same way.
         r = Run(["--layout", "plain", "A", "-o", tree.Path, "--force"]);
-        Assert.Equal(ExitCode.Usage, (ExitCode)r.Code);
+        Assert.Equal(ExitCode.Usage, r.Code);
         Assert.Equal(err, r.Err);
         r = Run(["-d", "DSN", "A", "-o", tree.Path, "--layout", "plain"]);
-        Assert.Equal(ExitCode.Usage, (ExitCode)r.Code);
+        Assert.Equal(ExitCode.Usage, r.Code);
         Assert.Equal(err, r.Err);
     }
 
@@ -300,7 +327,7 @@ public class CliTests : IDisposable
 
         // Whichever is read first is the one refused: --layout, even where the tree's manifest is bad too.
         var r = Run(["--print-layout", "A", "-o", tree.Path, "--layout", "nope"]);
-        Assert.Equal(ExitCode.Usage, (ExitCode)r.Code);
+        Assert.Equal(ExitCode.Usage, r.Code);
         Assert.Equal("", r.Out);
         Assert.Equal("[ERROR] layout \"nope\"" + NotALayout, r.Err);
 
@@ -316,7 +343,7 @@ public class CliTests : IDisposable
         var manifest = tree.Write(Layout.ManifestName, "version = 2\n");
 
         var r = Run(["--print-layout", "A", "-o", tree.Path]);
-        Assert.Equal(ExitCode.Usage, (ExitCode)r.Code);
+        Assert.Equal(ExitCode.Usage, r.Code);
         Assert.Equal("", r.Out);
         Assert.Equal($"[ERROR] {manifest}: layout version must be the integer 1, not 2\n", r.Err);
     }
@@ -350,16 +377,16 @@ public class CliTests : IDisposable
     public void A_dump_without_a_database_exits_with_the_usage_code_and_names_FB_DATABASE(string[] argv)
     {
         var r = Run(argv);
-        Assert.Equal(ExitCode.Usage, (ExitCode)r.Code);
+        Assert.Equal(ExitCode.Usage, r.Code);
         Assert.Equal("", r.Out);
         Assert.Equal(NoDatabase, r.Err);
 
         // An empty or blank value in the environment names no database either.
         r = Run(argv, Env(("FB_DATABASE", "")));
-        Assert.Equal(ExitCode.Usage, (ExitCode)r.Code);
+        Assert.Equal(ExitCode.Usage, r.Code);
         Assert.Equal(NoDatabase, r.Err);
         r = Run(["-d", " "], Env(("FB_DATABASE", "  ")));
-        Assert.Equal(ExitCode.Usage, (ExitCode)r.Code);
+        Assert.Equal(ExitCode.Usage, r.Code);
         Assert.Equal(NoDatabase, r.Err);
     }
 
@@ -367,21 +394,22 @@ public class CliTests : IDisposable
     public void A_refused_connection_setting_exits_with_the_usage_code()
     {
         var r = Run(["-d", "DSN"], Env(("FB_ISOLATION", "repeatable-read")));
-        Assert.Equal(ExitCode.Usage, (ExitCode)r.Code);
+        Assert.Equal(ExitCode.Usage, r.Code);
         Assert.Equal("", r.Out);
         Assert.Equal(
             "[ERROR] unknown isolation \"repeatable-read\"; choose from read-committed, read-consistency, snapshot\n",
             r.Err);
 
         r = Run(["-d", "DSN", "--charset", "utf8", "--fallback-charset", "UTF-8"]);
-        Assert.Equal(ExitCode.Usage, (ExitCode)r.Code);
+        Assert.Equal(ExitCode.Usage, r.Code);
         Assert.Equal("[ERROR] --fallback-charset must differ from --charset\n", r.Err);
     }
 
     // ---- what needs a database: this build stops there ----
-    // A placeholder for the catalog read, which this build does not implement: every invocation that
-    // names a database ends the same way. The tests below pin that stop; they are replaced when the
-    // dump is.
+    // Nothing past the connection settings is implemented: not the target check that would come first,
+    // not the debug line reporting the resolved settings, not the connection and the catalog read, not
+    // the output. Every invocation that names a database ends the same way; the tests below pin that
+    // stop and are replaced when the dump is.
 
     public static TheoryData<string[]> DumpCommandLines => new()
     {
@@ -396,9 +424,9 @@ public class CliTests : IDisposable
     public void A_dump_stops_before_the_database_and_exits_with_the_infrastructure_code(string[] argv)
     {
         var r = Run(argv, Env(("FB_DATABASE", "envdb"))); // the database may come from the environment
-        Assert.Equal(ExitCode.Infrastructure, (ExitCode)r.Code);
+        Assert.Equal(ExitCode.Infrastructure, r.Code);
         Assert.Equal("", r.Out);
-        Assert.Equal(NoCatalog, r.Err);
+        Assert.Equal(NoDump, r.Err);
     }
 
     [Fact]
@@ -408,8 +436,8 @@ public class CliTests : IDisposable
         var out_ = dir.File("out");
 
         var r = Run(["-d", "DSN", "-o", out_, "--force", "--allow-partial", "-q"]);
-        Assert.Equal(ExitCode.Infrastructure, (ExitCode)r.Code);
-        Assert.Equal(NoCatalog, r.Err); // under --quiet too: the error line is the reason for the exit code
+        Assert.Equal(ExitCode.Infrastructure, r.Code);
+        Assert.Equal(NoDump, r.Err); // under --quiet too: the error line is the reason for the exit code
         Assert.Empty(Directory.GetFileSystemEntries(dir.Path));
     }
 
@@ -437,8 +465,8 @@ public class CliTests : IDisposable
     {
         // stdout that cannot be written to — a closed pipe — is neither a usage error nor a crash.
         var stderr = new StringWriter();
-        var code = Cli.Main(["--help"], NoEnv, new ThrowingWriter("stdout is gone"), stderr);
-        Assert.Equal(ExitCode.Infrastructure, (ExitCode)code);
+        var code = Cli.Run(["--help"], NoEnv, new ThrowingWriter("stdout is gone"), stderr);
+        Assert.Equal(ExitCode.Infrastructure, code);
         Assert.Equal("[ERROR] IOException: stdout is gone\n", stderr.ToString());
     }
 
@@ -446,11 +474,11 @@ public class CliTests : IDisposable
     public void The_exit_code_comes_out_even_when_stderr_is_gone()
     {
         // A script reads the exit code; a stderr pipe that closed must not turn a refusal into a crash.
-        var code = Cli.Main(["--force"], NoEnv, new StringWriter(), new ThrowingWriter("stderr is gone"));
-        Assert.Equal(ExitCode.Usage, (ExitCode)code);
+        var code = Cli.Run(["--force"], NoEnv, new StringWriter(), new ThrowingWriter("stderr is gone"));
+        Assert.Equal(ExitCode.Usage, code);
 
-        code = Cli.Main(["--help"], NoEnv, new ThrowingWriter("stdout is gone"), new ThrowingWriter("stderr is gone"));
-        Assert.Equal(ExitCode.Infrastructure, (ExitCode)code);
+        code = Cli.Run(["--help"], NoEnv, new ThrowingWriter("stdout is gone"), new ThrowingWriter("stderr is gone"));
+        Assert.Equal(ExitCode.Infrastructure, code);
     }
 
     // ---- line endings ----
@@ -491,16 +519,58 @@ public class CliTests : IDisposable
         return env;
     }
 
-    sealed record Result(int Code, string Out, string Err);
+    sealed record Result(ExitCode Code, string Out, string Err);
 
     // One run with its own streams; the environment is the one given, never the process's.
     static Result Run(string[] argv, IReadOnlyDictionary<string, string?>? env = null)
     {
         var stdout = new StringWriter();
         var stderr = new StringWriter();
-        var code = Cli.Main(argv, env ?? NoEnv, stdout, stderr);
+        var code = Cli.Run(argv, env ?? NoEnv, stdout, stderr);
         return new(code, stdout.ToString(), stderr.ToString());
     }
+
+    const string Letters = "abcdefghijklmnopqrstuvwxyz";
+
+    // The one [ERROR] line a command line is refused with, or null when it parses.
+    static string? Refusal(string[] argv)
+    {
+        var err = new StringWriter();
+        return ArgParser.Parse(argv, err) is null ? err.ToString() : null;
+    }
+
+    // Every long option the parser knows, read off what it answers to one letter after "--": a letter
+    // that fits several options is refused with their names; one that fits a single option is refused
+    // with that option's name when it is left without the value it needs — or given one it takes none of.
+    static string[] LongOptions()
+    {
+        var names = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var letter in Letters)
+        {
+            var probe = "--" + letter;
+            foreach (var refusal in new[] { Refusal([probe]), Refusal([probe + "=1"]) })
+            {
+                if (refusal is null)
+                {
+                    continue;
+                }
+                foreach (Match match in Regex.Matches(refusal, @"--[a-z][a-z-]*"))
+                {
+                    if (match.Value != probe) // the probe itself is named when nothing fits it
+                    {
+                        names.Add(match.Value[2..]);
+                    }
+                }
+            }
+        }
+        return names.ToArray();
+    }
+
+    // The short options, by letter: one is known when "-x" is not unrecognized.
+    static string[] ShortOptions() =>
+        Letters.Where(letter => Refusal(["-" + letter]) != $"[ERROR] unrecognized arguments: \"-{letter}\"\n")
+            .Select(letter => letter.ToString())
+            .ToArray();
 
     sealed class ThrowingWriter(string message) : TextWriter
     {
