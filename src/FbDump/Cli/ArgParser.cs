@@ -8,14 +8,16 @@ namespace FbDump;
 /// its name stands for it (<c>--data</c> is <c>--database</c>);</item>
 /// <item>short options cluster (<c>-qv</c> is <c>-q -v</c>), and one that takes a value also takes it
 /// attached (<c>-dDSN</c>, <c>-d=DSN</c>);</item>
-/// <item>object names are one contiguous stretch of tokens that are not options — before the options,
-/// or after them when the command line starts with an option; a name past that stretch is
-/// unrecognized;</item>
-/// <item>the first <c>--</c> ends the options: every token after it is a name;</item>
+/// <item>a token that names an option is never a name, whatever else it looks like, so a value may
+/// contain a space (<c>--database=x y</c>); a token that names none is a name when it looks like a
+/// negative number or contains a space, and an unknown option otherwise;</item>
+/// <item>object names are the first stretch of tokens that are not options, wherever it is; a name
+/// outside that stretch is unrecognized;</item>
+/// <item>the first <c>--</c> ends the options: what follows is read as names, under that same rule —
+/// the marker is dropped inside the stretch and unrecognized outside it;</item>
 /// <item>a repeated option takes its last value, and an empty value is no value;</item>
-/// <item><c>-h</c>/<c>--help</c> and <c>--version</c> end the command line where they stand, and a
-/// token that looks like an option but names none is reported after everything else;</item>
-/// <item>a token that looks like a negative number, or that contains a space, is a name.</item>
+/// <item>no switch takes a value; <c>-h</c>/<c>--help</c> and <c>--version</c> end the command line
+/// where they stand, and a token that names no option is reported after everything else.</item>
 /// </list>
 /// A command line that cannot be read is refused with one <c>[ERROR]</c> line on the error writer.
 /// </summary>
@@ -81,8 +83,8 @@ public static class ArgParser
         }
         catch (UsageException ex)
         {
-            // The line Log.Error writes — to the writer this call was given, not to the process-wide
-            // one, which a log level could also have muted.
+            // The line Log.Error writes — to the writer this call was given: the caller decides where
+            // diagnostics go, and a test hands in its own.
             err.Write($"[ERROR] {ex.Message}\n");
             err.Flush();
             return null;
@@ -138,37 +140,33 @@ public static class ArgParser
                 {
                     throw new UsageException(refused.Message);
                 }
-                case Given given when given.Option.Opt == Opt.Help:
-                {
-                    return Nothing with { Help = true };
-                }
-                case Given given when given.Option.Opt == Opt.Version:
-                {
-                    return Nothing with { Version = true };
-                }
                 case Given given when !given.Option.TakesValue:
                 {
-                    TurnOn(given, on);
-                    break;
-                }
-                case Given given:
-                {
-                    var value = given.Value;
-                    if (value is null)
+                    // No switch takes a value — and that is settled before --help and --version end
+                    // the command line.
+                    if (given.Value is not null)
                     {
-                        // The value is the next token, and it has to be a name: an option, a token that
-                        // looks like one, and the marker are none. (A cluster of short options has
-                        // already been refused as a whole in that case.)
-                        if (i + 1 >= tokens.Count || tokens[i + 1] is not Name next)
-                        {
-                            throw new UsageException(ExpectsValue(given.Option));
-                        }
-                        value = next.Text;
-                        i++;
+                        throw new UsageException(TakesNoValue(given.Option));
                     }
-                    values[given.Option.Opt] = Checked(given.Option, value);
+                    if (given.Option.Opt == Opt.Help)
+                    {
+                        return Nothing with { Help = true };
+                    }
+                    if (given.Option.Opt == Opt.Version)
+                    {
+                        return Nothing with { Version = true };
+                    }
+                    TurnOn(given.Option, on);
                     break;
                 }
+                case Given { Value: not null } given:
+                {
+                    // Reading the tokens gave every option that takes a value its value.
+                    values[given.Option.Opt] = Checked(given.Option, given.Value);
+                    break;
+                }
+                default:
+                    throw new InvalidOperationException($"{token} was not read.");
             }
         }
 
@@ -198,14 +196,9 @@ public static class ArgParser
         string? Value(Opt opt) => values.TryGetValue(opt, out var value) && value.Length > 0 ? value : null;
     }
 
-    // Turns a switch on — unless the switch it excludes is on already. A switch takes no value.
-    private static void TurnOn(Given given, HashSet<Opt> on)
+    // Turns a switch on — unless the switch it excludes is on already.
+    private static void TurnOn(Option option, HashSet<Opt> on)
     {
-        var option = given.Option;
-        if (given.Value is not null)
-        {
-            throw new UsageException(TakesNoValue(option));
-        }
         if (Excludes.TryGetValue(option.Opt, out var other) && on.Contains(other))
         {
             throw new UsageException($"{option.Long} cannot be used with {For(other).Long}");
@@ -225,9 +218,9 @@ public static class ArgParser
 
     // ---- reading the tokens ----
 
-    // What a token is once read: a name; the marker that ends the options; an option with the value
-    // attached to it, if any; a token that looks like an option and names none — or several; or a
-    // cluster of short options that cannot be read.
+    // What a token is once read: a name; the marker that ends the options; an option with its value —
+    // attached, or the token after it — when it takes one; a token that looks like an option and
+    // names none — or several; or a cluster of short options that cannot be read.
     private abstract record Token;
     private sealed record Name(string Text) : Token;
     private sealed record End : Token;
@@ -236,8 +229,10 @@ public static class ArgParser
     private sealed record Given(Option Option, string? Value) : Token;
     private sealed record Refused(string Message) : Token;
 
-    // Classifies every token on its own, except that the marker turns every token after it into a
-    // name, and that a cluster of short options may need the token after it.
+    // Reads every token. Once the marker is read, every token is a name. An option that takes a value
+    // and has none attached takes the token after it, which has to be a name; a cluster of short
+    // options is read whole before any of its options is acted on, so one whose last option finds no
+    // value is refused as one.
     private static List<Token> Tokenize(string[] argv)
     {
         var tokens = new List<Token>(argv.Length);
@@ -248,66 +243,85 @@ public static class ArgParser
             if (afterEnd)
             {
                 tokens.Add(new Name(text));
+                continue;
             }
-            else if (text == "--")
+            if (text == "--")
             {
                 afterEnd = true;
                 tokens.Add(new End());
+                continue;
             }
-            else if (IsName(text))
+            if (IsName(text))
             {
                 tokens.Add(new Name(text));
+                continue;
             }
-            else if (text.StartsWith("--", StringComparison.Ordinal))
+            var read = ReadOption(text) ?? [new Unknown(text)];
+            if (read[^1] is Given { Option.TakesValue: true, Value: null } open)
             {
-                tokens.Add(ReadLong(text));
+                if (i + 1 < argv.Length && IsName(argv[i + 1]))
+                {
+                    read[^1] = new Given(open.Option, argv[i + 1]);
+                    i++;
+                }
+                else
+                {
+                    read = [new Refused(ExpectsValue(open.Option))];
+                }
             }
-            else
-            {
-                tokens.AddRange(ReadShort(text, i + 1 < argv.Length ? argv[i + 1] : null));
-            }
+            tokens.AddRange(read);
         }
         return tokens;
     }
 
-    // A token that is a name although it could be taken for an option: it has no leading dash, or is
-    // just the dash; it starts like a negative number, or contains a space — neither of the two is
-    // read as a misspelt option.
+    // Whether a token is a name rather than an option. What has no leading dash, or is just the dash,
+    // is one. A token that names an option never is one, whatever else it looks like. One that names
+    // none is a name when it looks like a negative number or contains a space, and an unknown option
+    // otherwise.
     private static bool IsName(string text) =>
-        text.Length <= 1 || text[0] != '-' || text[1] is >= '0' and <= '9'
+        text.Length <= 1 || text[0] != '-' || (ReadOption(text) is null && LooksLikeNoOption(text));
+
+    // The two looks that make a token naming no option a name: it starts like a negative number, or
+    // it contains a space.
+    private static bool LooksLikeNoOption(string text) =>
+        text[1] is >= '0' and <= '9'
         || (text.Length > 2 && text[1] == '.' && text[2] is >= '0' and <= '9')
         || text.Contains(' ');
 
-    // "--database", "--database=DSN", "--data" and "--data=DSN" all name --database; a prefix that
-    // fits several options is ambiguous.
-    private static Token ReadLong(string text)
+    // What a token that is not a name reads to, or null when it names no option: the option with the
+    // value attached to it, if any; the options an ambiguous abbreviation fits; or, for a cluster of
+    // short options, one token per letter.
+    private static List<Token>? ReadOption(string text) =>
+        text.StartsWith("--", StringComparison.Ordinal) ? ReadLong(text) : ReadShort(text);
+
+    // A long option: its part before "=" names it — exactly, or as the only option it is a prefix of.
+    // "--database", "--database=DSN", "--data" and "--data=DSN" all name --database. A prefix that
+    // fits several options is ambiguous; one that fits none names no option.
+    private static List<Token>? ReadLong(string text)
     {
         var eq = text.IndexOf('=');
         var name = eq < 0 ? text : text[..eq];
         var value = eq < 0 ? null : text[(eq + 1)..];
-        var exact = Array.Find(Options, o => o.Long == name);
+        var fits = Options.Where(o => o.Long.StartsWith(name, StringComparison.Ordinal)).ToList();
+        var exact = fits.Find(o => o.Long == name);     // an option's own name is never ambiguous
         if (exact is not null)
         {
-            return new Given(exact, value);
+            return [new Given(exact, value)];
         }
-        var fits = Options.Where(o => o.Long.StartsWith(name, StringComparison.Ordinal)).ToList();
-        switch (fits.Count)
+        return fits.Count switch
         {
-            case 1:
-                return new Given(fits[0], value);
-            case > 1:
-                return new Ambiguous(text, fits);
-            // Not an option after all: with a space it is a name, as above; otherwise it names no option.
-            default:
-                return text.Contains(' ') ? new Name(text) : new Unknown(text);
-        }
+            1 => [new Given(fits[0], value)],
+            > 1 => [new Ambiguous(text, fits)],
+            _ => null,
+        };
     }
 
-    // "-qv" is "-q -v"; "-dDSN" and "-d=DSN" are "-d DSN"; the value of a "-d" on its own is the token
-    // after it (next), which has to be a name. A cluster is read whole before any of its options is
-    // acted on, so a fault in it refuses the cluster as one and the options before the fault are not
-    // acted on: not even to be found at odds with an earlier option.
-    private static List<Token> ReadShort(string text, string? next)
+    // A short token is a cluster of options, one per letter: "-qv" is "-q -v". An option that takes a
+    // value ends the cluster and takes the rest as its value ("-dDSN", "-d=DSN", "-dx y") — or, when
+    // nothing follows, the token after it, which is left to the caller. A switch followed by "=" or by
+    // "-" is given a value it does not take: the cluster is read to be refused, and the options before
+    // the fault in it are not acted on. A first letter that names no option means the token names none.
+    private static List<Token>? ReadShort(string text)
     {
         var tokens = new List<Token>();
         var rest = text[1..];                         // the letters after the dash
@@ -316,19 +330,21 @@ public static class ArgParser
             var option = Array.Find(Options, o => o.Short == rest[0]);
             if (option is null)
             {
-                // What is left of the cluster names no option: the whole token if that is its first letter.
-                tokens.Add(new Unknown(tokens.Count == 0 ? text : "-" + rest));
+                if (tokens.Count == 0)
+                {
+                    return null;
+                }
+                // The rest of the cluster names no option, and is not looked at again.
+                tokens.Add(new Unknown("-" + rest));
                 return tokens;
             }
             var tail = rest[1..];
             if (option.TakesValue)
             {
-                var value = Attached(tail);
-                return value is null && (next is null || !IsName(next))
-                    ? [new Refused(ExpectsValue(option))]
-                    : [.. tokens, new Given(option, value)];
+                tokens.Add(new Given(option, Attached(tail)));
+                return tokens;
             }
-            if (tail.StartsWith('='))
+            if (tail.Length > 0 && tail[0] is '=' or '-')
             {
                 return [new Refused(TakesNoValue(option))];
             }

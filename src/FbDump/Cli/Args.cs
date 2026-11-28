@@ -50,7 +50,9 @@ public sealed record Args(
 }
 
 /// <summary>
-/// The command line breaks a rule of usage: an option is used where it makes no sense. The CLI
-/// reports it and exits with the usage code.
+/// The command line cannot be used as it stands: an option cannot be read — it names none, lacks its
+/// value, or was given one it takes none — or the options break a rule of combination. The CLI reports
+/// it and exits with the usage code. <see cref="ArgParser"/> reports it itself and yields nothing;
+/// <see cref="Validator"/> throws it.
 /// </summary>
 public sealed class UsageException(string message) : Exception(message);
