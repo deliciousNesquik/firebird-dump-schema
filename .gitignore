@@ -487,4 +487,4 @@ $RECYCLE.BIN/
 # Agent session workspace (task briefs, reports, progress notes)
 .superpowers/
 
-# Parity goldens live in tests/Parity/ and are tracked on purpose. Never add a rule that matches them.
+# Test fixtures live in tests/Fixtures/ and are tracked on purpose. Never add a rule that matches them.

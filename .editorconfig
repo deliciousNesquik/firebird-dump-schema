@@ -9,8 +9,8 @@ indent_style = space
 indent_size = 4
 insert_final_newline = true
 
-# Recorded from the Python oracle: these bytes are the subject of the tests, so editors must not "fix" them.
-[tests/Parity/**]
+# Fixtures are test input kept as recorded; editors must not "fix" them.
+[tests/Fixtures/**]
 charset = unset
 end_of_line = unset
 indent_style = unset

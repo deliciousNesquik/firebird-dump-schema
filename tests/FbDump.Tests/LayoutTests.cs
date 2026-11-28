@@ -143,4 +143,130 @@ public class LayoutTests
             "table", "index", "function", "view", "procedure", "package", "trigger",
         }, Layout.CategoryKeys);
     }
+
+    // ---- equality: a layout is its content ----
+    // A targeted export compares the requested layout with the one recorded in the tree's manifest, so
+    // `==` has to see the same layout in two separately built records. A record's own equality compares
+    // the dictionaries by reference; written out by hand, the directories and the overrides count by
+    // content — whatever their order — the template and the database file by value, and "no overrides"
+    // is the same as an empty override table.
+
+    [Fact]
+    public void Equal_presets_are_equal()
+    {
+        Assert.Equal(Layout.Preset("numbered"), Layout.Preset("numbered"));
+        Assert.True(Layout.Preset("numbered") == Layout.Preset("numbered"));
+        Assert.False(Layout.Preset("numbered") != Layout.Preset("numbered"));
+    }
+
+    [Fact]
+    public void Layouts_are_compared_by_content_not_by_reference()
+    {
+        var plain = Layout.Preset("plain");
+        // The same directories, inserted in the opposite order.
+        var dirs = new Dictionary<CategoryKey, string>();
+        for (var i = Layout.CategoryKeys.Length - 1; i >= 0; i--)
+        {
+            dirs[(CategoryKey)i] = plain.Dirs[(CategoryKey)i];
+        }
+        var rebuilt = new Layout(dirs, plain.FileTemplate, new Dictionary<CategoryKey, string>(), plain.DatabaseFile);
+
+        Assert.Equal(plain, rebuilt);
+        Assert.True(plain == rebuilt);
+        Assert.False(plain != rebuilt);
+        Assert.True(plain.Equals(rebuilt));
+        Assert.True(plain.Equals((object)rebuilt));
+        Assert.Equal(plain.GetHashCode(), rebuilt.GetHashCode());
+    }
+
+    [Fact]
+    public void A_loaded_layout_equals_the_preset_it_describes()
+    {
+        // An empty document means the numbered preset.
+        Assert.Equal(Layout.Preset("numbered"), Layout.FromToml("", "<manual>"));
+        Assert.NotEqual(Layout.Preset("numbered"), Layout.Preset("plain"));
+        Assert.True(Layout.Preset("numbered") != Layout.Preset("plain"));
+    }
+
+    [Fact]
+    public void One_differing_directory_makes_two_layouts_unequal()
+    {
+        var plain = Layout.Preset("plain");
+        var moved = plain with { Dirs = new Dictionary<CategoryKey, string>(plain.Dirs) { [CategoryKey.Table] = "Tables" } };
+
+        Assert.NotEqual(plain, moved);
+        Assert.True(plain != moved);
+        Assert.False(plain.Equals(moved));
+    }
+
+    [Fact]
+    public void Differing_templates_or_database_files_make_two_layouts_unequal()
+    {
+        var plain = Layout.Preset("plain");
+        Assert.NotEqual(plain, plain with { FileTemplate = "{name}.{type}.sql" });
+        Assert.NotEqual(plain, plain with { DatabaseFile = "БАЗА.sql" });
+        Assert.NotEqual(plain, plain with
+        {
+            FileOverrides = new Dictionary<CategoryKey, string> { [CategoryKey.Index] = "{name}.index.sql" },
+        });
+    }
+
+    [Fact]
+    public void No_overrides_equals_an_empty_override_table()
+    {
+        // The record has null for "no overrides"; a `with` expression can just as well hand it an empty table.
+        var dirs = Layout.Preset("plain").Dirs;
+        var bare = new Layout(dirs);
+        var empty = new Layout(dirs, FileOverrides: new OrderedDictionary<CategoryKey, string>());
+        var one = empty with { FileOverrides = new Dictionary<CategoryKey, string> { [CategoryKey.Index] = "{name}.index.sql" } };
+
+        Assert.Equal(bare, empty);
+        Assert.Equal(empty, bare);
+        Assert.True(bare == empty);
+        Assert.Equal(bare.GetHashCode(), empty.GetHashCode());
+        Assert.Equal(Layout.Preset("plain"), empty);
+        Assert.NotEqual(empty, one);
+    }
+
+    [Fact]
+    public void The_order_of_overrides_does_not_change_equality_but_does_change_the_manifest()
+    {
+        var triggerFirst = Layout.FromToml("[files]\ntrigger = \"{name}.t.sql\"\nindex = \"{name}.i.sql\"\n", "<manual>");
+        var indexFirst = Layout.FromToml("[files]\nindex = \"{name}.i.sql\"\ntrigger = \"{name}.t.sql\"\n", "<manual>");
+
+        // The content is the same, whatever the order — and so is the hash...
+        Assert.Equal(triggerFirst, indexFirst);
+        Assert.Equal(triggerFirst.GetHashCode(), indexFirst.GetHashCode());
+        // ...but the manifest writes the order, so the two texts differ.
+        Assert.NotEqual(triggerFirst.ToToml(), indexFirst.ToToml());
+    }
+
+    [Fact]
+    public void The_hash_covers_every_field()
+    {
+        // Equal layouts hash alike — every test above. A hash that ignored a field would be consistent too,
+        // but it would put layouts differing in that field into one bucket. Distinct hashes are no contract;
+        // for one layout differing in each field they are what a hash over every field gives.
+        var plain = Layout.Preset("plain");
+        var differing = new[]
+        {
+            plain with { FileTemplate = "{name}.{type}.sql" },
+            plain with { DatabaseFile = "БАЗА.sql" },
+            plain with { Dirs = new Dictionary<CategoryKey, string>(plain.Dirs) { [CategoryKey.Table] = "Tables" } },
+            plain with { FileOverrides = new Dictionary<CategoryKey, string> { [CategoryKey.Index] = "{name}.index.sql" } },
+        };
+        var hashes = new[] { plain }.Concat(differing).Select(layout => layout.GetHashCode()).ToList();
+        Assert.Equal(5, hashes.Distinct().Count());
+    }
+
+    [Fact]
+    public void A_layout_equals_neither_null_nor_another_type()
+    {
+        var plain = Layout.Preset("plain");
+        Assert.False(plain.Equals(null));
+        Assert.False(plain.Equals((object?)null));
+        Assert.False(plain.Equals((object)"plain"));
+        Assert.True(plain != null);
+        Assert.False(plain == null);
+    }
 }

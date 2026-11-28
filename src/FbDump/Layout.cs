@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text;
 
 namespace FbDump;
@@ -35,19 +36,37 @@ public sealed class LayoutException(string message, Exception? innerException = 
     : Exception(message, innerException);
 
 /// <summary>
+/// The names a layout uses for its files when nobody names any. The record's constructor defaults to them,
+/// and the manifest leaves them out.
+/// </summary>
+public static class LayoutDefaults
+{
+    /// <summary>The file-name template: one file per object, named after it.</summary>
+    public const string FileTemplate = "{name}.sql";
+
+    /// <summary>The database-level file (dialect, database grants).</summary>
+    public const string DatabaseFile = "DATABASE.sql";
+}
+
+/// <summary>
 /// Which directory each category lands in and how files are named — data, not code: a tree
-/// carries its effective layout in the manifest, so it is self-describing. Port of
-/// <c>fb_dump/layout.py::Layout</c>.
+/// carries its effective layout in the manifest (<see cref="ManifestName"/>), so it is self-describing.
+/// <see cref="ToToml"/> writes that manifest. Two layouts are equal when their directories,
+/// templates and database file are equal — the dictionary members by content, not by reference;
+/// see <see cref="Equals(Layout?)"/>.
 /// </summary>
 /// <param name="Dirs">Category → tree-relative POSIX directory, "" meaning the tree root.</param>
 /// <param name="FileTemplate">File-name template; <c>{name}</c> and <c>{type}</c> are filled by <see cref="PathFor"/>.</param>
-/// <param name="FileOverrides">Optional per-category file-name template overrides.</param>
+/// <param name="FileOverrides">
+/// Per-category file-name template overrides, in the order <see cref="ToToml"/> writes them.
+/// Null (and an empty table) means none.
+/// </param>
 /// <param name="DatabaseFile">Database-level file (dialect, database grants).</param>
 public sealed record Layout(
     IReadOnlyDictionary<CategoryKey, string> Dirs,
-    string FileTemplate = "{name}.sql",
+    string FileTemplate = LayoutDefaults.FileTemplate,
     IReadOnlyDictionary<CategoryKey, string>? FileOverrides = null,
-    string DatabaseFile = "DATABASE.sql")
+    string DatabaseFile = LayoutDefaults.DatabaseFile)
 {
     /// <summary>Written into every tree; also the marker that a directory belongs to fb-dump.</summary>
     public const string ManifestName = ".fb-dump.toml";
@@ -463,6 +482,134 @@ public sealed record Layout(
         var filename = FillTemplate(template, SafeComponent(name), CategoryKeys[(int)key]);
         var directory = Dirs[key];
         return directory.Length == 0 ? filename : $"{directory}/{filename}";
+    }
+
+    /// <summary>
+    /// The manifest of a tree — <c>.fb-dump.toml</c> — as text. The first line is <c>version = 1</c>;
+    /// <c>file</c> and <c>database</c> follow when they differ from the defaults; then a
+    /// <c>[dirs]</c> table in canonical order and, when there are overrides, a <c>[files]</c> table in
+    /// the order the overrides were given. Every value is a TOML basic string.
+    /// Deterministic: the same layout gives the same text, with LF line endings and one closing
+    /// newline, on every platform and under every culture — and the loader reads it back as the same
+    /// layout.
+    /// </summary>
+    public string ToToml()
+    {
+        // Invariant digits, should the version ever stop being an integer.
+        var lines = new List<string> { $"version = {LayoutVersion.ToString(CultureInfo.InvariantCulture)}" };
+        if (FileTemplate != LayoutDefaults.FileTemplate)
+        {
+            lines.Add($"file = {Quote(FileTemplate)}");
+        }
+        if (DatabaseFile != LayoutDefaults.DatabaseFile)
+        {
+            lines.Add($"database = {Quote(DatabaseFile)}");
+        }
+        lines.Add("");
+        lines.Add("[dirs]");
+        for (var i = 0; i < CategoryKeys.Length; i++)
+        {
+            lines.Add($"{CategoryKeys[i]} = {Quote(Dirs[(CategoryKey)i])}");
+        }
+        if (FileOverrides is { Count: > 0 })
+        {
+            lines.Add("");
+            lines.Add("[files]");
+            // As stored, not in canonical order: the order is the user's, and the manifest has to come
+            // back as it was written.
+            foreach (var (key, value) in FileOverrides)
+            {
+                lines.Add($"{CategoryKeys[CategoryIndex(key)]} = {Quote(value)}");
+            }
+        }
+        return string.Join("\n", lines) + "\n";
+    }
+
+    private static int CategoryIndex(CategoryKey key) =>
+        (uint)key < (uint)CategoryKeys.Length ? (int)key : throw new InvalidOperationException($"{key} is not a category.");
+
+    // A value as a TOML basic string. The quote, the backslash, the control characters and DEL have to be
+    // escaped; every other character is written as it is.
+    private static string Quote(string value)
+    {
+        var sb = new StringBuilder(value.Length + 2);
+        sb.Append('"');
+        foreach (var c in value)
+        {
+            switch (c)
+            {
+                case '"': sb.Append("\\\""); break;
+                case '\\': sb.Append("\\\\"); break;
+                case '\b': sb.Append("\\b"); break;
+                case '\t': sb.Append("\\t"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\f': sb.Append("\\f"); break;
+                case '\r': sb.Append("\\r"); break;
+                case < ' ':
+                case '\u007f':
+                    sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                    break;
+                default:
+                    sb.Append(c);
+                    break;
+            }
+        }
+        sb.Append('"');
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Structural equality: the template, the database file, and both dictionaries by content and
+    /// whatever their order. A targeted export compares the requested layout with the one recorded
+    /// in the tree's manifest, so two separately built records have to recognise each other. Written
+    /// by hand because a record's own equality compares the dictionaries by reference. Where "no
+    /// overrides" could be null or an empty table, the two are one layout. The record synthesises
+    /// <c>Equals(object)</c> and the <c>==</c>/<c>!=</c> operators on top of this one.
+    /// </summary>
+    public bool Equals(Layout? other) =>
+        other is not null
+        && FileTemplate == other.FileTemplate
+        && DatabaseFile == other.DatabaseFile
+        && SameEntries(Dirs, other.Dirs)
+        && SameEntries(FileOverrides, other.FileOverrides);
+
+    /// <summary>Consistent with <see cref="Equals(Layout?)"/>: equal layouts hash alike.</summary>
+    public override int GetHashCode() =>
+        HashCode.Combine(FileTemplate, DatabaseFile, EntriesHash(Dirs), EntriesHash(FileOverrides));
+
+    // The same entries, whatever the order. Null and empty are the same table.
+    private static bool SameEntries(IReadOnlyDictionary<CategoryKey, string>? left, IReadOnlyDictionary<CategoryKey, string>? right)
+    {
+        if (left is not { Count: > 0 })
+        {
+            return right is not { Count: > 0 };
+        }
+        if (right is null || left.Count != right.Count)
+        {
+            return false;
+        }
+        foreach (var (key, value) in left)
+        {
+            if (!right.ContainsKey(key) || right[key] != value)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // A hash of the entries, whatever the order, so that equal layouts hash alike. Null and empty give 0.
+    private static int EntriesHash(IReadOnlyDictionary<CategoryKey, string>? table)
+    {
+        var hash = 0;
+        if (table is not null)
+        {
+            foreach (var (key, value) in table)
+            {
+                hash ^= HashCode.Combine((int)key, value);
+            }
+        }
+        return hash;
     }
 
     /// <summary>

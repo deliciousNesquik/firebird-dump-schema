@@ -1,0 +1,23 @@
+# Written by fb-dump: the layout of this tree. Pass this file to --layout
+# to produce the same structure elsewhere.
+version = 1
+file = "{name}.sql"
+database = "DATABASE.sql"
+
+[dirs]
+role = "ROLES"
+collation = "COLLATIONS"
+external_function = "EXTERNAL_FUNCTIONS"
+generator = "GENERATORS"
+exception = "EXCEPTIONS"
+domain = "DOMAINS"
+table = "Tables"
+index = "Tables/Indices"
+function = "FUNCTIONS"
+view = "VIEWS"
+procedure = "PROCEDURES"
+package = "PACKAGES"
+trigger = "TRIGGERS"
+
+[files]
+index = "{name}.index.sql"

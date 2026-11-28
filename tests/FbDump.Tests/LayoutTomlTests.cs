@@ -135,7 +135,8 @@ public class LayoutTomlTests
     [Fact]
     public void Unicode_layout_loads_with_every_category_present()
     {
-        // test_layout.py::test_toml_round_trip_with_unicode (the loading half; ToToml is Task 8)
+        // test_layout.py::test_toml_round_trip_with_unicode (the loading half; the manifest round trip is
+        // LayoutManifestTests.A_written_manifest_loads_back_as_the_same_layout_and_the_same_text)
         var layout = Layout.FromToml(
             """
             base = "plain"
@@ -467,7 +468,7 @@ public class LayoutTomlTests
     public void Files_overrides_keep_document_order()
     {
         // layout.py:144 writes [files] back in dict order, which for a loaded layout is the document
-        // order — a manifest must round-trip byte-identically (Task 8).
+        // order — the manifest writes it back in that order (LayoutManifestTests).
         var layout = Layout.FromToml("[files]\ntrigger = \"{name}.t.sql\"\nindex = \"{name}.i.sql\"\n", Manual);
         Assert.Equal(new[] { CategoryKey.Trigger, CategoryKey.Index }, layout.FileOverrides!.Keys.ToArray());
     }
@@ -750,8 +751,9 @@ public class LayoutTomlTests
         return ex;
     }
 
-    // Layout is a record, but record equality compares the dictionary members by reference — so the
-    // structural comparison Python's frozen dataclass does is spelled out here.
+    // The member-wise checks come first for the readable failure they give. Then the real thing: `==` on
+    // layouts is structural, so Assert.Equal sees the dictionary contents — and every layout this suite
+    // loads is checked against that comparison here too.
     static void AssertLayoutEquals(Layout expected, Layout? actual)
     {
         Assert.NotNull(actual);
@@ -759,6 +761,8 @@ public class LayoutTomlTests
         Assert.Equal(expected.DatabaseFile, actual.DatabaseFile);
         Assert.Equal(Sorted(expected.Dirs), Sorted(actual.Dirs));
         Assert.Equal(Sorted(expected.FileOverrides), Sorted(actual.FileOverrides));
+        Assert.Equal(expected, actual);
+        Assert.Equal(expected.GetHashCode(), actual.GetHashCode());
     }
 
     static KeyValuePair<CategoryKey, string>[]? Sorted(IReadOnlyDictionary<CategoryKey, string>? table) =>
