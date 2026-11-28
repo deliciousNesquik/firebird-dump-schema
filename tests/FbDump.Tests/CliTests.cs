@@ -471,6 +471,30 @@ public class CliTests : IDisposable
     }
 
     [Theory]
+    [InlineData(new string[0], false)]
+    [InlineData(new[] { "-v" }, true)]
+    [InlineData(new[] { "-q" }, false)]
+    public void An_unexpected_failure_leaves_its_trace_only_under_verbose(string[] levelSwitch, bool traced)
+    {
+        var stderr = new StringWriter();
+        var code = Cli.Run([.. levelSwitch, "--print-layout"], NoEnv, new ThrowingWriter("stdout is gone"), stderr);
+        const string error = "[ERROR] IOException: stdout is gone\n";
+        Assert.Equal(ExitCode.Infrastructure, code);
+        Assert.StartsWith(error, stderr.ToString());
+        if (!traced)
+        {
+            Assert.Equal(error, stderr.ToString());
+            return;
+        }
+
+        // The exception as text: its type and its message, then the frames — the first names where it
+        // was thrown. It follows the error line, which is the reason for the exit code.
+        var trace = stderr.ToString()[error.Length..];
+        Assert.StartsWith("[DEBUG] System.IO.IOException: stdout is gone\n   at ", trace);
+        Assert.Contains("FbDump.Cli.", trace);
+    }
+
+    [Theory]
     [InlineData(new[] { "--force" }, ExitCode.Usage)] // the rules of combination
     [InlineData(new[] { "--bogus" }, ExitCode.Usage)] // the parser: its refusal carries the same code
     [InlineData(new[] { "-d" }, ExitCode.Usage)]

@@ -8,8 +8,9 @@ namespace FbDump;
 /// recorded in the tree for a targeted export (Usage); <c>--print-layout</c> is answered (Success);
 /// the connection settings are resolved (Usage). What needs a database ends there in this build
 /// (<see cref="ExitCode.Infrastructure"/>).
-/// stdout carries data only — the usage text, the version, the layout — and every diagnostic goes to
-/// stderr as one <see cref="Log"/> line.
+/// stdout carries data only — the usage text, the version, the layout — and diagnostics go to stderr as
+/// <see cref="Log"/> lines: one per refusal, and under <c>--verbose</c> the trace of an unexpected
+/// failure after its line.
 /// </summary>
 public static class Cli
 {
@@ -35,10 +36,15 @@ public static class Cli
         }
         catch (Exception ex)
         {
-            // Anything else is fb-dump's own failure or the machine's. It is reported, not a crash.
-            return Fail($"{ex.GetType().Name}: {ex.Message}", ExitCode.Infrastructure);
+            // Anything else is fb-dump's own failure or the machine's. It is reported, not a crash; its
+            // trace follows at debug level, which --verbose shows.
+            return Fail($"{ex.GetType().Name}: {ex.Message}", ExitCode.Infrastructure, Trace(ex));
         }
     }
+
+    // The exception as text, on "\n" lines whatever the platform: Exception.ToString separates its
+    // frames with Environment.NewLine.
+    static string Trace(Exception ex) => ex.ToString().Replace("\r\n", "\n");
 
     // The decisions, in order; a refusal is thrown and Run maps it to the exit code. Diagnostics go
     // through the Log, which Run has already pointed at this run's stderr.
@@ -112,13 +118,17 @@ public static class Cli
         return requested ?? Layout.Preset(Layout.DefaultPreset);
     }
 
-    // One line on stderr, and the exit code even when stderr itself is gone (a closed pipe): the
-    // code is what a script reads.
-    private static ExitCode Fail(string message, ExitCode code)
+    // One line on stderr, its trace under it at debug level where there is one, and the exit code
+    // even when stderr itself is gone (a closed pipe): the code is what a script reads.
+    private static ExitCode Fail(string message, ExitCode code, string? trace = null)
     {
         try
         {
             Log.Error(message);
+            if (trace is not null)
+            {
+                Log.Debug(trace);
+            }
         }
         catch (Exception)
         {
