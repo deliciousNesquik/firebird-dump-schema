@@ -27,7 +27,7 @@ public static class ArgParser
     /// The values <c>--type</c> accepts, in the order a refusal lists them: every category under its
     /// key and under its aliases.
     /// </summary>
-    public static readonly string[] TypeChoices =
+    internal static readonly string[] TypeChoices =
     [
         "collation", "domain", "exception", "external-function", "external_function", "function", "generator",
         "index", "package", "proc", "procedure", "role", "sequence", "table", "trigger", "udf", "view",

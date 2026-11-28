@@ -15,13 +15,13 @@ public class ArgsTests
 
     // ---- what a command line parses to ----
 
+    // A value follows its option: after a space, after "=" or attached to a short option — and it may
+    // look like an option itself.
     [Theory]
     [InlineData(new[] { "-d", "DSN" }, "database=DSN")]
     [InlineData(new[] { "-d", "DSN", "ACCOUNT", "--type", "table" }, "database=DSN type=table names=[ACCOUNT]")]
-    [InlineData(new[] { "--print-layout" }, "print-layout")]
     [InlineData(new[] { "-o", "out", "--layout", "my.toml" }, "out=out layout=my.toml")]
     [InlineData(new[] { "-d", "DSN", "-q" }, "database=DSN quiet")]
-    // A value after a space or after "=", attached to a short option or after "=" there.
     [InlineData(new[] { "--database=DSN" }, "database=DSN")]
     [InlineData(new[] { "-dDSN" }, "database=DSN")]
     [InlineData(new[] { "-d=DSN" }, "database=DSN")]
@@ -32,7 +32,11 @@ public class ArgsTests
     [InlineData(new[] { "-d", "-1" }, "database=-1")] // so may a negative number
     [InlineData(new[] { "-d", "-" }, "database=-")]
     [InlineData(new[] { "-d", "-x y" }, "database=-x y")] // and a token with a space
+    public void A_value_follows_its_option_after_a_space_after_an_equals_sign_or_attached(string[] argv, string expected) =>
+        Assert.Equal(expected, Describe(Parse(argv)));
+
     // An unambiguous prefix of a long option names it.
+    [Theory]
     [InlineData(new[] { "--data", "DSN" }, "database=DSN")]
     [InlineData(new[] { "--d=DSN" }, "database=DSN")]
     [InlineData(new[] { "--typ", "table", "A" }, "type=table names=[A]")]
@@ -44,18 +48,30 @@ public class ArgsTests
     [InlineData(new[] { "--verb" }, "verbose")]
     [InlineData(new[] { "--fallback", "UTF8" }, "fallback-charset=UTF8")]
     [InlineData(new[] { "--iso=snapshot" }, "isolation=snapshot")]
+    public void An_unambiguous_prefix_of_a_long_option_names_it(string[] argv, string expected) =>
+        Assert.Equal(expected, Describe(Parse(argv)));
+
     // Short switches cluster; a cluster may end with an option that takes a value.
+    [Theory]
     [InlineData(new[] { "-qdDSN" }, "database=DSN quiet")]
     [InlineData(new[] { "-d", "DSN", "-v" }, "database=DSN verbose")]
     [InlineData(new[] { "-d", "DSN", "-qq" }, "database=DSN quiet")] // a repeated switch stays on
     [InlineData(new[] { "-v", "-od", "x" }, "out=d verbose names=[x]")] // a switch, then an option with its value
     [InlineData(new[] { "--list", "--list" }, "list")]
     [InlineData(new[] { "-q", "--quiet" }, "quiet")]
+    public void Short_switches_cluster_and_a_cluster_may_end_with_a_value(string[] argv, string expected) =>
+        Assert.Equal(expected, Describe(Parse(argv)));
+
     // The last occurrence of an option wins.
+    [Theory]
     [InlineData(new[] { "-d", "a", "-d", "b" }, "database=b")]
     [InlineData(new[] { "-d", "a", "--database=b" }, "database=b")]
     [InlineData(new[] { "--layout", "plain", "A", "--layout", "flat" }, "layout=flat names=[A]")]
+    public void The_last_occurrence_of_an_option_wins(string[] argv, string expected) =>
+        Assert.Equal(expected, Describe(Parse(argv)));
+
     // An empty value counts as no value.
+    [Theory]
     [InlineData(new[] { "--out=" }, "")]
     [InlineData(new[] { "--out", "" }, "")]
     [InlineData(new[] { "--database=" }, "")]
@@ -63,15 +79,24 @@ public class ArgsTests
     [InlineData(new[] { "--layout=" }, "")]
     [InlineData(new[] { "--database=", "DSN" }, "names=[DSN]")] // the empty value is the value
     [InlineData(new[] { "--list", "-o", "" }, "list")]
+    public void An_empty_value_counts_as_no_value(string[] argv, string expected) =>
+        Assert.Equal(expected, Describe(Parse(argv)));
+
     // Every option.
+    [Theory]
     [InlineData(
         new[] { "-d", "DSN", "-o", "out", "-u", "U", "-r", "R", "--charset", "win1251", "--fallback-charset", "UTF8",
             "--isolation", "snapshot" },
         "database=DSN user=U role=R charset=win1251 fallback-charset=UTF8 isolation=snapshot out=out")]
     [InlineData(new[] { "-o", "out", "--force", "--allow-partial", "--print-layout" },
         "out=out print-layout allow-partial force")]
+    [InlineData(new[] { "--print-layout" }, "print-layout")]
     [InlineData(new[] { "--list", "--type", "table" }, "type=table list")]
+    public void Every_option_is_read(string[] argv, string expected) =>
+        Assert.Equal(expected, Describe(Parse(argv)));
+
     // Object names.
+    [Theory]
     [InlineData(new string[0], "")]
     [InlineData(new[] { "A", "B" }, "names=[A, B]")]
     [InlineData(new[] { "A", "A", "B" }, "names=[A, A, B]")] // as given: order and repeats
@@ -79,7 +104,11 @@ public class ArgsTests
     [InlineData(new[] { "-", "-" }, "names=[-, -]")]
     [InlineData(new[] { "-1", "-12", "-.5", "-1.5", "-1x", "-5", "-.5x", "-1.5.5" },
         "names=[-1, -12, -.5, -1.5, -1x, -5, -.5x, -1.5.5]")] // what starts like a negative number is a name
+    public void Object_names_are_read_as_given(string[] argv, string expected) =>
+        Assert.Equal(expected, Describe(Parse(argv)));
+
     // Names come before the options, or — when the command line starts with an option — after them.
+    [Theory]
     [InlineData(new[] { "A", "B", "--type", "table" }, "type=table names=[A, B]")]
     [InlineData(new[] { "--type", "table", "A", "B" }, "type=table names=[A, B]")]
     [InlineData(new[] { "ACCOUNT", "PROC", "-d", "DSN", "--type", "procedure" },
@@ -87,7 +116,11 @@ public class ArgsTests
     [InlineData(new[] { "-q", "A" }, "quiet names=[A]")]
     [InlineData(new[] { "A", "-q" }, "quiet names=[A]")]
     [InlineData(new[] { "-d", "DSN", "-o", "out", "A", "-q" }, "database=DSN out=out quiet names=[A]")]
+    public void Names_come_before_the_options_or_after_them(string[] argv, string expected) =>
+        Assert.Equal(expected, Describe(Parse(argv)));
+
     // The first "--" ends the options; what follows is names, whatever it looks like.
+    [Theory]
     [InlineData(new[] { "--" }, "")]
     [InlineData(new[] { "--", "--list" }, "names=[--list]")]
     [InlineData(new[] { "--", "-d", "X" }, "names=[-d, X]")]
@@ -97,7 +130,11 @@ public class ArgsTests
     [InlineData(new[] { "-d", "DSN", "A", "--", "B" }, "database=DSN names=[A, B]")]
     [InlineData(new[] { "-d", "DSN", "--", "A", "B" }, "database=DSN names=[A, B]")]
     [InlineData(new[] { "-d", "DSN", "A", "B", "--" }, "database=DSN names=[A, B]")]
+    public void The_first_double_dash_ends_the_options(string[] argv, string expected) =>
+        Assert.Equal(expected, Describe(Parse(argv)));
+
     // An option is resolved before a space in the token is looked at, so its value may contain one.
+    [Theory]
     [InlineData(new[] { "--database=x y" }, "database=x y")]
     [InlineData(new[] { "--d=x y" }, "database=x y")]
     [InlineData(new[] { "--datab=x y" }, "database=x y")]
@@ -118,18 +155,26 @@ public class ArgsTests
     [InlineData(new[] { "-r=x y" }, "role=x y")]
     [InlineData(new[] { "-o=out dir" }, "out=out dir")]
     [InlineData(new[] { "-oMy Dir" }, "out=My Dir")]
+    public void An_option_is_resolved_before_a_space_in_the_token_is_looked_at(string[] argv, string expected) =>
+        Assert.Equal(expected, Describe(Parse(argv)));
+
     // A token that names no option is a name when it contains a space.
+    [Theory]
     [InlineData(new[] { "--lo=x y" }, "names=[--lo=x y]")]
     [InlineData(new[] { "--x y" }, "names=[--x y]")]
     [InlineData(new[] { "-x y" }, "names=[-x y]")]
     [InlineData(new[] { "-1 x" }, "names=[-1 x]")]
     [InlineData(new[] { "-1x y" }, "names=[-1x y]")]
     [InlineData(new[] { "-q", "x y" }, "quiet names=[x y]")]
+    public void A_token_that_names_no_option_is_a_name_when_it_contains_a_space(string[] argv, string expected) =>
+        Assert.Equal(expected, Describe(Parse(argv)));
+
     // The token after an option that needs a value is its value when it is a name — a space included.
+    [Theory]
     [InlineData(new[] { "-d", "--lo=x y" }, "database=--lo=x y")]
     [InlineData(new[] { "-d", "-1 x" }, "database=-1 x")]
     [InlineData(new[] { "-qd", "--lo=x y" }, "database=--lo=x y quiet")]
-    public void A_command_line_parses_to_its_arguments(string[] argv, string expected) =>
+    public void The_token_after_an_option_that_needs_a_value_is_its_value_when_it_is_a_name(string[] argv, string expected) =>
         Assert.Equal(expected, Describe(Parse(argv)));
 
     [Theory]
@@ -285,12 +330,11 @@ public class ArgsTests
     [Fact]
     public void Type_choices_are_every_category_and_its_aliases()
     {
-        // A category is always its own type; the aliases are the other accepted spellings.
-        Assert.Equal(
-            ["collation", "domain", "exception", "external-function", "external_function", "function", "generator",
-                "index", "package", "proc", "procedure", "role", "sequence", "table", "trigger", "udf", "view"],
-            ArgParser.TypeChoices);
-        Assert.All(Layout.CategoryKeys, key => Assert.Contains(key, ArgParser.TypeChoices));
+        // A category is always its own type; the aliases are the other accepted spellings. The refusal
+        // of an unknown type lists all of them in that order (the refused table pins that text), and
+        // every one of them is accepted.
+        Assert.All(Layout.CategoryKeys, key => Assert.Contains(key, Types.Split(", ")));
+        Assert.All(Types.Split(", "), type => Assert.Equal(type, Parse(["--type", type]).Type));
     }
 
     // ---- the rules of combination ----
@@ -315,7 +359,7 @@ public class ArgsTests
     [InlineData(new[] { "--type", "table", "--allow-partial", "--force" }, "--type needs object names or --list")]
     [InlineData(new[] { "--allow-partial", "--list", "--force" }, "--allow-partial applies to the full dump only")]
     public void A_broken_rule_of_combination_is_a_usage_exception(string[] argv, string message) =>
-        Assert.Equal(message, Assert.Throws<UsageException>(() => Validator.Validate(Parse(argv))).Message);
+        Assert.Equal(message, Assert.Throws<UsageException>(() => ArgValidator.Validate(Parse(argv))).Message);
 
     [Theory]
     [InlineData(new string[0], "")]
@@ -336,7 +380,7 @@ public class ArgsTests
     {
         var args = Parse(argv);
         Assert.Equal(parsed, Describe(args));
-        Assert.Null(Record.Exception(() => Validator.Validate(args)));
+        Assert.Null(Record.Exception(() => ArgValidator.Validate(args)));
     }
 
     [Fact]
@@ -344,7 +388,7 @@ public class ArgsTests
     {
         // Which database is Config's to demand, after --print-layout has had its way — never the parser's.
         Assert.Equal("", Describe(Parse([])));
-        Assert.Null(Record.Exception(() => Validator.Validate(Parse([]))));
+        Assert.Null(Record.Exception(() => ArgValidator.Validate(Parse([]))));
     }
 
     [Fact]

@@ -73,7 +73,7 @@ public class LayoutTomlTests
     [InlineData("dirs.table = \"/abs\"", "dirs.table: directory must be relative to the tree")]
     [InlineData("file = \"{email}.sql\"", "file: template must contain {name}")]
     [InlineData("foo = 1", "unknown keys: \"foo\"")]
-    public void Refusals_named_in_the_brief(string toml, string message) =>
+    public void Each_layout_rule_is_refused_with_its_message(string toml, string message) =>
         Assert.Contains(message, Refused(toml).Message);
 
     [Fact]

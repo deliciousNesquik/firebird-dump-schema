@@ -5,7 +5,7 @@ namespace FbDump;
 /// checked once the command line is parsed and before anything is done — <c>--print-layout</c>
 /// included.
 /// </summary>
-public static class Validator
+public static class ArgValidator
 {
     /// <summary>
     /// Checks the options against each other: <c>--list</c> takes neither names nor <c>--out</c>;

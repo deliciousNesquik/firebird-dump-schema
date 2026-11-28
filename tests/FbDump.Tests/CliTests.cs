@@ -379,8 +379,9 @@ public class CliTests : IDisposable
     }
 
     // ---- what needs a database: this build stops there ----
-    // A placeholder for the catalog read, which is not part of this build: every invocation that names
-    // a database ends the same way. The tests below pin that stop; they are replaced when the dump is.
+    // A placeholder for the catalog read, which this build does not implement: every invocation that
+    // names a database ends the same way. The tests below pin that stop; they are replaced when the
+    // dump is.
 
     public static TheoryData<string[]> DumpCommandLines => new()
     {

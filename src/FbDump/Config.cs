@@ -83,7 +83,7 @@ public static class Config
         var iso = FirstSet(isolation, Get(env, EnvIsolation), DefaultIsolation).Trim().ToLowerInvariant();
         if (!Isolations.Contains(iso))
         {
-            throw new ConfigException($"unknown isolation \"{iso}\"; choose from {string.Join(", ", Isolations)}");
+            throw new ConfigException($"unknown isolation {Layout.Quote(iso)}; choose from {string.Join(", ", Isolations)}");
         }
         return new Settings(
             Database: db.Trim(),

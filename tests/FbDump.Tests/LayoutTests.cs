@@ -113,7 +113,7 @@ public class LayoutTests
         Assert.Equal("unknown layout preset \"nope\"; choose from numbered, plain, flat", ex.Message);
     }
 
-    // -- Controller rulings carried from the Task 5 review (Task 6) --
+    // -- The template fill and the category table --
 
     [Fact]
     public void Template_fill_is_single_pass_and_never_re_scans_substituted_values()

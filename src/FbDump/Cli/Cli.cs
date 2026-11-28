@@ -66,7 +66,7 @@ public static class Cli
         }
 
         // Which options go together — before anything is done, --print-layout included.
-        Validator.Validate(args);
+        ArgValidator.Validate(args);
 
         // How much is reported from here on.
         Log.SetLevel(args.Quiet ? Level.Quiet : args.Verbose ? Level.Verbose : Level.Normal);

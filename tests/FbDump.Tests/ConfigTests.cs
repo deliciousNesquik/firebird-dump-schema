@@ -81,12 +81,21 @@ public class ConfigTests
     public void Unknown_isolation_is_a_config_error()
     {
         var ex = Assert.Throws<ConfigException>(() => Config.Resolve(DbX, isolation: "serializable"));
-        Assert.Contains("unknown isolation", ex.Message);
-        // The refusal lists the options, so it names all three levels.
-        Assert.Contains("read-committed", ex.Message);
-        Assert.Contains("read-consistency", ex.Message);
-        Assert.Contains("snapshot", ex.Message);
+        Assert.Equal("unknown isolation \"serializable\"; choose from read-committed, read-consistency, snapshot", ex.Message);
         Assert.Throws<ConfigException>(() => Config.Resolve(Env(("FB_DATABASE", "x"), ("FB_ISOLATION", "repeatable-read"))));
+    }
+
+    [Fact]
+    public void An_unknown_isolation_is_named_escaped_however_it_comes()
+    {
+        // A flag value that is not one of the levels is refused by the parser already; the environment
+        // can still carry anything, and the refusal has to stay one line whatever it holds.
+        const string Levels = "; choose from read-committed, read-consistency, snapshot";
+        var ex = Assert.Throws<ConfigException>(() => Config.Resolve(DbX, isolation: "a\"b\nc\\d"));
+        Assert.Equal("unknown isolation \"a\\\"b\\nc\\\\d\"" + Levels, ex.Message);
+        ex = Assert.Throws<ConfigException>(() =>
+            Config.Resolve(Env(("FB_DATABASE", "x"), ("FB_ISOLATION", "\"x\""))));
+        Assert.Equal("unknown isolation \"\\\"x\\\"\"" + Levels, ex.Message);
     }
 
     [Fact]

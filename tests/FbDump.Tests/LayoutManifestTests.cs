@@ -264,7 +264,7 @@ public class LayoutManifestTests
     [Fact]
     public void A_1x_manifest_of_a_custom_layout_is_rewritten_in_the_canonical_form()
     {
-        // What a 2.0 dump writes into a tree 1.x laid out this way: the same layout, without the banner
+        // What this fb-dump writes into a tree that 1.x laid out this way: the same layout, without the banner
         // comment and without the two default names.
         Assert.Equal("""
             version = 1

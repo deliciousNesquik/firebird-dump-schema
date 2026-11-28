@@ -53,6 +53,6 @@ public sealed record Args(
 /// The command line cannot be used as it stands: an option cannot be read — it names none, lacks its
 /// value, or was given one it takes none — or the options break a rule of combination. The CLI reports
 /// it and exits with the usage code. <see cref="ArgParser"/> reports it itself and yields nothing;
-/// <see cref="Validator"/> throws it.
+/// <see cref="ArgValidator"/> throws it.
 /// </summary>
 public sealed class UsageException(string message) : Exception(message);
