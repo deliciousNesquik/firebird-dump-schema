@@ -84,6 +84,25 @@ public class RenderTests
     public void Comment_lines_are_verbatim_even_when_flagged_psql() =>
         Assert.Equal("-- only a comment\n", Renderer.Render([Psql("-- only a comment")]));
 
+    [Fact]
+    public void A_comment_line_in_front_of_a_body_makes_the_whole_statement_a_comment() =>
+        // The statement, not the line, is what is classified: the body follows verbatim and gets no
+        // terminator. A comment is an artifact of its own.
+        Assert.Equal("-- note\nCREATE TABLE T (A INT)\n", Renderer.Render([Plain("-- note\nCREATE TABLE T (A INT)")]));
+
+    // A comment flagged PSQL counts for the terminator like any PSQL body — and opens no block itself.
+    [Fact]
+    public void A_psql_flagged_comment_is_verbatim_and_still_reserves_the_terminator() =>
+        Assert.Equal("-- uses ^ here\n\nSET TERM ~ ;\n\nP\n~\n\nSET TERM ; ~\n",
+            Renderer.Render([Psql("-- uses ^ here"), Psql("P")]));
+
+    [Fact]
+    public void A_trailing_terminator_in_a_psql_comment_does_not_reserve_it() =>
+        // The one character dropped from every PSQL body — the stray terminator the catalog leaves — is
+        // dropped from a comment's too, before the reservation looks at it; the comment is emitted with it.
+        Assert.Equal("-- uses ^\n\nSET TERM ^ ;\n\nP\n^\n\nSET TERM ; ^\n",
+            Renderer.Render([Psql("-- uses ^"), Psql("P")]));
+
     [Theory]
     [InlineData("---", "---\n")]
     [InlineData("- -", "- -;\n")]
@@ -145,7 +164,7 @@ public class RenderTests
     // ---- where SET TERM blocks open and close ----
 
     [Fact]
-    public void A_plain_statement_closes_the_block_and_the_next_psql_opens_a_new_one() =>
+    public void A_plain_statement_closes_the_block_and_more_plain_statements_stay_outside_it() =>
         Assert.Equal("SET TERM ^ ;\n\nCREATE OR ALTER PROCEDURE P AS BEGIN END\n^\n\nSET TERM ; ^\n\n"
             + "COMMENT ON PROCEDURE P IS 'x';\n\nGRANT EXECUTE ON PROCEDURE P TO U;\n",
             Renderer.Render([
@@ -153,6 +172,11 @@ public class RenderTests
                 Plain("COMMENT ON PROCEDURE P IS 'x'"),
                 Plain("GRANT EXECUTE ON PROCEDURE P TO U"),
             ]));
+
+    [Fact]
+    public void A_psql_statement_after_a_plain_one_opens_a_new_block() =>
+        Assert.Equal("SET TERM ^ ;\n\nP\n^\n\nSET TERM ; ^\n\nX;\n\nSET TERM ^ ;\n\nQ\n^\n\nSET TERM ; ^\n",
+            Renderer.Render([Psql("P"), Plain("X"), Psql("Q")]));
 
     [Fact]
     public void Empty_statements_inside_a_block_do_not_close_it() =>

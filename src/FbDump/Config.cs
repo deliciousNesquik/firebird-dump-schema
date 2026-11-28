@@ -98,7 +98,7 @@ public static class Config
     // The character set as the code spells it: no surrounding blanks, no dashes, upper case.
     private static string NormalizeCharset(string value) => value.Trim().ToUpperInvariant().Replace("-", "");
 
-    // The first value that is actually set — the Python "or" chain: null and "" both mean "not given".
+    // The first value that is actually set: null and "" both mean "not given".
     private static string? FirstSet(string? first, string? second) =>
         !string.IsNullOrEmpty(first) ? first : second;
 

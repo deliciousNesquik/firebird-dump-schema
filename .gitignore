@@ -481,7 +481,7 @@ $RECYCLE.BIN/
 # Vim temporary swap files
 *.swp
 
-# Python virtualenv (generators such as tools/gen-casefold.py run under uv)
+# Python virtualenv: nothing in this repo needs one, and a stray one is never committed
 .venv/
 
 # Agent session workspace (task briefs, reports, progress notes)

@@ -101,8 +101,8 @@ public class ConfigTests
     [Fact]
     public void Empty_values_mean_not_given()
     {
-        // The port of the Python "or" chain: an empty flag defers to the environment, and an empty
-        // user, role or password becomes null rather than an empty string.
+        // An empty flag defers to the environment, and an empty user, role or password becomes null
+        // rather than an empty string.
         var s = Config.Resolve(Env(("FB_DATABASE", "envdb"), ("ISC_USER", "ENVU")), database: "", user: "");
         Assert.Equal(("envdb", "ENVU"), (s.Database, s.User));
         Assert.Null(Config.Resolve(Env(("FB_DATABASE", "x"), ("ISC_PASSWORD", ""))).Password);

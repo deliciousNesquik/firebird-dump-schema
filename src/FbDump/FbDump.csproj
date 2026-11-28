@@ -12,6 +12,8 @@
     TOML reader for layout files and tree manifests, used directly: the validated syntax tree decides whether a
     document is TOML (syntax, duplicate keys — its diagnostics are the error messages), and the TomlTable model
     supplies the values. The model is read through source-generated metadata (LayoutToml.cs), so no reflection.
+    LayoutTomlTests pin the wording and positions of 2.11's diagnostics, so a version bump is a reviewed change,
+    not a routine update.
   -->
   <ItemGroup>
     <PackageReference Include="Tomlyn" Version="2.11.1" />
