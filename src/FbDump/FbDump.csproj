@@ -10,7 +10,7 @@
       The provider's own AOT metadata diagnostics, allowed: once the catalog code is reachable from the entry
       point, the NativeAOT compiler reports IL2104 and IL3053 — the summaries of the FirebirdSql assembly's own
       trim and AOT analysis warnings — and IL3000, its Assembly.Location read. None is on fb-dump's path, and
-      the native binary is proven to run: the Phase 0 spikes (report §2) and the Task 13 scratch harness (6/6)
+      the native binary is proven to run: the Phase 0 spikes and the Task 13 scratch harness (6/6)
       under NativeAOT. fb-dump's own code is not covered by this: its diagnostics name a member, not an
       assembly, and stay errors. Revisit if the provider ships AOT annotations (Phase 5).
     -->
