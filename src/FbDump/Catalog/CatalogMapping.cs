@@ -350,11 +350,26 @@ internal static class CatalogMapping
             psql.OrderBy(function => function.Name, StringComparer.Ordinal).ToArray());
     }
 
+    // The type of a function argument: its domain's (<see cref="Type"/>), or — a legacy UDF's, which has
+    // no domain (RDB$FIELD_SOURCE NULL, live) — the argument's own type columns, the ones
+    // RDB$FUNCTION_ARGUMENTS keeps for that case alone. A CSTRING's is type 40.
+    static DataTypeInfo ArgumentType(CatalogRow row) =>
+        Optional(row, "RDB$FIELD_SOURCE") is not null ? Type(row, "DOMAIN_COLLATION_ID")
+        : new DataTypeInfo(
+            row.Short("ARGUMENT_FIELD_TYPE") ?? throw Null("ARGUMENT_FIELD_TYPE"),
+            row.Short("ARGUMENT_FIELD_SUB_TYPE") ?? 0,
+            row.Short("ARGUMENT_FIELD_LENGTH") ?? 0,
+            row.Short("ARGUMENT_FIELD_SCALE") ?? 0,
+            row.Short("ARGUMENT_FIELD_PRECISION"),
+            row.Short("ARGUMENT_CHARACTER_LENGTH"),
+            row.Short("ARGUMENT_CHARACTER_SET_ID"),
+            null, null, null);
+
     static FunctionArgumentRecord Argument(CatalogRow row)
     {
-        var domain = Name(row, "RDB$FIELD_SOURCE");
+        var domain = Optional(row, "RDB$FIELD_SOURCE");
         return new FunctionArgumentRecord(Name(row, "RDB$FUNCTION_NAME"), Int(row, "RDB$ARGUMENT_POSITION"), Text(Optional(row, "RDB$ARGUMENT_NAME")),
-            row.Short("RDB$MECHANISM"), Type(row, "DOMAIN_COLLATION_ID"), domain, IsUserDomain(domain, row.Short("DOMAIN_SYSTEM_FLAG")),
+            row.Short("RDB$MECHANISM"), ArgumentType(row), domain, domain is { } named && IsUserDomain(named, row.Short("DOMAIN_SYSTEM_FLAG")),
             row.Short("RDB$ARGUMENT_MECHANISM"), Text(Optional(row, "TYPE_OF_RELATION")), Text(Optional(row, "TYPE_OF_COLUMN")),
             CatalogText.Default(Source(row, "RDB$DEFAULT_SOURCE")), Flag(row, "RDB$NULL_FLAG"), row.Short("RDB$COLLATION_ID"),
             Source(row, "RDB$DESCRIPTION"));

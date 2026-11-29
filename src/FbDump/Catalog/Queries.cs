@@ -97,11 +97,14 @@ public static class Queries
 
     /// <summary>
     /// The arguments of those functions (<c>RDB$FUNCTION_ARGUMENTS</c>), with the type of the domain each
-    /// is based on (<c>RDB$FIELDS</c>). A legacy UDF's returned value is the argument at position 0.
+    /// is based on (<c>RDB$FIELDS</c>). A legacy UDF's argument has no domain: the row's own type columns
+    /// say its type then — they are selected as well, under <c>argument_*</c> names, and are empty for
+    /// every argument that has a domain. A legacy UDF's returned value is the argument at position 0.
     /// </summary>
     public const string FunctionArguments = """
         select a.rdb$function_name, a.rdb$argument_position, a.rdb$argument_name, a.rdb$mechanism, a.rdb$argument_mechanism, a.rdb$field_source, a.rdb$field_name as type_of_column, a.rdb$relation_name as type_of_relation, a.rdb$default_source, a.rdb$null_flag, a.rdb$collation_id, a.rdb$description,
-               d.rdb$field_type, d.rdb$field_sub_type, d.rdb$field_length, d.rdb$field_scale, d.rdb$field_precision, d.rdb$character_length, d.rdb$character_set_id, d.rdb$collation_id as domain_collation_id, d.rdb$segment_length, d.rdb$dimensions, d.rdb$system_flag as domain_system_flag
+               d.rdb$field_type, d.rdb$field_sub_type, d.rdb$field_length, d.rdb$field_scale, d.rdb$field_precision, d.rdb$character_length, d.rdb$character_set_id, d.rdb$collation_id as domain_collation_id, d.rdb$segment_length, d.rdb$dimensions, d.rdb$system_flag as domain_system_flag,
+               a.rdb$field_type as argument_field_type, a.rdb$field_sub_type as argument_field_sub_type, a.rdb$field_length as argument_field_length, a.rdb$field_scale as argument_field_scale, a.rdb$field_precision as argument_field_precision, a.rdb$character_length as argument_character_length, a.rdb$character_set_id as argument_character_set_id
         from rdb$function_arguments a
         join rdb$functions f on f.rdb$function_name = a.rdb$function_name
         left join rdb$fields d on d.rdb$field_name = a.rdb$field_source

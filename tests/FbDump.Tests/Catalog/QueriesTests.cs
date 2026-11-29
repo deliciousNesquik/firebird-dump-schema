@@ -110,6 +110,20 @@ public class QueriesTests
     }
 
     [Fact]
+    public void The_function_arguments_query_carries_the_argument_s_own_type_columns()
+    {
+        // Live, Firebird 5.0.3: a legacy UDF's argument has no domain (RDB$FIELD_SOURCE is NULL), so the
+        // join to RDB$FIELDS gives it no type; RDB$FUNCTION_ARGUMENTS keeps the type in its own columns
+        // for that case alone — a PSQL function's argument has nothing there. The query selects both
+        // sets: the domain's under the catalog names, the argument's own under argument_* names.
+        foreach (var column in new[] { "field_type", "field_sub_type", "field_length", "field_scale", "field_precision", "character_length", "character_set_id" })
+        {
+            Assert.Contains($"d.rdb${column}", Queries.FunctionArguments, StringComparison.Ordinal);
+            Assert.Contains($"a.rdb${column} as argument_{column}", Queries.FunctionArguments, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public void Every_query_names_only_what_the_data_dictionary_has()
     {
         var problems = new List<string>();

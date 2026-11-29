@@ -84,8 +84,8 @@ public class RoutineMappingTests
             Argument("F1", 1, name: "B"),
             Argument("F1", -1, length: 4),
             Argument("F1", 0, name: "A", notNull: 1, defaultSource: "DEFAULT 'x'"),
-            Argument("LUMATCH", 1, mechanism: 1),
-            Argument("LUMATCH", 0, mechanism: -3, type: 37, length: 100, charLength: 100),
+            Argument("LUMATCH", 1, mechanism: 1, domain: null),
+            Argument("LUMATCH", 0, mechanism: -3, domain: null, type: 37, length: 100, charLength: 100),
             Argument("PKG.F", 0, name: "X"),
         ]);
         var udf = Assert.Single(external);
@@ -108,6 +108,38 @@ public class RoutineMappingTests
         Assert.Equal<(string?, string?)>(("UDR", "ns!Calc"), (udr.EngineName, udr.Entrypoint));
         Assert.False(udr.Deterministic);
         Assert.Empty(udr.Arguments);
+    }
+
+    [Fact]
+    public void A_legacy_udf_s_argument_has_no_domain_and_is_typed_by_its_own_columns()
+    {
+        // Live, Firebird 5.0.3: the RDB$FUNCTION_ARGUMENTS rows of a DECLARE EXTERNAL FUNCTION have no
+        // RDB$FIELD_SOURCE and no RDB$ARGUMENT_NAME; the type is in the row's own type columns — INTEGER
+        // is 8/0/4 with precision 0, CSTRING(255) in UTF8 is type 40, 1020 bytes, 255 characters — and a
+        // CSTRING's collation id is 0, its character set's default. The PSQL function's argument, which
+        // has a domain, has nothing in its own columns.
+        var (external, functions) = CatalogMapping.Functions(
+        [
+            Function("LC_UDF_LOWER", module: "ib_udf", entrypoint: "ib_udf_lower", returnArgument: 0),
+            Function("LC_FN_DOUBLE", source: "BEGIN RETURN 1; END", returnArgument: -1),
+        ],
+        [
+            Argument("LC_UDF_LOWER", 0, mechanism: -1, domain: null, type: 40, length: 1020, charLength: 255, characterSetId: 4, collationId: 0),
+            Argument("LC_UDF_LOWER", 1, mechanism: 1, domain: null, type: 40, length: 1020, charLength: 255, characterSetId: 4, collationId: 0),
+            Argument("LC_FN_DOUBLE", -1, name: null, domain: "RDB$43", type: 8, length: 4),
+        ]);
+        var arguments = Assert.Single(external).Arguments;
+        Assert.Equal([-1, 1], arguments.Select(argument => argument.Mechanism));
+        Assert.All(arguments, argument =>
+        {
+            Assert.Null(argument.DomainName);
+            Assert.False(argument.IsDomainUserDefined);
+            Assert.Null(argument.Name);
+            Assert.Null(argument.ArgumentMechanism);
+        });
+        Assert.Equal(new DataTypeInfo(40, 0, 1020, 0, null, 255, 4, null, null, null), arguments[0].Type);
+        Assert.Equal(0, arguments[0].CollationId);
+        Assert.Equal("RDB$43", Assert.Single(Assert.Single(functions).Arguments).DomainName);
     }
 
     [Fact]
@@ -248,16 +280,28 @@ public class RoutineMappingTests
         return CatalogRows.Row(cells.ToArray());
     }
 
-    static CatalogRow Argument(string function, int position, string? name = null, int? mechanism = null, string domain = "RDB$1", short? domainFlag = null,
-        string? defaultSource = null, short? notNull = null, int type = 7, int length = 2, int? charLength = null) =>
-        CatalogRows.Row(
+    // The row of a function argument as Firebird 5 stores it: an argument with a domain carries its
+    // type in the domain's columns and nothing in its own; a legacy UDF's, which has no domain
+    // (RDB$FIELD_SOURCE NULL), the other way round. The own type columns are what the query selects
+    // under the argument_* names; the domain's under the catalog names.
+    static CatalogRow Argument(string function, int position, string? name = null, int? mechanism = null, string? domain = "RDB$1", short? domainFlag = null,
+        string? defaultSource = null, short? notNull = null, int type = 7, int subType = 0, int length = 2, int scale = 0, int? precision = null, int? charLength = null,
+        int? characterSetId = null, int? collationId = null)
+    {
+        var legacy = domain is null;
+        return CatalogRows.Row(
             ("RDB$FUNCTION_NAME", Pad(function)), ("RDB$ARGUMENT_POSITION", (short)position), ("RDB$ARGUMENT_NAME", name is null ? null : Pad(name)),
-            ("RDB$MECHANISM", mechanism is null ? null : (short)mechanism), ("RDB$ARGUMENT_MECHANISM", null), ("RDB$FIELD_SOURCE", Pad(domain)),
+            ("RDB$MECHANISM", mechanism is null ? null : (short)mechanism), ("RDB$ARGUMENT_MECHANISM", null), ("RDB$FIELD_SOURCE", domain is null ? null : Pad(domain)),
             ("TYPE_OF_COLUMN", null), ("TYPE_OF_RELATION", null),
-            ("RDB$DEFAULT_SOURCE", defaultSource is null ? null : CatalogRows.Blob(defaultSource)), ("RDB$NULL_FLAG", notNull), ("RDB$COLLATION_ID", null), ("RDB$DESCRIPTION", null),
-            ("RDB$FIELD_TYPE", (short)type), ("RDB$FIELD_SUB_TYPE", (short)0), ("RDB$FIELD_LENGTH", (short)length), ("RDB$FIELD_SCALE", (short)0), ("RDB$FIELD_PRECISION", null),
-            ("RDB$CHARACTER_LENGTH", charLength is null ? null : (short)charLength), ("RDB$CHARACTER_SET_ID", null), ("DOMAIN_COLLATION_ID", null), ("RDB$SEGMENT_LENGTH", null), ("RDB$DIMENSIONS", (short)0),
-            ("DOMAIN_SYSTEM_FLAG", domainFlag));
+            ("RDB$DEFAULT_SOURCE", defaultSource is null ? null : CatalogRows.Blob(defaultSource)), ("RDB$NULL_FLAG", notNull), ("RDB$COLLATION_ID", collationId), ("RDB$DESCRIPTION", null),
+            ("RDB$FIELD_TYPE", legacy ? null : (short)type), ("RDB$FIELD_SUB_TYPE", legacy ? null : (short)subType), ("RDB$FIELD_LENGTH", legacy ? null : (short)length),
+            ("RDB$FIELD_SCALE", legacy ? null : (short)scale), ("RDB$FIELD_PRECISION", legacy ? null : precision), ("RDB$CHARACTER_LENGTH", legacy ? null : charLength),
+            ("RDB$CHARACTER_SET_ID", legacy ? null : characterSetId), ("DOMAIN_COLLATION_ID", null), ("RDB$SEGMENT_LENGTH", null), ("RDB$DIMENSIONS", legacy ? null : (short)0),
+            ("DOMAIN_SYSTEM_FLAG", domainFlag),
+            ("ARGUMENT_FIELD_TYPE", legacy ? (short)type : null), ("ARGUMENT_FIELD_SUB_TYPE", legacy ? (short)subType : null), ("ARGUMENT_FIELD_LENGTH", legacy ? (short)length : null),
+            ("ARGUMENT_FIELD_SCALE", legacy ? (short)scale : null), ("ARGUMENT_FIELD_PRECISION", legacy ? precision : null), ("ARGUMENT_CHARACTER_LENGTH", legacy ? charLength : null),
+            ("ARGUMENT_CHARACTER_SET_ID", legacy ? characterSetId : null));
+    }
 
     static CatalogRow Package(string name, string? header = null, string? body = null, short? valid = null, string? owner = null, short? flag = 0) =>
         CatalogRows.Row(("RDB$PACKAGE_NAME", Pad(name)), ("RDB$PACKAGE_HEADER_SOURCE", header is null ? null : CatalogRows.Blob(header)),

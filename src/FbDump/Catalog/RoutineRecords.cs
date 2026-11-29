@@ -46,17 +46,17 @@ public sealed record ProcedureRecord(string Name, string? Source, bool? SqlSecur
 /// <param name="Position"><c>RDB$ARGUMENT_POSITION</c>: 0 the returned value of a legacy UDF, 1 to n its parameters, −1 the returned value of a PSQL function.</param>
 /// <param name="Name"><c>RDB$ARGUMENT_NAME</c>; null for a legacy UDF's, which are not named.</param>
 /// <param name="Mechanism"><c>RDB$MECHANISM</c> of a legacy UDF's argument: 0 by value, 1 by reference, 2 by VMS descriptor, 3 by ISC descriptor, 4 by scalar array descriptor, 5 by reference with null; negative when the engine frees the returned value (<c>FREE_IT</c>).</param>
-/// <param name="Type">The type, from the domain's row in <c>RDB$FIELDS</c>.</param>
-/// <param name="DomainName"><c>RDB$FIELD_SOURCE</c>.</param>
+/// <param name="Type">The type, from the domain's row in <c>RDB$FIELDS</c>; for a legacy UDF's argument, which has no domain, from the argument's own type columns — a <c>CSTRING</c> is type 40 there.</param>
+/// <param name="DomainName"><c>RDB$FIELD_SOURCE</c>; null for a legacy UDF's argument, which is typed directly and based on no domain.</param>
 /// <param name="IsDomainUserDefined">Whether the argument was declared with a domain of its own, and not with a direct type.</param>
 /// <param name="ArgumentMechanism"><c>RDB$ARGUMENT_MECHANISM</c> of a PSQL function's argument: null or 0 a direct type or a domain; 1 <c>TYPE OF DOMAIN</c> or <c>TYPE OF COLUMN</c>.</param>
 /// <param name="TypeOfRelationName"><c>RDB$RELATION_NAME</c> of a <c>TYPE OF COLUMN</c> argument: the column's table.</param>
 /// <param name="TypeOfColumnName"><c>RDB$FIELD_NAME</c> of a <c>TYPE OF COLUMN</c> argument: the column.</param>
 /// <param name="DefaultSource"><c>RDB$DEFAULT_SOURCE</c> without its leading <c>=</c> or <c>DEFAULT</c>; null for none.</param>
 /// <param name="NotNull">Whether <c>RDB$NULL_FLAG</c> is set.</param>
-/// <param name="CollationId"><c>RDB$COLLATION_ID</c> of the argument, when it names a collation other than its character set's default.</param>
+/// <param name="CollationId"><c>RDB$COLLATION_ID</c> of the argument, when it names a collation: 0 the character set's default — what a legacy UDF's <c>CSTRING</c> argument carries — and null none declared.</param>
 /// <param name="Description"><c>RDB$DESCRIPTION</c>.</param>
-public sealed record FunctionArgumentRecord(string FunctionName, int Position, string? Name, int? Mechanism, DataTypeInfo Type, string DomainName,
+public sealed record FunctionArgumentRecord(string FunctionName, int Position, string? Name, int? Mechanism, DataTypeInfo Type, string? DomainName,
     bool IsDomainUserDefined, int? ArgumentMechanism, string? TypeOfRelationName, string? TypeOfColumnName, string? DefaultSource, bool NotNull,
     int? CollationId, string? Description);
 

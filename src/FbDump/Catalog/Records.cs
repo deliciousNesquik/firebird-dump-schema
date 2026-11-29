@@ -16,7 +16,7 @@ namespace FbDump;
 /// <param name="FieldPrecision"><c>RDB$FIELD_PRECISION</c>: null, or 0, where the database predates it.</param>
 /// <param name="CharacterLength"><c>RDB$CHARACTER_LENGTH</c>: the length in characters of a CHAR or VARCHAR; null for any other type.</param>
 /// <param name="CharacterSetId"><c>RDB$CHARACTER_SET_ID</c>: of a character type; null for any other.</param>
-/// <param name="CollationId"><c>RDB$COLLATION_ID</c> of the domain itself; null for its character set's default collation.</param>
+/// <param name="CollationId"><c>RDB$COLLATION_ID</c> of the domain itself: 0 — not NULL — for the character set's default collation, an id when it names another; null for a non-character type. (Live, Firebird 5: every character type's implicit domain carries 0.)</param>
 /// <param name="SegmentLength"><c>RDB$SEGMENT_LENGTH</c> of a BLOB; null for any other type.</param>
 /// <param name="Dimensions"><c>RDB$DIMENSIONS</c>: how many dimensions an array has; null or 0 for none.</param>
 public sealed record DataTypeInfo(
