@@ -48,7 +48,8 @@ public class ResilientCatalogTests : IDisposable
 
     readonly SeamScope seam;
 
-    // The fallback for a collection is reported; the warnings land here.
+    // The Log is put back as it was after each test (LogScope restores, it does not capture); the
+    // fallback warnings land in the stderr writer the constructor installs.
     readonly LogScope log = new();
     readonly StringWriter stderr = new();
 

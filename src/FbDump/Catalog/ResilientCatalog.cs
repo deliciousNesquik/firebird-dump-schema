@@ -51,8 +51,10 @@ public sealed class ResilientCatalog : IDisposable
     }
 
     /// <summary>
-    /// The collections of the snapshot <see cref="ReadAll"/> returned that were read on the fallback
-    /// connection, in the order they failed on the primary: empty when nothing did, and before a read.
+    /// The collections that failed on the primary connection, in the order they failed: empty when
+    /// nothing did, and before a read. Each was then re-read on the fallback connection, and is named
+    /// here whether or not that re-read succeeded — a collection is recorded before the attempt — and
+    /// one whose re-read failed as well ends the read with the primary's failure.
     /// </summary>
     public IReadOnlyList<string> FallbackCollections => fallbackCollections;
 
