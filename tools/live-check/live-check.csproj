@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- A development tool, not the product: the catalog reader run against a live server (tools/live-check/README.md). -->
+    <OutputType>Exe</OutputType>
+    <AssemblyName>live-check</AssemblyName>
+    <RootNamespace>LiveCheck</RootNamespace>
+    <!-- Nothing here is published; the product's AOT analyzers stay with the product. -->
+    <IsAotCompatible>false</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\FbDump\FbDump.csproj" />
+  </ItemGroup>
+
+</Project>
