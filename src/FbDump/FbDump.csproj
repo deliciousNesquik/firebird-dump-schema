@@ -6,6 +6,15 @@
     <AssemblyName>fb-dump</AssemblyName>
     <!-- Enables the trimmer, single-file and AOT analyzers for the NativeAOT publish. Test projects never publish AOT. -->
     <IsAotCompatible>true</IsAotCompatible>
+    <!--
+      The provider's own AOT metadata diagnostics, allowed: once the catalog code is reachable from the entry
+      point, the NativeAOT compiler reports IL2104 and IL3053 — the summaries of the FirebirdSql assembly's own
+      trim and AOT analysis warnings — and IL3000, its Assembly.Location read. None is on fb-dump's path, and
+      the native binary is proven to run: the Phase 0 spikes (report §2) and the Task 13 scratch harness (6/6)
+      under NativeAOT. fb-dump's own code is not covered by this: its diagnostics name a member, not an
+      assembly, and stay errors. Revisit if the provider ships AOT annotations (Phase 5).
+    -->
+    <NoWarn>$(NoWarn);IL2104;IL3053;IL3000</NoWarn>
   </PropertyGroup>
 
   <!--
@@ -23,8 +32,8 @@
     The Firebird ADO.NET provider: a managed wire protocol, so the binary needs no fbclient. The Phase 0 spikes
     ran it under NativeAOT. The assembly is not marked AOT-compatible and raises trim/AOT analysis warnings of
     its own — arrays, GetSchema(), the native client factory, Assembly.Location for the attachment's process
-    name — none of it on fb-dump's path; dotnet publish reports them once the catalog code is reachable from
-    the entry point. 10.3.4 is the version the spikes measured and the latest stable release.
+    name — none of it on fb-dump's path; the property group above allows them. 10.3.4 is the version the
+    spikes measured and the latest stable release.
     CatalogConnectionFactoryTests read the provider's internal character set table by its private field name,
     so a version bump that changes it fails there — a reviewed change, not a routine update. The provider is
     IDPL-licensed (Initial Developer's Public License 1.0).
