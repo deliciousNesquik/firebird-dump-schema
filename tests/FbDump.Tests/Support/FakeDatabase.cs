@@ -2,6 +2,7 @@ using System.Collections;
 using System.Data;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using FirebirdSql.Data.FirebirdClient;
 
 namespace FbDump.Tests;
 
@@ -28,11 +29,23 @@ internal sealed class FakeConnection(Func<string, FakeTable?>? answer = null) : 
     /// <summary>The transaction that was begun, or null before the first <see cref="BeginTransaction()"/>.</summary>
     public FakeTransaction? Transaction { get; private set; }
 
+    /// <summary>
+    /// The transaction behavior the transaction was begun with — the flags the factory handed over — or
+    /// null when it was begun without any, which is what must never happen.
+    /// </summary>
+    public FbTransactionBehavior? Behavior { get; private set; }
+
+    /// <summary>Makes <see cref="Open"/> record the call and then throw this; the connection stays closed.</summary>
+    public Exception? OpenError { get; init; }
+
     /// <summary>Makes <see cref="BeginTransaction()"/> record the call and then throw this.</summary>
     public Exception? BeginTransactionError { get; init; }
 
     /// <summary>Makes the transaction's <see cref="IDbTransaction.Rollback"/> record the call and then throw this.</summary>
     public Exception? RollbackError { get; set; }
+
+    /// <summary>Makes the transaction's <see cref="IDbTransaction.Dispose"/> record the call and then throw this.</summary>
+    public Exception? TransactionDisposeError { get; set; }
 
     /// <summary>Scripts the rows of exactly this SQL.</summary>
     public FakeConnection Answer(string sql, FakeTable table)
@@ -64,6 +77,10 @@ internal sealed class FakeConnection(Func<string, FakeTable?>? answer = null) : 
     public void Open()
     {
         Calls.Add("open");
+        if (OpenError is not null)
+        {
+            throw OpenError;
+        }
         State = ConnectionState.Open;
     }
 
@@ -76,6 +93,13 @@ internal sealed class FakeConnection(Func<string, FakeTable?>? answer = null) : 
     public void ChangeDatabase(string databaseName) => throw new NotSupportedException();
 
     public IDbTransaction BeginTransaction() => BeginTransaction(IsolationLevel.ReadCommitted);
+
+    /// <summary>Begins the transaction with the options the factory hands over: <see cref="Behavior"/> remembers their flags.</summary>
+    public IDbTransaction BeginTransaction(FbTransactionOptions options)
+    {
+        Behavior = options.TransactionBehavior;
+        return BeginTransaction(IsolationLevel.ReadCommitted);
+    }
 
     public IDbTransaction BeginTransaction(IsolationLevel isolationLevel)
     {
@@ -120,7 +144,14 @@ internal sealed class FakeTransaction(FakeConnection connection, IsolationLevel 
         }
     }
 
-    public void Dispose() => connection.Calls.Add("transaction dispose");
+    public void Dispose()
+    {
+        connection.Calls.Add("transaction dispose");
+        if (connection.TransactionDisposeError is not null)
+        {
+            throw connection.TransactionDisposeError;
+        }
+    }
 }
 
 /// <summary>A command of a <see cref="FakeConnection"/>: it remembers what it was given and answers from the script.</summary>

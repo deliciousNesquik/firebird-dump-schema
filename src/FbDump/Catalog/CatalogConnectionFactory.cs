@@ -9,8 +9,11 @@ namespace FbDump;
 /// Opens the catalog connection of a run: one attachment to the database, begun with one transaction
 /// that lives for the whole run — read-only and NO WAIT, in the isolation the user chose — and the
 /// encoding the attachment's character set decodes with. Every connection fb-dump makes goes through
-/// <see cref="Open"/>: it is the one place a transaction is begun, so none is ever begun with the
-/// provider's defaults, which are a writable WAIT transaction.
+/// <see cref="Open"/>: it is the one place a transaction is begun, and it is begun only with
+/// <see cref="TransactionOptions"/>. The provider alone cannot be asked for what a dump needs: its
+/// <see cref="IsolationLevel"/> overloads begin a writable NO WAIT transaction in the one level ADO.NET
+/// can name — never read-only, never read-consistency — and an options object without flags sends
+/// neither an access mode nor a wait mode, which leaves the server's defaults: writable, WAIT.
 /// </summary>
 public static class CatalogConnectionFactory
 {
@@ -25,10 +28,22 @@ public static class CatalogConnectionFactory
 
     /// <summary>
     /// Makes the <see cref="IDbConnection"/> for a connection string: the provider's, until a test
-    /// replaces it with one that never opens a socket. The one seam between <see cref="Settings"/> and
-    /// the provider, and only as wide as ADO.NET — no provider type crosses it.
+    /// replaces it with one that never opens a socket. One of the two seams between <see cref="Settings"/>
+    /// and the provider — <see cref="TransactionFactory"/> is the other — and only as wide as ADO.NET
+    /// on this side: no provider type crosses it.
     /// </summary>
     internal static Func<string, IDbConnection> ConnectionFactory { get; set; } = connectionString => new FbConnection(connectionString);
+
+    /// <summary>
+    /// Begins the transaction of an opened connection with the options the factory built, through the
+    /// provider's <see cref="FbConnection.BeginTransaction(FbTransactionOptions)"/> — the one overload
+    /// that takes them. Replaceable by a test like the connection seam; the options are not optional
+    /// on any path: the default casts to <see cref="FbConnection"/>, so anything else behind the
+    /// connection seam fails with an <see cref="InvalidCastException"/> instead of quietly getting a
+    /// transaction without them.
+    /// </summary>
+    internal static Func<IDbConnection, FbTransactionOptions, IDbTransaction> TransactionFactory { get; set; } =
+        (connection, options) => ((FbConnection)connection).BeginTransaction(options);
 
     /// <summary>
     /// Opens the database of <paramref name="settings"/> and begins the transaction of the run. The
@@ -46,11 +61,7 @@ public static class CatalogConnectionFactory
         try
         {
             connection.Open();
-            // The options go in through the provider's own overload, the only one that takes them; anything
-            // else behind the seam is given the plain ADO.NET transaction, which a test double can record.
-            var transaction = connection is FbConnection provider
-                ? provider.BeginTransaction(options)
-                : connection.BeginTransaction();
+            var transaction = TransactionFactory(connection, options);
             return new CatalogConnection(connection, transaction, settings.Charset, encoding);
         }
         catch
@@ -98,9 +109,11 @@ public static class CatalogConnectionFactory
 
     /// <summary>
     /// The transaction of the run for an isolation of <see cref="Config.Isolations"/>: read-only and
-    /// NO WAIT in every level. The provider sends neither <c>isc_tpb_read</c> nor <c>isc_tpb_nowait</c>
-    /// unless a flag asks for it, and without the second the server's default — WAIT — applies: a
-    /// lock conflict would block the dump on a writer. <c>read-committed</c> reads the latest committed
+    /// NO WAIT in every level. On this path the provider sends exactly the flags set and nothing else:
+    /// no <c>isc_tpb_read</c> without <see cref="FbTransactionBehavior.Read"/>, and without
+    /// <see cref="FbTransactionBehavior.NoWait"/> no <c>isc_tpb_nowait</c> at all — the server's
+    /// default, WAIT, applies, and a lock conflict would block the dump on a writer. No overload of the
+    /// provider sets read access; only these flags do. <c>read-committed</c> reads the latest committed
     /// record version; <c>read-consistency</c> (Firebird 4+) the same, with one stable view per
     /// statement; <c>snapshot</c> is concurrency, one consistent view for the whole run.
     /// </summary>

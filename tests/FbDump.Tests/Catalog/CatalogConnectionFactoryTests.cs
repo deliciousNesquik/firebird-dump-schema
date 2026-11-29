@@ -140,10 +140,16 @@ public class CatalogConnectionFactoryTests
         // The provider decodes every text column with its own, internal, table; fb-dump's strict decoding of raw
         // bytes has to agree with it name for name and code page for code page.
         _ = CatalogConnectionFactory.EncodingFor("UTF8");
-        var table = (IDictionary)typeof(FbConnection).Assembly.GetType("FirebirdSql.Data.Common.Charset")!
-            .GetField("charsetsByName", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        // The provider's internals, read by name. A provider bump that moves them fails here, and says so.
+        const string Moved = "the provider's character set table moved — update CatalogConnectionFactory's mirror";
+        var charsetType = typeof(FbConnection).Assembly.GetType("FirebirdSql.Data.Common.Charset");
+        Assert.True(charsetType is not null, $"{Moved}: no type FirebirdSql.Data.Common.Charset");
+        var tableField = charsetType!.GetField("charsetsByName", BindingFlags.NonPublic | BindingFlags.Static);
+        Assert.True(tableField is not null, $"{Moved}: no field charsetsByName");
+        var table = tableField!.GetValue(null);
+        Assert.True(table is IDictionary, $"{Moved}: charsetsByName is no longer a dictionary");
         var providerCharsets = new Dictionary<string, object>(StringComparer.Ordinal);
-        foreach (DictionaryEntry entry in table)
+        foreach (DictionaryEntry entry in (IDictionary)table!)
         {
             providerCharsets[(string)entry.Key] = entry.Value!;
         }
@@ -152,7 +158,11 @@ public class CatalogConnectionFactoryTests
             CatalogConnectionFactory.Charsets.OrderBy(name => name, StringComparer.Ordinal));
         foreach (var (name, charset) in providerCharsets)
         {
-            var providerEncoding = (Encoding)charset.GetType().GetProperty("Encoding")!.GetValue(charset)!;
+            var encodingProperty = charset.GetType().GetProperty("Encoding");
+            Assert.True(encodingProperty is not null, $"{Moved}: charset {name} has no Encoding");
+            var raw = encodingProperty!.GetValue(charset);
+            Assert.True(raw is Encoding, $"{Moved}: the Encoding of charset {name} is not a System.Text.Encoding");
+            var providerEncoding = (Encoding)raw!;
             var ours = CatalogConnectionFactory.EncodingFor(name);
             if (name == "OCTETS")
             {
@@ -196,7 +206,7 @@ public class CatalogConnectionFactoryTests
         var fake = new FakeConnection();
         string? given = null;
         var settings = Base with { User = "SYSDBA", Password = "pw", Role = "RDONLY", Charset = "WIN1251", Isolation = "snapshot" };
-        using var seam = new SeamScope(connectionString =>
+        using var seam = new SeamScope(fake, connectionString =>
         {
             given = connectionString;
             return fake;
@@ -206,6 +216,7 @@ public class CatalogConnectionFactoryTests
         Assert.Equal(["open", "begin"], fake.Calls);
         Assert.Equal(ConnectionState.Open, fake.State);
         Assert.NotNull(fake.Transaction);
+        Assert.Equal(FbTransactionBehavior.Read | FbTransactionBehavior.Concurrency | FbTransactionBehavior.NoWait, fake.Behavior);
         Assert.Equal(1251, connection.Encoding.CodePage);
     }
 
@@ -213,25 +224,75 @@ public class CatalogConnectionFactoryTests
     public void Open_disposes_the_connection_when_the_transaction_cannot_begin()
     {
         var fake = new FakeConnection { BeginTransactionError = new InvalidOperationException("no transaction") };
-        using var seam = new SeamScope(_ => fake);
+        using var seam = new SeamScope(fake);
         Assert.Throws<InvalidOperationException>(() => CatalogConnectionFactory.Open(Base));
         Assert.Equal(["open", "begin", "dispose"], fake.Calls);
+    }
+
+    [Theory]
+    [InlineData("read-committed", FbTransactionBehavior.Read | FbTransactionBehavior.ReadCommitted | FbTransactionBehavior.RecVersion | FbTransactionBehavior.NoWait)]
+    [InlineData("read-consistency", FbTransactionBehavior.Read | FbTransactionBehavior.ReadCommitted | FbTransactionBehavior.ReadConsistency | FbTransactionBehavior.NoWait)]
+    [InlineData("snapshot", FbTransactionBehavior.Read | FbTransactionBehavior.Concurrency | FbTransactionBehavior.NoWait)]
+    public void Open_begins_the_seams_transaction_with_exactly_the_levels_flags(string isolation, FbTransactionBehavior expected)
+    {
+        // What the transaction seam is handed for a connection that is not the provider's — the whole point of
+        // the factory, and what a type test on the connection used to decide. Exact equality, and the negatives
+        // spelled out: no Wait (a lock conflict would block the dump), no Write (read-only), no Consistency
+        // (snapshot table stability blocks writers), no NoRecVersion (fails on a record another transaction
+        // is modifying).
+        var fake = new FakeConnection();
+        FbTransactionBehavior? passed = null;
+        using var seam = new SeamScope(_ => fake, (connection, options) =>
+        {
+            passed = options.TransactionBehavior;
+            return fake.BeginTransaction();
+        });
+        using var connection = CatalogConnectionFactory.Open(Base with { Isolation = isolation });
+        var behavior = Assert.IsType<FbTransactionBehavior>(passed);
+        Assert.Equal(expected, behavior);
+        Assert.False(behavior.HasFlag(FbTransactionBehavior.Wait));
+        Assert.False(behavior.HasFlag(FbTransactionBehavior.Write));
+        Assert.False(behavior.HasFlag(FbTransactionBehavior.Consistency));
+        Assert.False(behavior.HasFlag(FbTransactionBehavior.NoRecVersion));
+    }
+
+    [Fact]
+    public void Open_disposes_the_connection_when_it_cannot_open()
+    {
+        var failure = new InvalidOperationException("unreachable host");
+        var fake = new FakeConnection { OpenError = failure };
+        using var seam = new SeamScope(fake);
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => CatalogConnectionFactory.Open(Base)));
+        Assert.Equal(["open", "dispose"], fake.Calls);
+        Assert.Equal(ConnectionState.Closed, fake.State);
     }
 
     [Fact]
     public void Open_refuses_an_unknown_character_set_before_any_connection_is_made()
     {
         var fake = new FakeConnection();
-        using var seam = new SeamScope(_ => fake);
+        using var seam = new SeamScope(fake);
         Assert.Throws<ConfigException>(() => CatalogConnectionFactory.Open(Base with { Charset = "UTF16" }));
         Assert.Empty(fake.Calls);
     }
 
     [Fact]
-    public void The_seam_defaults_to_the_provider()
+    public void The_connection_seam_defaults_to_the_provider()
     {
         // No socket: constructing the provider's connection only parses the string.
         using var connection = CatalogConnectionFactory.ConnectionFactory(CatalogConnectionFactory.ConnectionString(Base));
         Assert.Equal("alias", Assert.IsType<FbConnection>(connection).Database);
+    }
+
+    [Fact]
+    public void The_transaction_seam_defaults_to_the_provider_and_refuses_anything_else_loudly()
+    {
+        var options = CatalogConnectionFactory.TransactionOptions("snapshot");
+        // A closed provider connection gets as far as the provider's own state check — the only source of an
+        // InvalidOperationException on that path, so the provider's overload was reached. No socket.
+        using var provider = new FbConnection(CatalogConnectionFactory.ConnectionString(Base));
+        Assert.Throws<InvalidOperationException>(() => CatalogConnectionFactory.TransactionFactory(provider, options));
+        // Anything else behind the connection seam is not quietly given a transaction without the options.
+        Assert.Throws<InvalidCastException>(() => CatalogConnectionFactory.TransactionFactory(new FakeConnection(), options));
     }
 }

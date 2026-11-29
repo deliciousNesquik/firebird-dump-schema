@@ -23,7 +23,7 @@ public class CatalogConnectionTests : IDisposable
 
     public CatalogConnectionTests()
     {
-        seam = new SeamScope(_ => fake);
+        seam = new SeamScope(fake);
         connection = CatalogConnectionFactory.Open(Settings);
         fake.Calls.Clear();
     }
@@ -173,6 +173,18 @@ public class CatalogConnectionTests : IDisposable
         connection.Dispose();
         Assert.Equal(1, fake.Calls.Count(call => call == "rollback"));
         Assert.Equal(1, fake.Calls.Count(call => call == "dispose"));
+    }
+
+    [Fact]
+    public void Dispose_lets_the_connection_go_even_when_the_transactions_disposal_fails()
+    {
+        // The same event as a failed rollback — the server-side release of a read-only transaction —
+        // retried by the disposal: nothing to protect, and the attachment must still be let go of.
+        fake.RollbackError = new InvalidOperationException("connection lost");
+        fake.TransactionDisposeError = new InvalidOperationException("connection lost");
+        connection.Dispose();
+        Assert.Equal(["rollback", "transaction dispose", "dispose"], fake.Calls);
+        Assert.Equal(ConnectionState.Closed, fake.State);
     }
 
     [Fact]

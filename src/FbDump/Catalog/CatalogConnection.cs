@@ -93,7 +93,9 @@ public sealed class CatalogConnection : IDisposable
     /// <summary>
     /// Ends the run's connection: the transaction is rolled back, then it and the attachment are
     /// disposed. A rollback that fails is not an error — read-only, it has nothing to protect, and the
-    /// attachment's disposal releases whatever the server still holds. Calling it again does nothing.
+    /// attachment's disposal releases whatever the server still holds — and neither is a transaction
+    /// disposal that fails: it retries the same release. Neither keeps the attachment from being
+    /// disposed. Calling this again does nothing.
     /// </summary>
     public void Dispose()
     {
@@ -112,8 +114,19 @@ public sealed class CatalogConnection : IDisposable
         }
         finally
         {
-            transaction.Dispose();
-            connection.Dispose();
+            try
+            {
+                transaction.Dispose();
+            }
+            catch (Exception)
+            {
+                // The same release tried once more; a second failure protects nothing either.
+            }
+            finally
+            {
+                // Whatever became of the transaction, the attachment is let go of.
+                connection.Dispose();
+            }
         }
     }
 }

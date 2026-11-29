@@ -53,13 +53,45 @@ public class CatalogRowTests
     }
 
     [Fact]
-    public void Strict_decoding_of_a_single_byte_code_page_never_throws()
+    public void Strict_decoding_never_throws_in_a_single_byte_character_set_ASCII_excepted()
     {
-        // A platform fact the fallback detection has to be designed around: Python's cp1251 codec raises on byte
-        // 0x98, .NET's "strict" one decodes it to U+0098. Only a multi-byte set (UTF-8 here) can fail.
-        var row = new CatalogRow("WIN1251", Strict1251, ("NOTE", new byte[] { 0x98 }), ("TEXT", new byte[] { 0xC7, 0xE0 }));
-        Assert.Equal("\u0098", row.Text("NOTE"));
-        Assert.Equal("За", row.Text("TEXT"));
+        // A platform fact the fallback detection has to be designed around: .NET's code-page decoders map every
+        // byte of a single-byte set — the undefined ones too, to U+0080..U+009F or a best fit — where Python's
+        // codecs raise (cp1251 byte 0x98). CatalogCharsetException from a single-byte connection can therefore
+        // only ever come from ASCII, which has no bytes above 0x7F. The multi-byte sets are the ones that can
+        // fail; each of them fails on at least one single byte, so the line is real.
+        string[] multiByte = ["UNICODE_FSS", "UTF8", "SJIS_0208", "EUCJ_0208", "ISO2022-JP", "KSC_5601", "BIG_5", "GB_2312"];
+        foreach (var charset in CatalogConnectionFactory.Charsets)
+        {
+            var row = new CatalogRow(charset, CatalogConnectionFactory.Strict(CatalogConnectionFactory.EncodingFor(charset)),
+                Enumerable.Range(0, 256).Select(b => ($"B{b}", (object?)new byte[] { (byte)b })).ToArray());
+            var failing = Enumerable.Range(0, 256).Where(b => Fails(row, $"B{b}")).ToArray();
+            if (multiByte.Contains(charset, StringComparer.Ordinal))
+            {
+                Assert.NotEmpty(failing);
+            }
+            else if (charset == "ASCII")
+            {
+                Assert.Equal(Enumerable.Range(0x80, 0x80), failing);
+            }
+            else
+            {
+                Assert.Empty(failing);
+            }
+        }
+
+        static bool Fails(CatalogRow row, string column)
+        {
+            try
+            {
+                _ = row.Text(column);
+                return false;
+            }
+            catch (CatalogCharsetException)
+            {
+                return true;
+            }
+        }
     }
 
     [Fact]
@@ -84,8 +116,6 @@ public class CatalogRowTests
     public void Null_reads_as_null_in_every_accessor()
     {
         var row = Utf8(("N", null));
-        Assert.Equal((null, null, null, null, null),
-            ((string?)null, (short?)null, (int?)null, (long?)null, (byte[]?)null));
         Assert.Null(row.Text("N"));
         Assert.Null(row.Short("N"));
         Assert.Null(row.Int("N"));
