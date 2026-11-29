@@ -53,6 +53,15 @@ public class KeywordsTests
     }
 
     [Fact]
+    public void The_words_are_handed_out_read_only()
+    {
+        // The lookup's own table: a caller can look, but cannot reorder or replace a word in it.
+        Assert.False(Keywords.All is string[]);
+        Assert.Throws<NotSupportedException>(() => ((IList<string>)Keywords.All)[0] = "ACCOUNT");
+        Assert.True(Keywords.IsKeyword("ABS"));
+    }
+
+    [Fact]
     public void The_words_are_sorted_ordinally()
     {
         // The lookup is a binary search: it finds a word only in an ordinally sorted table.

@@ -23,6 +23,8 @@ public class TriggerTypesTests
     [InlineData(28, true, DmlEvents.Update | DmlEvents.Delete)]
     [InlineData(113, false, DmlEvents.Insert | DmlEvents.Update | DmlEvents.Delete)]
     [InlineData(114, true, DmlEvents.Insert | DmlEvents.Update | DmlEvents.Delete)]
+    [InlineData(11, false, DmlEvents.Insert | DmlEvents.Update)]
+    [InlineData(13, false, DmlEvents.Insert | DmlEvents.Delete)]
     public void A_table_trigger_decodes_into_its_time_and_its_events(long type, bool after, DmlEvents events)
     {
         var decoded = TriggerTypes.Decode(type);
@@ -38,9 +40,12 @@ public class TriggerTypesTests
     [InlineData(6, "AFTER DELETE")]
     [InlineData(17, "BEFORE INSERT OR UPDATE")]
     [InlineData(114, "AFTER INSERT OR UPDATE OR DELETE")]
+    [InlineData(11, "BEFORE INSERT OR UPDATE")]
+    [InlineData(13, "BEFORE INSERT OR DELETE")]
     public void A_table_trigger_is_written_with_its_events_in_the_order_insert_update_delete(long type, string text)
     {
-        // Whatever order the events were declared in, the slots are filled in this order.
+        // The slots hold the events in the order they were declared — 17 is INSERT OR UPDATE, 11 UPDATE OR
+        // INSERT, 13 DELETE OR INSERT — and the text is always written INSERT, UPDATE, DELETE.
         Assert.Equal(text, TriggerTypes.Decode(type).Text);
     }
 
@@ -137,7 +142,7 @@ public class TriggerTypesTests
     public void The_raw_value_is_kept_by_the_record_beside_the_decoding()
     {
         // Phase 3 writes the text; the raw RDB$TRIGGER_TYPE stays with it for whatever asks later.
-        var trigger = new TriggerRecord("T", "TBL", 17, TriggerTypes.Decode(17), 0, true, "BEGIN END", null, null, null, "SYSDBA", null, 0);
+        var trigger = new TriggerRecord("T", "TBL", 17, TriggerTypes.Decode(17), 0, true, "BEGIN END", null, null, null, null, 0);
         Assert.Equal(17, trigger.TriggerType);
         Assert.Equal("BEFORE INSERT OR UPDATE", trigger.Events.Text);
         Assert.Equal(TriggerKind.Dml, trigger.Events.Kind);

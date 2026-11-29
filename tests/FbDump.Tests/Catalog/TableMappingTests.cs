@@ -274,6 +274,23 @@ public class TableMappingTests : IDisposable
         Assert.Null(index.ConditionSource);
     }
 
+    [Fact]
+    public void A_null_or_zero_system_flag_is_a_user_s_and_a_set_one_the_engine_s()
+    {
+        // coalesce(rdb$system_flag, 0) = 0 is the queries' rule and the mappers', for tables and columns,
+        // views and indices alike.
+        var tables = CatalogMapping.Tables(
+            [Table("T_ONE", flag: 1), Table("T_ZERO", flag: 0), Table("T_NULL", flag: null)],
+            [Column("T_NULL", "C_ONE", 0, flag: 1), Column("T_NULL", "C_ZERO", 1, flag: 0), Column("T_NULL", "C_NULL", 2, flag: null), Column("T_ONE", "C", 0)]);
+        Assert.Equal(["T_NULL", "T_ZERO"], tables.Select(table => table.Name));
+        // By position, as the column came out: the engine's column (position 0) is gone, the others keep their order.
+        Assert.Equal(["C_ZERO", "C_NULL"], tables[0].Columns.Select(column => column.Name));
+        Assert.Equal(["V_NULL", "V_ZERO"], CatalogMapping.Views(
+            [View("V_ONE", "select 1", flag: 1), View("V_ZERO", "select 1", flag: 0), View("V_NULL", "select 1", flag: null)], []).Select(view => view.Name));
+        Assert.Equal(["I_NULL", "I_ZERO"], CatalogMapping.Indices(
+            [Index("I_ONE", "T", enforcer: 0, flag: 1), Index("I_ZERO", "T", enforcer: 0, flag: 0), Index("I_NULL", "T", enforcer: 0, flag: null)], []).Select(index => index.Name));
+    }
+
     // -- the rows, under the names their queries select --
 
     static CatalogRow Table(string name, int type = 0, bool? security = null, string? owner = null, string? description = null, string? file = null,

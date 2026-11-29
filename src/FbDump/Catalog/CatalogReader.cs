@@ -1,4 +1,5 @@
 using System.Globalization;
+using FirebirdSql.Data.FirebirdClient;
 
 namespace FbDump;
 
@@ -88,16 +89,17 @@ public sealed class CatalogReader
         into with { DatabaseInfo = CatalogMapping.Database(Dialect(reader), TheRowOf(reader.Fetch(Queries.Database), "RDB$DATABASE")) };
 
     // The database's SQL dialect is the one fact of it no RDB$ table carries: it is in MON$DATABASE,
-    // which a user without access to the monitoring tables cannot read. Then it is 3 — the dialect of
-    // every database created in this century — and the operator is told. A disposed connection is not
-    // that: it fails, as it does everywhere.
+    // which a user without access to the monitoring tables cannot read. What the server said — the
+    // provider's FbException — is a fact about the database: the dialect is 3 then, the dialect of every
+    // database created in this century, and the operator is told. Everything else is let out as it is
+    // everywhere: a disposed connection, a text the character set cannot decode, a bug.
     static int Dialect(CatalogReader reader)
     {
         try
         {
             return TheRowOf(reader.Fetch(Queries.Dialect), "MON$DATABASE").Int("MON$SQL_DIALECT") ?? 3;
         }
-        catch (Exception ex) when (ex is not ObjectDisposedException and not CatalogCharsetException)
+        catch (FbException ex)
         {
             Log.Warning($"the SQL dialect of the database could not be read ({ex.Message}); 3 is assumed");
             return 3;

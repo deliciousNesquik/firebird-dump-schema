@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace FbDump;
@@ -67,7 +68,8 @@ internal static partial class CatalogText
             Log.Warning($"computed expression of {name} has unbalanced parentheses and was dumped as stored; the result may not be applicable");
             return source;
         }
-        Log.Warning($"computed expression of {name} carries {source.Length - cut} stray character(s) after its last balanced parenthesis; they were dropped");
+        Log.Warning(string.Create(CultureInfo.InvariantCulture,
+            $"computed expression of {name} carries {source.Length - cut} stray character(s) after its last balanced parenthesis; they were dropped"));
         return source[..cut].TrimEnd();
     }
 

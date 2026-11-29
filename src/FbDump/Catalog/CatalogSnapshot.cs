@@ -9,7 +9,7 @@ namespace FbDump;
 /// </summary>
 /// <param name="DatabaseInfo">The database: its dialect, comment, default character set and owner.</param>
 /// <param name="Roles">Every role, the engine's included (<see cref="RoleRecord.IsSystem"/> says which).</param>
-/// <param name="Collations">The user collations, by name.</param>
+/// <param name="Collations">Every collation, the engine's included (<see cref="CollationRecord.IsSystem"/> says which), by name.</param>
 /// <param name="ExternalFunctions">The legacy UDFs, by name.</param>
 /// <param name="Generators">The user sequences, by name.</param>
 /// <param name="Exceptions">The user exceptions, by name.</param>

@@ -18,7 +18,7 @@ public sealed record ProcedureParameterRecord(string ProcedureName, string Name,
     bool IsDomainUserDefined, int? Mechanism, string? TypeOfRelationName, string? TypeOfColumnName, string? DefaultSource, bool NotNull,
     int? CollationId, string? Description);
 
-/// <summary>A top-level procedure (<c>Rdb$PROCEDURES</c> without an <c>RDB$PACKAGE_NAME</c>), its parameters with it.</summary>
+/// <summary>A top-level procedure (<c>RDB$PROCEDURES</c> without an <c>RDB$PACKAGE_NAME</c>), its parameters with it.</summary>
 /// <param name="Name"><c>RDB$PROCEDURE_NAME</c>.</param>
 /// <param name="Source"><c>RDB$PROCEDURE_SOURCE</c>: the PSQL body, as stored.</param>
 /// <param name="SqlSecurity"><c>RDB$SQL_SECURITY</c> (Firebird 4 and later): true <c>DEFINER</c>, false <c>INVOKER</c>; null when not declared, or on Firebird 3.</param>
@@ -113,7 +113,11 @@ public sealed record PackageRecord(string Name, string? HeaderSource, string? Bo
     public bool IsSystem => CatalogText.IsSystem(SystemFlag);
 }
 
-/// <summary>A user trigger (<c>RDB$TRIGGERS</c>): on a table, on the database, or on DDL.</summary>
+/// <summary>
+/// A user trigger (<c>RDB$TRIGGERS</c>): on a table, on the database, or on DDL. The catalog keeps no
+/// owner for a trigger: a table trigger's is its relation's owner, which the DDL layer resolves from
+/// <see cref="RelationName"/> when it writes a <c>GRANTED BY</c>; a database or DDL trigger has none.
+/// </summary>
 /// <param name="Name"><c>RDB$TRIGGER_NAME</c>.</param>
 /// <param name="RelationName"><c>RDB$RELATION_NAME</c>: the table a table trigger fires for; null for a database or DDL trigger.</param>
 /// <param name="TriggerType"><c>RDB$TRIGGER_TYPE</c>, the raw value.</param>
@@ -124,11 +128,10 @@ public sealed record PackageRecord(string Name, string? HeaderSource, string? Bo
 /// <param name="EngineName"><c>RDB$ENGINE_NAME</c> of an external-engine trigger; null for PSQL.</param>
 /// <param name="Entrypoint"><c>RDB$ENTRYPOINT</c> of an external-engine trigger.</param>
 /// <param name="SqlSecurity"><c>RDB$SQL_SECURITY</c> (Firebird 4 and later): true <c>DEFINER</c>, false <c>INVOKER</c>; null when not declared, or on Firebird 3.</param>
-/// <param name="OwnerName"><c>RDB$OWNER_NAME</c>.</param>
 /// <param name="Description"><c>RDB$DESCRIPTION</c>.</param>
 /// <param name="SystemFlag"><c>RDB$SYSTEM_FLAG</c>; null means user-defined.</param>
 public sealed record TriggerRecord(string Name, string? RelationName, long TriggerType, TriggerEvents Events, int Sequence, bool Active,
-    string? Source, string? EngineName, string? Entrypoint, bool? SqlSecurity, string? OwnerName, string? Description, int? SystemFlag)
+    string? Source, string? EngineName, string? Entrypoint, bool? SqlSecurity, string? Description, int? SystemFlag)
 {
     /// <summary>Whether the engine owns the trigger.</summary>
     public bool IsSystem => CatalogText.IsSystem(SystemFlag);

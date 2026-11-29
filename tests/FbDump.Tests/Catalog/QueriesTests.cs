@@ -51,8 +51,63 @@ public class QueriesTests
         ("triggers", Queries.Triggers, [Firebird4, Firebird5]), ("indices", Queries.Indices, [Firebird5]),
     ];
 
+    // The queries that leave the engine's objects out, with the alias their system flag is read under.
+    static readonly (string Name, string Sql, string Alias)[] FilteredQueries =
+    [
+        ("functions", Queries.Functions, "f"), ("functions, Firebird 3", Queries.FunctionsFirebird3, "f"), ("function arguments", Queries.FunctionArguments, "f"),
+        ("generators", Queries.Generators, "g"), ("exceptions", Queries.Exceptions, "e"), ("domains", Queries.Domains, "f"),
+        ("tables", Queries.Tables, "r"), ("tables, Firebird 3", Queries.TablesFirebird3, "r"), ("table columns", Queries.TableColumns, "r"),
+        ("not null columns", Queries.NotNullColumns, "r"),
+        ("views", Queries.Views, "r"), ("views, Firebird 3", Queries.ViewsFirebird3, "r"), ("view columns", Queries.ViewColumns, "r"),
+        ("indices", Queries.Indices, "i"), ("indices, Firebird 4", Queries.IndicesFirebird4, "i"), ("index segments", Queries.IndexSegments, "i"),
+        ("procedures", Queries.Procedures, "p"), ("procedures, Firebird 3", Queries.ProceduresFirebird3, "p"), ("procedure parameters", Queries.ProcedureParameters, "p"),
+        ("packages", Queries.Packages, "p"), ("triggers", Queries.Triggers, "t"), ("triggers, Firebird 3", Queries.TriggersFirebird3, "t"),
+    ];
+
+    // The queries that read everything: the flag is a fact they carry, or one they do not need — never a filter.
+    static readonly (string Name, string Sql)[] UnfilteredQueries =
+    [
+        ("catalog columns", Queries.CatalogColumns), ("dialect", Queries.Dialect), ("database", Queries.Database), ("roles", Queries.Roles),
+        ("collations", Queries.Collations), ("character sets", Queries.CharacterSets), ("privileges", Queries.Privileges), ("constraints", Queries.Constraints),
+        ("constraint segments", Queries.ConstraintSegments), ("check sources", Queries.CheckSources),
+    ];
+
     // relation → column → the ODS the column appeared in
     static readonly Dictionary<string, Dictionary<string, (int Major, int Minor)>> Dictionary = Load();
+
+    [Fact]
+    public void Every_query_that_leaves_the_engine_s_objects_out_filters_on_the_system_flag_the_same_way()
+    {
+        // One predicate everywhere — a NULL flag is a user object's, 0 is, anything else the engine's — and
+        // the mappers apply the same rule to the rows they are given (the mapping tests).
+        foreach (var (name, sql, alias) in FilteredQueries)
+        {
+            Assert.True(sql.Contains($"coalesce({alias}.rdb$system_flag, 0) = 0", StringComparison.Ordinal), $"{name} does not filter on the system flag");
+        }
+        foreach (var (name, sql) in UnfilteredQueries)
+        {
+            Assert.False(sql.Contains("coalesce(", StringComparison.Ordinal), $"{name} filters on a flag it should carry");
+        }
+        // Every query is one or the other: a new query has to take a side here.
+        Assert.Equal(EveryEngine.Length + Firebird3Forms.Length + CurrentForms.Length, FilteredQueries.Length + UnfilteredQueries.Length);
+    }
+
+    [Fact]
+    public void The_packaged_routine_queries_tolerate_a_blank_package_name()
+    {
+        // RDB$PACKAGE_NAME is a CHAR(31): a top-level routine's is NULL, and a blank one must read the same.
+        foreach (var (sql, aliases) in new[]
+        {
+            (Queries.Functions, new[] { "f" }), (Queries.FunctionsFirebird3, new[] { "f" }), (Queries.FunctionArguments, new[] { "a", "f" }),
+            (Queries.Procedures, new[] { "p" }), (Queries.ProceduresFirebird3, new[] { "p" }), (Queries.ProcedureParameters, new[] { "a", "p" }),
+        })
+        {
+            foreach (var alias in aliases)
+            {
+                Assert.True(sql.Contains($"coalesce({alias}.rdb$package_name, '') = ''", StringComparison.Ordinal), $"{alias}.rdb$package_name is not blank-tolerant in {sql}");
+            }
+        }
+    }
 
     [Fact]
     public void Every_query_names_only_what_the_data_dictionary_has()
@@ -70,6 +125,19 @@ public class QueriesTests
             }
         }
         Assert.True(problems.Count == 0, string.Join("\n", problems));
+    }
+
+    [Fact]
+    public void The_validator_sees_a_misspelled_column_written_with_its_table_s_alias()
+    {
+        // A column behind an alias is looked up in that table like a bare one: a name the table does not
+        // have is a problem, whatever precedes it. This is the hole that let a phantom column into the
+        // triggers query for a whole review round: the lookup was silent about a column it did not know.
+        var mutant = Queries.Generators.Replace("g.rdb$generator_increment", "g.rdb$generator_incrementt");
+        Assert.NotEqual(Queries.Generators, mutant);
+        Assert.Equal("generators on Firebird 5.0: RDB$GENERATORS has no column RDB$GENERATOR_INCREMENTT",
+            Assert.Single(Problems("generators", mutant, Firebird5)));
+        Assert.Empty(Problems("generators", Queries.Generators, Firebird5));
     }
 
     [Fact]
@@ -201,10 +269,25 @@ public class QueriesTests
         yield break;
     }
 
-    static string? Missing(Engine engine, string relation, string column) =>
-        Dictionary.TryGetValue(relation, out var columns) && columns.TryGetValue(column, out var appearedIn) && !engine.HasColumn(appearedIn)
-            ? $"{relation} has no column {column.ToUpperInvariant()} before ODS {appearedIn.Major}.{appearedIn.Minor}"
-            : null;
+    // What is wrong with the column of that table on that engine: the table does not exist, or does not
+    // have the column — a name behind an alias is looked up like a bare one — or has it only from a
+    // newer ODS. Nothing here is silent about a name the dictionary does not know.
+    static string? Missing(Engine engine, string relation, string column)
+    {
+        var table = relation.ToUpperInvariant();
+        var name = column.ToUpperInvariant();
+        if (!Dictionary.TryGetValue(relation, out var columns))
+        {
+            return $"{table} is no system table";
+        }
+        if (!columns.TryGetValue(column, out var appearedIn))
+        {
+            return $"{table} has no column {name}";
+        }
+        return engine.HasColumn(appearedIn)
+            ? null
+            : $"{table} has no column {name} before ODS {appearedIn.Major}.{appearedIn.Minor}";
+    }
 
     // alias → the table it names, from every FROM and JOIN of the query.
     static Dictionary<string, string> Aliases(string sql)

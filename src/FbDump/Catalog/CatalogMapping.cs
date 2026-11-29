@@ -70,9 +70,9 @@ internal static class CatalogMapping
     static RoleRecord Role(CatalogRow row) =>
         new(Name(row, "RDB$ROLE_NAME"), Optional(row, "RDB$OWNER_NAME"), Source(row, "RDB$DESCRIPTION"), row.Short(SystemFlag));
 
-    /// <summary>The user collations.</summary>
+    /// <summary>Every collation, the engine's included — a <c>COLLATE</c> of any kind resolves through them.</summary>
     public static IReadOnlyList<CollationRecord> Collations(IEnumerable<CatalogRow> rows) =>
-        rows.Select(Collation).Where(collation => IsUser(collation.SystemFlag)).OrderBy(collation => collation.Name, StringComparer.Ordinal).ToArray();
+        rows.Select(Collation).OrderBy(collation => collation.Name, StringComparer.Ordinal).ToArray();
 
     static CollationRecord Collation(CatalogRow row) => new(
         Name(row, "RDB$COLLATION_NAME"), Int(row, "RDB$COLLATION_ID"), Int(row, "RDB$CHARACTER_SET_ID"), Optional(row, "RDB$BASE_COLLATION_NAME"),
@@ -380,7 +380,7 @@ internal static class CatalogMapping
         var type = Long(row, "RDB$TRIGGER_TYPE");
         return new TriggerRecord(Name(row, "RDB$TRIGGER_NAME"), Text(Optional(row, "RDB$RELATION_NAME")), type, TriggerTypes.Decode(type),
             Int(row, "RDB$TRIGGER_SEQUENCE"), row.Short("RDB$TRIGGER_INACTIVE") != 1, Source(row, "RDB$TRIGGER_SOURCE"),
-            Text(Optional(row, "RDB$ENGINE_NAME")), Text(Optional(row, "RDB$ENTRYPOINT")), SqlSecurityOf(row), Optional(row, "RDB$OWNER_NAME"),
+            Text(Optional(row, "RDB$ENGINE_NAME")), Text(Optional(row, "RDB$ENTRYPOINT")), SqlSecurityOf(row),
             Source(row, "RDB$DESCRIPTION"), row.Short(SystemFlag));
     }
 }

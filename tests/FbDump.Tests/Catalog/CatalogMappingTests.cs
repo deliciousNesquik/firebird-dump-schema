@@ -57,16 +57,20 @@ public class CatalogMappingTests : IDisposable
     // -- collations, character sets --
 
     [Fact]
-    public void A_user_collation_keeps_its_base_its_flags_and_its_attributes_and_the_engine_s_are_left_out()
+    public void Every_collation_is_kept_the_engine_s_flagged_so_a_collation_id_can_be_resolved()
     {
+        // A column's, domain's or parameter's COLLATE may name a collation of either kind, and the
+        // engine's — UNICODE_CI and its like — are what most of them name: all of them are read.
         var collations = CatalogMapping.Collations(
         [
-            Collation("RDB$UNICODE", flag: 1),
+            Collation("UNICODE_CI", baseCollation: "UNICODE", attributes: 2, charset: 3, id: 2, flag: 1),
             Collation("DE_CI", baseCollation: "DE", attributes: 3, specific: "icu-version=73", charset: 3, flag: null),
         ]);
-        var de = Assert.Single(collations);
+        Assert.Equal(["DE_CI", "UNICODE_CI"], collations.Select(collation => collation.Name));
+        var de = collations[0];
         Assert.Equal<(string, int, int, string?, int, string?, string?)>(("DE_CI", 5, 3, "DE", 3, "icu-version=73", "OPS$MAKER"), (de.Name, de.CollationId, de.CharacterSetId, de.BaseCollationName, de.Attributes, de.SpecificAttributes, de.OwnerName));
         Assert.False(de.IsSystem);
+        Assert.Equal((true, "UNICODE", 2, 3), (collations[1].IsSystem, collations[1].BaseCollationName, collations[1].CollationId, collations[1].CharacterSetId));
     }
 
     [Fact]
@@ -216,6 +220,20 @@ public class CatalogMappingTests : IDisposable
     {
         var ex = Assert.Throws<InvalidOperationException>(() => CatalogMapping.Privileges([Privilege("U", "G", "SX", 0, "T", null, 8, 0)]));
         Assert.Equal("RDB$PRIVILEGE \"SX\" on T is not a privilege code", ex.Message);
+    }
+
+    [Fact]
+    public void A_null_or_zero_system_flag_is_a_user_s_and_a_set_one_the_engine_s()
+    {
+        // The queries leave the engine's objects out with coalesce(rdb$system_flag, 0) = 0 — the exact
+        // predicate is pinned in QueriesTests — and the mappers apply the same rule to the rows they
+        // are given: NULL is a user object's flag in a database born on InterBase, 0 is one everywhere.
+        Assert.Equal(["G_NULL", "G_ZERO"], CatalogMapping.Generators(
+            [Generator("G_ONE", flag: 1), Generator("G_ZERO", flag: 0), Generator("G_NULL", flag: null)]).Select(generator => generator.Name));
+        Assert.Equal(["E_NULL", "E_ZERO"], CatalogMapping.Exceptions(
+            [Exception("E_ONE", 1, "x", flag: 1), Exception("E_ZERO", 2, "x", flag: 0), Exception("E_NULL", 3, "x", flag: null)]).Select(exception => exception.Name));
+        Assert.Equal(["D_NULL", "D_ZERO"], CatalogMapping.Domains(
+            [Domain("D_ONE", 7, 0, 2, 0, 4, flag: 1), Domain("D_ZERO", 7, 0, 2, 0, 4, flag: 0), Domain("D_NULL", 7, 0, 2, 0, 4, flag: null)]).Select(domain => domain.Name));
     }
 
     // -- the rows, under the names their queries select --

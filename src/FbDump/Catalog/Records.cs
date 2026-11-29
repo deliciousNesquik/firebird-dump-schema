@@ -49,7 +49,10 @@ public sealed record RoleRecord(string Name, string? OwnerName, string? Descript
     public bool IsSystem => CatalogText.IsSystem(SystemFlag);
 }
 
-/// <summary>A user-defined row of <c>RDB$COLLATIONS</c>.</summary>
+/// <summary>
+/// A row of <c>RDB$COLLATIONS</c> — every collation, the engine's included (<see cref="IsSystem"/> says
+/// which): a <c>COLLATE</c> clause names a collation of either kind, by its id within its character set.
+/// </summary>
 /// <param name="Name"><c>RDB$COLLATION_NAME</c>.</param>
 /// <param name="CollationId"><c>RDB$COLLATION_ID</c>: the collation's number within its character set.</param>
 /// <param name="CharacterSetId"><c>RDB$CHARACTER_SET_ID</c>: the character set the collation sorts.</param>

@@ -29,11 +29,12 @@ public class CatalogReaderTests : IDisposable
         reader = new CatalogReader(connection);
         Log.SetWriter(stderr);
         Log.SetLevel(Level.Normal);
-        // RDB$DATABASE's one row — a database has it, whatever else a test scripts.
+        // RDB$DATABASE's one row and MON$DATABASE's — a database has both, whatever else a test scripts.
         fake.Answer(Queries.Database, new FakeTable(FakeColumn.TextBlob("RDB$DESCRIPTION"), FakeColumn.Char("RDB$CHARACTER_SET_NAME"), FakeColumn.Char("RDB$OWNER_NAME"))
         {
             Rows = [[null, CatalogRows.Char("UTF8"), CatalogRows.Char("SYSDBA")]],
         });
+        fake.Answer(Queries.Dialect, new FakeTable(FakeColumn.SmallInt("MON$SQL_DIALECT")) { Rows = [[(short)3]] });
         fake.Calls.Clear();
     }
 
@@ -135,7 +136,7 @@ public class CatalogReaderTests : IDisposable
     // -- the snapshot --
 
     [Fact]
-    public void Every_collection_lands_in_its_own_list()
+    public void The_database_lands_with_its_dialect_comment_charset_and_owner()
     {
         Server(5);
         fake.Answer(Queries.Dialect, new FakeTable(FakeColumn.SmallInt("MON$SQL_DIALECT")) { Rows = [[(short)1]] });
@@ -143,6 +144,13 @@ public class CatalogReaderTests : IDisposable
         {
             Rows = [[CatalogRows.Blob("the warehouse"), CatalogRows.Char("WIN1251"), CatalogRows.Char("SYSDBA")]],
         });
+        Assert.Equal(new DatabaseInfo(1, "the warehouse", "WIN1251", "SYSDBA"), reader.ReadAll().DatabaseInfo);
+    }
+
+    [Fact]
+    public void Roles_and_generators_land_in_their_lists()
+    {
+        Server(5);
         fake.Answer(Queries.Roles, new FakeTable(FakeColumn.Char("RDB$ROLE_NAME"), FakeColumn.Char("RDB$OWNER_NAME"), FakeColumn.TextBlob("RDB$DESCRIPTION"), FakeColumn.SmallInt("RDB$SYSTEM_FLAG"))
         {
             Rows = [[CatalogRows.Char("APP"), CatalogRows.Char("JOE"), null, (short)0]],
@@ -152,31 +160,40 @@ public class CatalogReaderTests : IDisposable
         {
             Rows = [[CatalogRows.Char("GEN_A"), (long)0, 1, CatalogRows.Char("SYSDBA"), null, null]],
         });
+        var snapshot = reader.ReadAll();
+        Assert.Equal("APP", Assert.Single(snapshot.Roles).Name);
+        Assert.Equal("GEN_A", Assert.Single(snapshot.Generators).Name);
+        Assert.Equal((0L, 1), (snapshot.Generators[0].InitialValue, snapshot.Generators[0].Increment));
+    }
+
+    [Fact]
+    public void Tables_land_with_their_columns()
+    {
+        Server(5);
         fake.Answer(Queries.Tables, new FakeTable(FakeColumn.Char("RDB$RELATION_NAME"), FakeColumn.SmallInt("RDB$RELATION_TYPE"), FakeColumn.Boolean("RDB$SQL_SECURITY"),
             FakeColumn.VarChar("RDB$EXTERNAL_FILE"), FakeColumn.Char("RDB$OWNER_NAME"), FakeColumn.TextBlob("RDB$DESCRIPTION"), FakeColumn.SmallInt("RDB$SYSTEM_FLAG"))
         {
             Rows = [[CatalogRows.Char("T"), (short)0, true, null, CatalogRows.Char("OPS"), null, (short)0]],
         });
-        fake.Answer(Queries.TableColumns, new FakeTable(TableColumns)
-        {
-            Rows = [ColumnRow("T", "A", 0)],
-        });
+        fake.Answer(Queries.TableColumns, new FakeTable(TableColumns) { Rows = [ColumnRow("T", "A", 0)] });
+        var snapshot = reader.ReadAll();
+        var table = Assert.Single(snapshot.Tables);
+        Assert.Equal("T", table.Name);
+        Assert.Equal("A", Assert.Single(table.Columns).Name);
+        Assert.Equal<(string?, bool?)>(("OPS", true), (table.OwnerName, table.SqlSecurity));
+        Assert.False(table.Columns[0].IsSystem);
+    }
+
+    [Fact]
+    public void Privileges_land_as_PrivilegeRows()
+    {
+        Server(5);
         fake.Answer(Queries.Privileges, new FakeTable(FakeColumn.Char("RDB$USER"), FakeColumn.Char("RDB$GRANTOR"), FakeColumn.Char("RDB$PRIVILEGE"), FakeColumn.SmallInt("RDB$GRANT_OPTION"),
             FakeColumn.Char("RDB$RELATION_NAME"), FakeColumn.Char("RDB$FIELD_NAME"), FakeColumn.SmallInt("RDB$USER_TYPE"), FakeColumn.SmallInt("RDB$OBJECT_TYPE"))
         {
             Rows = [[CatalogRows.Char("JOE"), CatalogRows.Char("SYSDBA"), "S     ", (short)0, CatalogRows.Char("T"), null, (short)8, (short)0]],
         });
-
-        var snapshot = reader.ReadAll();
-        Assert.Equal(new DatabaseInfo(1, "the warehouse", "WIN1251", "SYSDBA"), snapshot.DatabaseInfo);
-        Assert.Equal("APP", Assert.Single(snapshot.Roles).Name);
-        Assert.Equal("GEN_A", Assert.Single(snapshot.Generators).Name);
-        Assert.Equal("T", Assert.Single(snapshot.Tables).Name);
-        Assert.Equal("A", Assert.Single(snapshot.Tables[0].Columns).Name);
-        Assert.True(snapshot.Tables[0].SqlSecurity);
-        Assert.False(snapshot.Tables[0].Columns[0].IsSystem);
-        Assert.Equal(new PrivilegeRow("JOE", 'S', "T", 0, 8, null, false, "SYSDBA"), Assert.Single(snapshot.Privileges));
-        Assert.Empty(snapshot.Constraints);
+        Assert.Equal(new PrivilegeRow("JOE", 'S', "T", 0, 8, null, false, "SYSDBA"), Assert.Single(reader.ReadAll().Privileges));
     }
 
     [Fact]
@@ -216,6 +233,12 @@ public class CatalogReaderTests : IDisposable
         Assert.Contains(Queries.CatalogColumns, Executed);
     }
 
+    // The provider's exception for what the server said: its constructor is private, so the test
+    // reaches it by reflection — the one way to put a real FbException behind the fake.
+    static Exception ServerError(string message) =>
+        (Exception)Activator.CreateInstance(typeof(FirebirdSql.Data.FirebirdClient.FbException),
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance, null, [message, null], null)!;
+
     // The columns Queries.TableColumns selects, in its order, and a row of them: a SMALLINT column typed
     // over a user domain, the rest NULL.
     static readonly FakeColumn[] TableColumns =
@@ -241,13 +264,28 @@ public class CatalogReaderTests : IDisposable
         Server(5);
         fake.Answer(Queries.Dialect, new FakeTable(FakeColumn.SmallInt("MON$SQL_DIALECT"))
         {
-            ThrowOnRead = new InvalidOperationException("no permission for read/select access to TABLE MON$DATABASE"),
+            ThrowOnRead = ServerError("no permission for read/select access to TABLE MON$DATABASE"),
             ThrowAt = 0,
         });
         var snapshot = reader.ReadAll();
         Assert.Equal(3, snapshot.DatabaseInfo.Dialect);
         Assert.Equal("[WARNING] the SQL dialect of the database could not be read (no permission for read/select access to TABLE MON$DATABASE); 3 is assumed\n",
             stderr.ToString());
+    }
+
+    [Fact]
+    public void Anything_but_a_server_error_on_the_dialect_query_fails_the_read()
+    {
+        // Only what the server said is a fact about the database and can be assumed past; a programming
+        // error is a bug to fix, not a warning on every run.
+        Server(5);
+        fake.Answer(Queries.Dialect, new FakeTable(FakeColumn.SmallInt("MON$SQL_DIALECT"))
+        {
+            ThrowOnRead = new InvalidOperationException("a bug"),
+            ThrowAt = 0,
+        });
+        Assert.Throws<InvalidOperationException>(() => reader.ReadAll());
+        Assert.Equal("", stderr.ToString());
     }
 
     [Fact]

@@ -57,11 +57,14 @@ public static class Queries
         order by rdb$role_name
         """;
 
-    /// <summary>The user-defined collations.</summary>
+    /// <summary>
+    /// Every collation (<c>RDB$COLLATIONS</c>), the engine's included: a column's, domain's or
+    /// parameter's <c>RDB$COLLATION_ID</c> names a collation of either kind — <c>UNICODE_CI</c> and its
+    /// like are the engine's — and resolves to a name through this list.
+    /// </summary>
     public const string Collations = """
         select rdb$collation_name, rdb$collation_id, rdb$character_set_id, rdb$base_collation_name, rdb$collation_attributes, rdb$specific_attributes, rdb$owner_name, rdb$description, rdb$system_flag
         from rdb$collations
-        where coalesce(rdb$system_flag, 0) = 0
         order by rdb$collation_name
         """;
 
@@ -74,20 +77,21 @@ public static class Queries
 
     /// <summary>
     /// The user functions that are not in a package — PSQL, external-engine and legacy UDF alike, told
-    /// apart by <c>RDB$MODULE_NAME</c>, which only a legacy UDF has. Firebird 4 and later.
+    /// apart by <c>RDB$MODULE_NAME</c>, which only a legacy UDF has. Firebird 4 and later. A top-level
+    /// routine's <c>RDB$PACKAGE_NAME</c> is NULL; a blank one — the column is a CHAR — reads the same.
     /// </summary>
     public const string Functions = """
-        select f.rdb$function_name, f.rdb$package_name, f.rdb$module_name, f.rdb$entrypoint, f.rdb$return_argument, f.rdb$engine_name, f.rdb$function_source, f.rdb$legacy_flag, f.rdb$deterministic_flag, f.rdb$sql_security, f.rdb$owner_name, f.rdb$description, f.rdb$system_flag
+        select f.rdb$function_name, f.rdb$package_name, f.rdb$module_name, f.rdb$entrypoint, f.rdb$return_argument, f.rdb$engine_name, f.rdb$function_source, f.rdb$deterministic_flag, f.rdb$sql_security, f.rdb$owner_name, f.rdb$description, f.rdb$system_flag
         from rdb$functions f
-        where f.rdb$package_name is null and coalesce(f.rdb$system_flag, 0) = 0
+        where coalesce(f.rdb$package_name, '') = '' and coalesce(f.rdb$system_flag, 0) = 0
         order by f.rdb$function_name
         """;
 
     /// <summary><see cref="Functions"/> for a Firebird 3 server, whose <c>RDB$FUNCTIONS</c> has no <c>RDB$SQL_SECURITY</c>.</summary>
     public const string FunctionsFirebird3 = """
-        select f.rdb$function_name, f.rdb$package_name, f.rdb$module_name, f.rdb$entrypoint, f.rdb$return_argument, f.rdb$engine_name, f.rdb$function_source, f.rdb$legacy_flag, f.rdb$deterministic_flag, f.rdb$owner_name, f.rdb$description, f.rdb$system_flag
+        select f.rdb$function_name, f.rdb$package_name, f.rdb$module_name, f.rdb$entrypoint, f.rdb$return_argument, f.rdb$engine_name, f.rdb$function_source, f.rdb$deterministic_flag, f.rdb$owner_name, f.rdb$description, f.rdb$system_flag
         from rdb$functions f
-        where f.rdb$package_name is null and coalesce(f.rdb$system_flag, 0) = 0
+        where coalesce(f.rdb$package_name, '') = '' and coalesce(f.rdb$system_flag, 0) = 0
         order by f.rdb$function_name
         """;
 
@@ -101,7 +105,7 @@ public static class Queries
         from rdb$function_arguments a
         join rdb$functions f on f.rdb$function_name = a.rdb$function_name
         left join rdb$fields d on d.rdb$field_name = a.rdb$field_source
-        where a.rdb$package_name is null and f.rdb$package_name is null and coalesce(f.rdb$system_flag, 0) = 0
+        where coalesce(a.rdb$package_name, '') = '' and coalesce(f.rdb$package_name, '') = '' and coalesce(f.rdb$system_flag, 0) = 0
         order by a.rdb$function_name, a.rdb$argument_position
         """;
 
@@ -284,7 +288,7 @@ public static class Queries
     public const string Procedures = """
         select p.rdb$procedure_name, p.rdb$package_name, p.rdb$procedure_type, p.rdb$procedure_source, p.rdb$engine_name, p.rdb$entrypoint, p.rdb$sql_security, p.rdb$owner_name, p.rdb$description, p.rdb$system_flag
         from rdb$procedures p
-        where p.rdb$package_name is null and coalesce(p.rdb$system_flag, 0) = 0
+        where coalesce(p.rdb$package_name, '') = '' and coalesce(p.rdb$system_flag, 0) = 0
         order by p.rdb$procedure_name
         """;
 
@@ -292,7 +296,7 @@ public static class Queries
     public const string ProceduresFirebird3 = """
         select p.rdb$procedure_name, p.rdb$package_name, p.rdb$procedure_type, p.rdb$procedure_source, p.rdb$engine_name, p.rdb$entrypoint, p.rdb$owner_name, p.rdb$description, p.rdb$system_flag
         from rdb$procedures p
-        where p.rdb$package_name is null and coalesce(p.rdb$system_flag, 0) = 0
+        where coalesce(p.rdb$package_name, '') = '' and coalesce(p.rdb$system_flag, 0) = 0
         order by p.rdb$procedure_name
         """;
 
@@ -303,7 +307,7 @@ public static class Queries
         from rdb$procedure_parameters a
         join rdb$procedures p on p.rdb$procedure_name = a.rdb$procedure_name
         left join rdb$fields d on d.rdb$field_name = a.rdb$field_source
-        where a.rdb$package_name is null and p.rdb$package_name is null and coalesce(p.rdb$system_flag, 0) = 0
+        where coalesce(a.rdb$package_name, '') = '' and coalesce(p.rdb$package_name, '') = '' and coalesce(p.rdb$system_flag, 0) = 0
         order by a.rdb$procedure_name, a.rdb$parameter_type, a.rdb$parameter_number
         """;
 
@@ -317,7 +321,7 @@ public static class Queries
 
     /// <summary>The user triggers (<c>RDB$TRIGGERS</c>). Firebird 4 and later.</summary>
     public const string Triggers = """
-        select t.rdb$trigger_name, t.rdb$relation_name, t.rdb$trigger_type, t.rdb$trigger_sequence, t.rdb$trigger_inactive, t.rdb$trigger_source, t.rdb$engine_name, t.rdb$entrypoint, t.rdb$sql_security, t.rdb$owner_name, t.rdb$description, t.rdb$system_flag
+        select t.rdb$trigger_name, t.rdb$relation_name, t.rdb$trigger_type, t.rdb$trigger_sequence, t.rdb$trigger_inactive, t.rdb$trigger_source, t.rdb$engine_name, t.rdb$entrypoint, t.rdb$sql_security, t.rdb$description, t.rdb$system_flag
         from rdb$triggers t
         where coalesce(t.rdb$system_flag, 0) = 0
         order by t.rdb$trigger_name
@@ -325,7 +329,7 @@ public static class Queries
 
     /// <summary><see cref="Triggers"/> for a Firebird 3 server, whose <c>RDB$TRIGGERS</c> has no <c>RDB$SQL_SECURITY</c>.</summary>
     public const string TriggersFirebird3 = """
-        select t.rdb$trigger_name, t.rdb$relation_name, t.rdb$trigger_type, t.rdb$trigger_sequence, t.rdb$trigger_inactive, t.rdb$trigger_source, t.rdb$engine_name, t.rdb$entrypoint, t.rdb$owner_name, t.rdb$description, t.rdb$system_flag
+        select t.rdb$trigger_name, t.rdb$relation_name, t.rdb$trigger_type, t.rdb$trigger_sequence, t.rdb$trigger_inactive, t.rdb$trigger_source, t.rdb$engine_name, t.rdb$entrypoint, t.rdb$description, t.rdb$system_flag
         from rdb$triggers t
         where coalesce(t.rdb$system_flag, 0) = 0
         order by t.rdb$trigger_name

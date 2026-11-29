@@ -76,7 +76,7 @@ public class RoutineMappingTests
         [
             Function("F1", source: "BEGIN RETURN 1; END", deterministic: 1, security: false, returnArgument: -1),
             Function("UDR_F", engine: "UDR", entrypoint: "ns!Calc", returnArgument: -1),
-            Function("LUMATCH", module: "fbudf", entrypoint: "lumatch", returnArgument: 0, legacy: 1, security: true),
+            Function("LUMATCH", module: "fbudf", entrypoint: "lumatch", returnArgument: 0, security: true),
             Function("PKG.F", package: "PKG"),
             Function("RDB$SYSTEM_FUNC", flag: 1),
         ],
@@ -140,7 +140,7 @@ public class RoutineMappingTests
     {
         var triggers = CatalogMapping.Triggers(
         [
-            Trigger("TR_DML", relation: "T", type: 17, source: "BEGIN END", security: true, owner: "OPS"),
+            Trigger("TR_DML", relation: "T", type: 17, source: "BEGIN END", security: true),
             Trigger("TR_DDL", type: 16384 | 1 | (1 << 3), sequence: 1),
             Trigger("TR_DB", type: 8192),
             Trigger("TR_OFF", relation: "T", type: 1, inactive: 1),
@@ -149,7 +149,7 @@ public class RoutineMappingTests
         ]);
         Assert.Equal(["TR_DB", "TR_DDL", "TR_DML", "TR_OFF", "TR_UDR"], triggers.Select(trigger => trigger.Name));
         var dml = triggers[2];
-        Assert.Equal<(string?, string?, string?, bool, bool?)>(("T", "BEGIN END", "OPS", true, true), (dml.RelationName, dml.Source, dml.OwnerName, dml.Active, dml.SqlSecurity));
+        Assert.Equal<(string?, string?, bool, bool?)>(("T", "BEGIN END", true, true), (dml.RelationName, dml.Source, dml.Active, dml.SqlSecurity));
         Assert.Equal(17, dml.TriggerType);
         Assert.Equal(TriggerKind.Dml, dml.Events.Kind);
         Assert.Equal((false, DmlEvents.Insert | DmlEvents.Update), (dml.Events.After, dml.Events.Dml));
@@ -182,6 +182,26 @@ public class RoutineMappingTests
         Assert.Null(trigger.SqlSecurity);
     }
 
+    [Fact]
+    public void A_null_or_zero_system_flag_is_a_user_s_and_a_set_one_the_engine_s()
+    {
+        // coalesce(rdb$system_flag, 0) = 0 is the queries' rule and the mappers', for every kind of routine.
+        Assert.Equal(["P_NULL", "P_ZERO"], CatalogMapping.Procedures(
+            [Procedure("P_ONE", flag: 1), Procedure("P_ZERO", flag: 0), Procedure("P_NULL", flag: null)], []).Select(procedure => procedure.Name));
+        var (external, functions) = CatalogMapping.Functions(
+        [
+            Function("F_ONE", flag: 1), Function("F_ZERO", flag: 0), Function("F_NULL", flag: null),
+            Function("U_ONE", module: "m", entrypoint: "e", flag: 1), Function("U_ZERO", module: "m", entrypoint: "e", flag: 0),
+            Function("U_NULL", module: "m", entrypoint: "e", flag: null),
+        ], []);
+        Assert.Equal(["F_NULL", "F_ZERO"], functions.Select(function => function.Name));
+        Assert.Equal(["U_NULL", "U_ZERO"], external.Select(function => function.Name));
+        Assert.Equal(["K_NULL", "K_ZERO"], CatalogMapping.Packages(
+            [Package("K_ONE", flag: 1), Package("K_ZERO", flag: 0), Package("K_NULL", flag: null)]).Select(package => package.Name));
+        Assert.Equal(["R_NULL", "R_ZERO"], CatalogMapping.Triggers(
+            [Trigger("R_ONE", type: 1, flag: 1), Trigger("R_ZERO", type: 1, flag: 0), Trigger("R_NULL", type: 1, flag: null)]).Select(trigger => trigger.Name));
+    }
+
     // -- the rows, under the names their queries select --
 
     static CatalogRow Procedure(string name, string? source = null, bool? security = null, int? type = 0, string? package = null, string? engine = null,
@@ -212,13 +232,13 @@ public class RoutineMappingTests
             ("DOMAIN_SYSTEM_FLAG", domainFlag));
 
     static CatalogRow Function(string name, string? source = null, string? module = null, string? entrypoint = null, int? returnArgument = null, string? engine = null,
-        string? package = null, int legacy = 0, int deterministic = 0, bool? security = null, short? flag = 0, bool firebird3 = false)
+        string? package = null, int deterministic = 0, bool? security = null, short? flag = 0, bool firebird3 = false)
     {
         var cells = new List<(string, object?)>
         {
             ("RDB$FUNCTION_NAME", Pad(name)), ("RDB$PACKAGE_NAME", package is null ? null : Pad(package)), ("RDB$MODULE_NAME", module), ("RDB$ENTRYPOINT", entrypoint is null ? null : entrypoint.PadRight(255)),
             ("RDB$RETURN_ARGUMENT", returnArgument is null ? null : (short)returnArgument), ("RDB$ENGINE_NAME", engine is null ? null : Pad(engine)),
-            ("RDB$FUNCTION_SOURCE", source is null ? null : CatalogRows.Blob(source)), ("RDB$LEGACY_FLAG", (short)legacy), ("RDB$DETERMINISTIC_FLAG", (short)deterministic),
+            ("RDB$FUNCTION_SOURCE", source is null ? null : CatalogRows.Blob(source)), ("RDB$DETERMINISTIC_FLAG", (short)deterministic),
         };
         if (!firebird3)
         {
@@ -245,7 +265,7 @@ public class RoutineMappingTests
             ("RDB$DESCRIPTION", null), ("RDB$SYSTEM_FLAG", flag));
 
     static CatalogRow Trigger(string name, string? relation = null, long type = 1, int sequence = 0, int inactive = 0, string? source = null, string? engine = null,
-        string? entrypoint = null, bool? security = null, string? owner = null, short? flag = 0, bool firebird3 = false)
+        string? entrypoint = null, bool? security = null, short? flag = 0, bool firebird3 = false)
     {
         var cells = new List<(string, object?)>
         {
@@ -257,7 +277,7 @@ public class RoutineMappingTests
         {
             cells.Add(("RDB$SQL_SECURITY", security));
         }
-        cells.AddRange([("RDB$OWNER_NAME", owner is null ? null : Pad(owner)), ("RDB$DESCRIPTION", null), ("RDB$SYSTEM_FLAG", flag)]);
+        cells.AddRange([("RDB$DESCRIPTION", null), ("RDB$SYSTEM_FLAG", flag)]);
         return CatalogRows.Row(cells.ToArray());
     }
 }

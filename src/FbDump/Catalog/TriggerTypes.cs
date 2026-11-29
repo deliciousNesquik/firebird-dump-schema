@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace FbDump;
 
 /// <summary>What a trigger is attached to: a table or view (<see cref="Dml"/>), the database, or the DDL statements run on it.</summary>
@@ -172,7 +174,7 @@ public static class TriggerTypes
         0 => Table(type),
         DatabaseBit => Database(type),
         DdlBit => Ddl(type),
-        _ => throw new InvalidOperationException($"RDB$TRIGGER_TYPE {type} names no kind of trigger"),
+        _ => throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"RDB$TRIGGER_TYPE {type} names no kind of trigger")),
     };
 
     static TriggerEvents Table(long type)
@@ -183,7 +185,7 @@ public static class TriggerTypes
         var events = Event((slots >> 1) & 3) | Event((slots >> 3) & 3) | Event((slots >> 5) & 3);
         if (events == DmlEvents.None)
         {
-            throw new InvalidOperationException($"RDB$TRIGGER_TYPE {type} names no event");
+            throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"RDB$TRIGGER_TYPE {type} names no event"));
         }
         return new TriggerEvents(TriggerKind.Dml, after, events, null, DdlEvents.None, $"{Time(after)} {Join(events)}");
     }
@@ -219,7 +221,7 @@ public static class TriggerTypes
     {
         var code = (int)(type & ~KindMask);
         var known = code is >= 0 and <= (int)DatabaseTriggerEvent.TransactionRollback ? (DatabaseTriggerEvent?)code : null;
-        var text = known is { } knownEvent ? Known(knownEvent) : $"<unknown database event {code}>";
+        var text = known is { } knownEvent ? Known(knownEvent) : string.Create(CultureInfo.InvariantCulture, $"<unknown database event {code}>");
         return new TriggerEvents(TriggerKind.Database, false, DmlEvents.None, known, DdlEvents.None, "ON " + text);
     }
 
@@ -239,7 +241,7 @@ public static class TriggerTypes
         var events = (DdlEvents)(type & ~KindMask & ~1L);
         if (events == DdlEvents.None)
         {
-            throw new InvalidOperationException($"RDB$TRIGGER_TYPE {type} names no event");
+            throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"RDB$TRIGGER_TYPE {type} names no event"));
         }
         if (events == AnyDdl)
         {
@@ -251,7 +253,7 @@ public static class TriggerTypes
             if ((events & (DdlEvents)(1L << bit)) != 0)
             {
                 var flag = (DdlEvents)(1L << bit);
-                names.Add(Name(flag) ?? $"<unknown DDL event {bit}>");
+                names.Add(Name(flag) ?? string.Create(CultureInfo.InvariantCulture, $"<unknown DDL event {bit}>"));
             }
         }
         return new TriggerEvents(TriggerKind.Ddl, after, DmlEvents.None, null, events, $"{Time(after)} {string.Join(" OR ", names)}");
