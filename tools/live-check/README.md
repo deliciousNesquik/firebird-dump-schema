@@ -1,44 +1,153 @@
-# Live-check: private Firebird server (Task 17)
+# Live-check: private Firebird server and the live catalog checks
 
-The Phase 0 spike runs against a private, user-level Firebird 5.0.3 instance —
-nothing in `/Library` is written, port 3050 stays untouched, port **30550** is
-used. Root (config, security DB, aliases, log) lives under the session temp
-dir, which macOS may clear; recreate it from scratch if needed.
+The catalog reader is tested offline; this is where it meets a server. A private, user-level
+Firebird 5.0.3 instance — nothing in `/Library` is written, port 3050 stays untouched, port
+**30550** is used — two seed databases, and `live-check`, a console project that reads a database
+with fb-dump's own `ResilientCatalog` and prints a count per collection.
 
 ## Root layout (from the Phase 0 setup script)
 
-- Root: `<tmp>/opencode/spike-fb/root` — own `firebird.conf`
-  (`RemotePort = 30550`, own `SecurityDatabase`, lock/temp dirs), own
-  `databases.conf` with aliases, `security5.fdb`, `db/employee.fdb`
-  (copied from the framework examples).
+- Root: `<tmp>/opencode/spike-fb/root` — own `firebird.conf` (`RemotePort = 30550`, own
+  `SecurityDatabase`, lock/temp dirs), own `databases.conf`, `security5.fdb`, `db/employee.fdb`
+  (copied from the framework examples). `<tmp>` is the opencode temp directory
+  (`/private/var/folders/…/T/opencode`), which macOS may clear.
 - Binaries come from the system framework:
-  `/Library/Frameworks/firebird.framework/Versions/A/Resources`.
+  `/Library/Frameworks/firebird.framework/Versions/A/Resources` (`bin/isql`, `bin/firebird`, …).
+- Aliases in `databases.conf`:
+
+  | Alias | File | Made by |
+  | --- | --- | --- |
+  | `employee` | `root/db/employee.fdb` | the setup script |
+  | `spike_charset` | `<tmp>/opencode/spike-charset.fdb` | the Phase 0 charset spike (a WIN1251 database with a `★` in a comment) |
+  | `livecheck` | `root/db/livecheck.fdb` | `seed.sql` |
+  | `livecheck_d1` | `root/db/livecheck-dialect1.fdb` | `seed-dialect1.sql` |
 
 ## Recreate the root
 
 ```bash
-bash /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/setup-private-server.sh
+bash <tmp>/opencode/spike-fb/setup-private-server.sh
 ```
 
-(Or re-run the script body by hand: it copies `firebird.msg`, `plugins`,
-`intl`, `tzdata`, `lib` from the framework into the root and writes the two
-config files. Aliases: `employee` → `root/db/employee.fdb`,
-`spike_charset` → `<tmp>/opencode/spike-charset.fdb`.)
+(Or re-run the script body by hand: it copies `firebird.msg`, `plugins`, `intl`, `tzdata`, `lib`
+from the framework into the root and writes the two config files. It does not write the two
+`livecheck` aliases — add them by hand from the table above.) The security database is then
+incomplete until `CREATE USER SYSDBA PASSWORD 'masterkey'` is run against it.
 
 ## Start / stop the server
 
 ```bash
 FB=/Library/Frameworks/firebird.framework/Versions/A/Resources
-ROOT=/private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/root
+ROOT=<tmp>/opencode/spike-fb/root
 
 FIREBIRD=$ROOT $FB/bin/firebird -p 30550 &      # start; runs in the foreground
 kill %1                                          # or: kill the pid recorded at start
 ```
 
-DSNs from the client: `localhost:employee`, `localhost:spike_charset`, or a
-direct path `localhost:/full/path/to/db.fdb`. SYSDBA/masterkey.
+`databases.conf` is read when the server starts: restart it after adding an alias.
+
+**Always name the host and the port in a DSN** — `localhost/30550:livecheck`. A DSN without a host
+(`livecheck`) is resolved by the embedded engine inside the framework's `isql`, which reads neither
+the private `firebird.conf` nor its aliases: `CREATE DATABASE 'livecheck'` then creates a *file*
+named `livecheck` in the current directory, server unseen.
+
+DSNs from the client: `localhost/30550:employee`, `localhost/30550:livecheck`, or a direct path
+`localhost/30550:/full/path/to/db.fdb`. SYSDBA/masterkey (the security DB was initialized by the
+spike scripts; the system default).
+
+## What runs where
+
+```bash
+cd <repo>
+FB=/Library/Frameworks/firebird.framework/Versions/A/Resources
+
+# 1. the seed databases (each creates its database; run them again after a DROP DATABASE)
+$FB/bin/isql -user SYSDBA -password masterkey -i tools/live-check/seed.sql
+$FB/bin/isql -user SYSDBA -password masterkey -i tools/live-check/seed-dialect1.sql
+
+# 2. the catalog reader against the seed, one "name count" line per collection
+ISC_PASSWORD=masterkey dotnet run --project tools/live-check -- 'localhost/30550:livecheck' --user SYSDBA
+
+# 3. the same counts by a second way — isql, queries written from the data dictionary — and the diff
+$FB/bin/isql -user SYSDBA -password masterkey -q 'localhost/30550:livecheck' -i tools/live-check/counts.sql | sed 's/ *$//' > counts.isql
+ISC_PASSWORD=masterkey dotnet run --project tools/live-check -- 'localhost/30550:livecheck' --user SYSDBA \
+  | grep -v '^fallback' | sed 's/ dialect [0-9]*//' > counts.reader
+diff counts.isql counts.reader      # no output: the counts agree
+
+# 4. every source the reader got, as files, to hash against another reader's
+ISC_PASSWORD=masterkey dotnet run --project tools/live-check -- 'localhost/30550:livecheck' --user SYSDBA --sources <dir>
+```
+
+`live-check` takes what fb-dump takes — `--user`, `--role`, `--charset`, `--fallback-charset`,
+`--isolation`; the password from `ISC_PASSWORD` only — and three probes: `--types` (the .NET type and
+the provider's type name of every column of every query of `Queries`), `--dump` (every record),
+`--sources` (every PSQL source and view text as its own UTF-8 file).
+
+At the last run (Task 17): 17 count lines identical on both ways, 27 sources byte-for-byte equal to
+the same blobs read through the Python `firebird-driver`, every collection read as SYSDBA and as
+three ordinary users (one with a role), `database 1 dialect 1` on the dialect-1 database.
+
+### The charset fallback, live
+
+The server transliterates metadata text itself: a UTF8 client reads a correctly labelled WIN1251
+database (the Phase 0 `spike_charset`) without any fallback. What it cannot do is fit a character
+the client's character set lacks — the `★` — and then it fails the whole query:
+
+```bash
+ISC_PASSWORD=masterkey dotnet run --project tools/live-check -- 'localhost/30550:spike_charset' --user SYSDBA \
+  --charset WIN1251 --fallback-charset UTF8
+# [WARNING] collection "tables" could not be read on the primary connection (WIN1251): Cannot transliterate
+# character between character sets; it is re-read through the fallback connection (UTF8)
+# ... the same for "triggers" ... fallback 2
+```
+
+Without `--fallback-charset` the primary's `FbException` is let out. The other trigger — text that
+is not text in the connection's character set — needs metadata bytes no modern engine writes (see
+"Metadata text" below); its live proof is Phase 3's fixture database.
+
+### isql, learned the hard way
+
+- It goes on past an error: a seed is judged by its output having no `SQLSTATE` line.
+- `SET AUTODDL` does not commit DDL made inside an `EXECUTE BLOCK` (an `EXECUTE STATEMENT` with a
+  `CREATE PROCEDURE`): what follows in the script commits it — unless a `CONNECT` comes first, and
+  then isql rolls it back with `Rolling back work.` Commit explicitly before switching connections.
+- Appending to a BLOB in a loop rewrites the whole BLOB every time: 1500 single-line appends made the
+  database file 228 MB. Build a chunk as a string once and append that a few times.
+- A `VARCHAR(n)` is n characters: the longest one of a UTF8 database is `VARCHAR(8191)` (32765 bytes,
+  four each); `VARCHAR(32000)` is "Implementation limit exceeded".
+- There is no `ROWNUM` (`ROW_NUMBER() OVER (…)` instead), no `RTRIM` (`TRIM`), no `SET FEEDBACK`.
+
+## What Firebird 5.0.3 refused, and what it stores
+
+From running the seeds; the seed files say so where it matters.
+
+- No expression index without `COMPUTED BY (expr)` after the table name — not inside the column
+  list — and an expression index has no rows in `RDB$INDEX_SEGMENTS`.
+- `NOT NULL` precedes `COLLATE` in a column definition; no per-column sort order in an index, no
+  collation in its column list; it is `CREATE UNIQUE DESCENDING INDEX`, not the other way round.
+- A view has no `SQL SECURITY` clause in 5.0 (a table, a procedure, a function, a trigger and a
+  package do); a `WITH CHECK OPTION` view needs a `WHERE`.
+- A parameter's default may be written `= value`, a column's or a domain's may not — in dialect 1 as
+  well; the `= 1` of an old database's `RDB$DEFAULT_SOURCE` was written by an older engine.
+- A parameter with a default comes last; no exception numbers; no computed domains; no per-argument
+  `COMMENT ON FUNCTION … ARGUMENT`; no `COMMENT ON PACKAGE BODY`.
+- `GRANT USAGE` is for sequences and exceptions only (a domain takes `GRANT CREATE DOMAIN`); DDL
+  privileges are a verb list and one object type (`GRANT CREATE, ALTER ANY TABLE TO u`); the
+  database's are `GRANT ALTER, DROP DATABASE TO u`; a user creates nothing until granted.
+- A legacy UDF needs no module at declaration (it is loaded at the first call); an external-engine
+  (UDR) routine needs its module *at declaration* — the engine opens it to check the routine. The
+  framework ships `udf_compat` and `udrcpp_example` under `plugins/udr/`; the seed uses both.
+- A column on a NOT NULL domain has `RDB$NULL_FLAG` NULL: the NOT NULL is the domain's.
+- `RDB$CONDITION_SOURCE` of a partial index is the whole `WHERE …` clause.
+- `RDB$TRIGGER_SOURCE` begins with its own `AS`.
+
+**Metadata text** — `RDB$DESCRIPTION`, the sources, the names — is character set 4 (UTF8) in every
+database, whatever the database's own character set: the server converts from the client's character
+set on write and to it on read. A `NONE` client's non-ASCII character becomes `?`. Single-byte bytes
+inside a UTF8-labelled metadata blob can only come from an engine that did not convert — the
+`--fallback-charset` case.
 
 ## Credentials note
 
-The security DB was initialized by the spike scripts; SYSDBA/masterkey was the
-Phase 0 credential (same as the system default).
+The security DB was initialized by the spike scripts; SYSDBA/masterkey was the Phase 0 credential
+(same as the system default). The seeds' users (`LC_USER1`…`LC_USER3`) are throwaway, made in the
+private server's security database by the seeds themselves.
