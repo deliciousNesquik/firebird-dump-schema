@@ -1,0 +1,263 @@
+namespace FbDump.Tests;
+
+/// <summary>
+/// Procedures with their parameters, functions and legacy UDFs with their arguments, packages and
+/// triggers: the rows of their queries into <see cref="CatalogMapping"/>, composed. What is pinned: a
+/// packaged routine is no routine of the dump; a legacy UDF is told from a PSQL or external-engine
+/// function by its module name; a default loses its keyword; a trigger's type is decoded and kept raw;
+/// and on a Firebird 3 server nothing reads an <c>RDB$SQL_SECURITY</c>.
+/// </summary>
+public class RoutineMappingTests
+{
+    static string Pad(string text) => CatalogRows.Char(text);
+
+    // -- procedures --
+
+    [Fact]
+    public void Procedures_come_with_their_input_and_output_parameters_and_without_the_packaged_and_the_engine_s()
+    {
+        var procedures = CatalogMapping.Procedures(
+        [
+            Procedure("P1", source: "BEGIN END", security: true, type: 1, owner: "OPS", description: "does it"),
+            Procedure("PKG.P2", package: "PKG"),
+            Procedure("RDB$SYSTEM_PROC", flag: 1),
+            Procedure("UDR_P", engine: "UDR", entrypoint: "e!p", source: null),
+        ],
+        [
+            Parameter("P1", "B", 1, type: 0, mechanism: 1, domain: "USER_DOM", domainFlag: 0),
+            Parameter("P1", "R", 0, type: 1, notNull: 1),
+            Parameter("P1", "A", 0, type: 0, defaultSource: "= 5", description: "the count"),
+            Parameter("PKG.P2", "X", 0, type: 0),
+        ]);
+        Assert.Equal(["P1", "UDR_P"], procedures.Select(procedure => procedure.Name));
+        var p1 = procedures[0];
+        Assert.Equal<(string?, string?, string?, bool?, int?)>(("OPS", "does it", "BEGIN END", true, 1), (p1.OwnerName, p1.Description, p1.Source, p1.SqlSecurity, p1.ProcedureType));
+        Assert.False(p1.IsExternal);
+
+        Assert.Equal(["A", "B"], p1.InputParameters.Select(parameter => parameter.Name));
+        var a = p1.InputParameters[0];
+        Assert.Equal<(int, string?, string?)>((0, "5", "the count"), (a.Position, a.DefaultSource, a.Description));
+        Assert.False(a.NotNull);
+        var b = p1.InputParameters[1];
+        Assert.Equal<(int, bool, int?)>((1, true, 1), (b.Position, b.IsDomainUserDefined, b.Mechanism));
+        Assert.Equal("USER_DOM", b.DomainName);
+        Assert.Equal(["R"], p1.OutputParameters.Select(parameter => parameter.Name));
+        Assert.True(p1.OutputParameters[0].NotNull);
+
+        var udr = procedures[1];
+        Assert.True(udr.IsExternal);
+        Assert.Equal(("UDR", "e!p"), (udr.EngineName, udr.Entrypoint));
+        Assert.Empty(udr.InputParameters);
+        Assert.Empty(udr.OutputParameters);
+    }
+
+    [Fact]
+    public void A_parameter_declared_as_type_of_a_column_names_it()
+    {
+        var parameter = Assert.Single(CatalogMapping.Procedures([Procedure("P")],
+            [Parameter("P", "X", 0, type: 0, mechanism: 1, typeOfRelation: "T", typeOfColumn: "C")])[0].InputParameters);
+        Assert.Equal<(int?, string?, string?)>((1, "T", "C"), (parameter.Mechanism, parameter.TypeOfRelationName, parameter.TypeOfColumnName));
+        Assert.False(parameter.IsDomainUserDefined);
+    }
+
+    [Fact]
+    public void On_a_firebird_3_server_a_procedure_s_sql_security_reads_as_not_declared()
+    {
+        var procedure = Assert.Single(CatalogMapping.Procedures([Procedure("P", firebird3: true)], []));
+        Assert.Null(procedure.SqlSecurity);
+    }
+
+    // -- functions and legacy UDFs --
+
+    [Fact]
+    public void A_legacy_udf_is_told_from_a_psql_or_external_engine_function_by_its_module_name()
+    {
+        var (external, functions) = CatalogMapping.Functions(
+        [
+            Function("F1", source: "BEGIN RETURN 1; END", deterministic: 1, security: false, returnArgument: -1),
+            Function("UDR_F", engine: "UDR", entrypoint: "ns!Calc", returnArgument: -1),
+            Function("LUMATCH", module: "fbudf", entrypoint: "lumatch", returnArgument: 0, legacy: 1, security: true),
+            Function("PKG.F", package: "PKG"),
+            Function("RDB$SYSTEM_FUNC", flag: 1),
+        ],
+        [
+            Argument("F1", 1, name: "B"),
+            Argument("F1", -1, length: 4),
+            Argument("F1", 0, name: "A", notNull: 1, defaultSource: "DEFAULT 'x'"),
+            Argument("LUMATCH", 1, mechanism: 1),
+            Argument("LUMATCH", 0, mechanism: -3, type: 37, length: 100, charLength: 100),
+            Argument("PKG.F", 0, name: "X"),
+        ]);
+        var udf = Assert.Single(external);
+        Assert.Equal<(string?, string, string, int?)>(("LUMATCH", "fbudf", "lumatch", 0), (udf.Name, udf.ModuleName, udf.Entrypoint, udf.ReturnArgument));
+        Assert.Equal([0, 1], udf.Arguments.Select(argument => argument.Position));
+        Assert.Equal<(int?, int, int?)>((-3, 37, 100), (udf.Arguments[0].Mechanism, udf.Arguments[0].Type.FieldType, udf.Arguments[0].Type.CharacterLength));
+        Assert.Null(udf.Arguments[0].Name);
+        Assert.Equal(1, udf.Arguments[1].Mechanism);
+
+        Assert.Equal(["F1", "UDR_F"], functions.Select(function => function.Name));
+        var f1 = functions[0];
+        Assert.Equal<(string?, bool, bool?, int?)>(("BEGIN RETURN 1; END", true, false, -1), (f1.Source, f1.Deterministic, f1.SqlSecurity, f1.ReturnArgument));
+        Assert.False(f1.IsExternal);
+        Assert.Equal([-1, 0, 1], f1.Arguments.Select(argument => argument.Position));
+        Assert.Equal([null, "A", "B"], f1.Arguments.Select(argument => argument.Name));
+        Assert.Equal<(string?, bool)>(("'x'", true), (f1.Arguments[1].DefaultSource, f1.Arguments[1].NotNull));
+
+        var udr = functions[1];
+        Assert.True(udr.IsExternal);
+        Assert.Equal<(string?, string?)>(("UDR", "ns!Calc"), (udr.EngineName, udr.Entrypoint));
+        Assert.False(udr.Deterministic);
+        Assert.Empty(udr.Arguments);
+    }
+
+    [Fact]
+    public void On_a_firebird_3_server_a_function_s_sql_security_reads_as_not_declared()
+    {
+        var (_, functions) = CatalogMapping.Functions([Function("F", firebird3: true)], []);
+        Assert.Null(Assert.Single(functions).SqlSecurity);
+    }
+
+    // -- packages --
+
+    [Fact]
+    public void A_package_carries_its_header_and_body_and_the_engine_s_are_left_out()
+    {
+        var packages = CatalogMapping.Packages(
+        [
+            Package("RDB$SYSTEM_PKG", flag: 1),
+            Package("APP_PKG", header: "CREATE PACKAGE APP_PKG AS\nEND", body: "CREATE PACKAGE BODY APP_PKG AS\nEND", valid: 1, owner: "OPS"),
+        ]);
+        var pkg = Assert.Single(packages);
+        Assert.Equal<(string?, string?, bool?)>(("APP_PKG", "OPS", true), (pkg.Name, pkg.OwnerName, pkg.HasValidBody));
+        Assert.Equal("CREATE PACKAGE APP_PKG AS\nEND", pkg.HeaderSource);
+        Assert.Equal("CREATE PACKAGE BODY APP_PKG AS\nEND", pkg.BodySource);
+    }
+
+    // -- triggers --
+
+    [Fact]
+    public void Triggers_come_sorted_with_their_type_decoded_and_the_raw_value_kept()
+    {
+        var triggers = CatalogMapping.Triggers(
+        [
+            Trigger("TR_DML", relation: "T", type: 17, source: "BEGIN END", security: true, owner: "OPS"),
+            Trigger("TR_DDL", type: 16384 | 1 | (1 << 3), sequence: 1),
+            Trigger("TR_DB", type: 8192),
+            Trigger("TR_OFF", relation: "T", type: 1, inactive: 1),
+            Trigger("RDB$SYSTEM_TRIGGER", flag: 1),
+            Trigger("TR_UDR", relation: "T", type: 2, engine: "UDR", entrypoint: "it's"),
+        ]);
+        Assert.Equal(["TR_DB", "TR_DDL", "TR_DML", "TR_OFF", "TR_UDR"], triggers.Select(trigger => trigger.Name));
+        var dml = triggers[2];
+        Assert.Equal<(string?, string?, string?, bool, bool?)>(("T", "BEGIN END", "OPS", true, true), (dml.RelationName, dml.Source, dml.OwnerName, dml.Active, dml.SqlSecurity));
+        Assert.Equal(17, dml.TriggerType);
+        Assert.Equal(TriggerKind.Dml, dml.Events.Kind);
+        Assert.Equal((false, DmlEvents.Insert | DmlEvents.Update), (dml.Events.After, dml.Events.Dml));
+        Assert.Equal("BEFORE INSERT OR UPDATE", dml.Events.Text);
+        Assert.False(dml.IsDdlOrDatabase);
+        Assert.False(dml.IsExternal);
+
+        Assert.Equal("AFTER DROP TABLE", triggers[1].Events.Text);
+        Assert.Equal(1, triggers[1].Sequence);
+        Assert.True(triggers[1].IsDdlOrDatabase);
+        Assert.Equal(DatabaseTriggerEvent.Connect, triggers[0].Events.Database);
+        Assert.True(triggers[0].IsDdlOrDatabase);
+        Assert.False(triggers[3].Active);
+        var udr = triggers[4];
+        Assert.Equal<(bool, string?, string?)>((true, "UDR", "it's"), (udr.IsExternal, udr.EngineName, udr.Entrypoint));
+        Assert.Null(udr.Source);
+    }
+
+    [Fact]
+    public void A_trigger_type_the_engine_could_not_have_stored_fails_the_collection()
+    {
+        // Better a collection that will not read than a trigger header that will not apply.
+        Assert.Throws<InvalidOperationException>(() => CatalogMapping.Triggers([Trigger("TR_BAD", type: 3 << 13)]));
+    }
+
+    [Fact]
+    public void On_a_firebird_3_server_a_trigger_s_sql_security_reads_as_not_declared()
+    {
+        var trigger = Assert.Single(CatalogMapping.Triggers([Trigger("TR", type: 1, firebird3: true)]));
+        Assert.Null(trigger.SqlSecurity);
+    }
+
+    // -- the rows, under the names their queries select --
+
+    static CatalogRow Procedure(string name, string? source = null, bool? security = null, int? type = 0, string? package = null, string? engine = null,
+        string? entrypoint = null, string? owner = null, string? description = null, short? flag = 0, bool firebird3 = false)
+    {
+        var cells = new List<(string, object?)> { ("RDB$PROCEDURE_NAME", Pad(name)), ("RDB$PACKAGE_NAME", package is null ? null : Pad(package)), ("RDB$PROCEDURE_TYPE", type is null ? null : (short)type) };
+        cells.Add(("RDB$PROCEDURE_SOURCE", source is null ? null : CatalogRows.Blob(source)));
+        cells.Add(("RDB$ENGINE_NAME", engine is null ? null : Pad(engine)));
+        cells.Add(("RDB$ENTRYPOINT", entrypoint is null ? null : entrypoint.PadRight(255)));
+        if (!firebird3)
+        {
+            cells.Add(("RDB$SQL_SECURITY", security));
+        }
+        cells.AddRange([("RDB$OWNER_NAME", owner is null ? null : Pad(owner)), ("RDB$DESCRIPTION", description is null ? null : CatalogRows.Blob(description)), ("RDB$SYSTEM_FLAG", flag)]);
+        return CatalogRows.Row(cells.ToArray());
+    }
+
+    static CatalogRow Parameter(string procedure, string name, int position, int type = 0, int? mechanism = null, string domain = "RDB$1", short? domainFlag = null,
+        string? typeOfRelation = null, string? typeOfColumn = null, string? defaultSource = null, short? notNull = null, string? description = null) =>
+        CatalogRows.Row(
+            ("RDB$PROCEDURE_NAME", Pad(procedure)), ("RDB$PARAMETER_NAME", Pad(name)), ("RDB$PARAMETER_NUMBER", (short)position), ("RDB$PARAMETER_TYPE", (short)type),
+            ("RDB$PARAMETER_MECHANISM", mechanism is null ? null : (short)mechanism), ("RDB$FIELD_SOURCE", Pad(domain)),
+            ("TYPE_OF_COLUMN", typeOfColumn is null ? null : Pad(typeOfColumn)), ("TYPE_OF_RELATION", typeOfRelation is null ? null : Pad(typeOfRelation)),
+            ("RDB$DEFAULT_SOURCE", defaultSource is null ? null : CatalogRows.Blob(defaultSource)), ("RDB$NULL_FLAG", notNull), ("RDB$COLLATION_ID", null),
+            ("RDB$DESCRIPTION", description is null ? null : CatalogRows.Blob(description)),
+            ("RDB$FIELD_TYPE", (short)7), ("RDB$FIELD_SUB_TYPE", (short)0), ("RDB$FIELD_LENGTH", (short)2), ("RDB$FIELD_SCALE", (short)0), ("RDB$FIELD_PRECISION", null),
+            ("RDB$CHARACTER_LENGTH", null), ("RDB$CHARACTER_SET_ID", null), ("DOMAIN_COLLATION_ID", null), ("RDB$SEGMENT_LENGTH", null), ("RDB$DIMENSIONS", (short)0),
+            ("DOMAIN_SYSTEM_FLAG", domainFlag));
+
+    static CatalogRow Function(string name, string? source = null, string? module = null, string? entrypoint = null, int? returnArgument = null, string? engine = null,
+        string? package = null, int legacy = 0, int deterministic = 0, bool? security = null, short? flag = 0, bool firebird3 = false)
+    {
+        var cells = new List<(string, object?)>
+        {
+            ("RDB$FUNCTION_NAME", Pad(name)), ("RDB$PACKAGE_NAME", package is null ? null : Pad(package)), ("RDB$MODULE_NAME", module), ("RDB$ENTRYPOINT", entrypoint is null ? null : entrypoint.PadRight(255)),
+            ("RDB$RETURN_ARGUMENT", returnArgument is null ? null : (short)returnArgument), ("RDB$ENGINE_NAME", engine is null ? null : Pad(engine)),
+            ("RDB$FUNCTION_SOURCE", source is null ? null : CatalogRows.Blob(source)), ("RDB$LEGACY_FLAG", (short)legacy), ("RDB$DETERMINISTIC_FLAG", (short)deterministic),
+        };
+        if (!firebird3)
+        {
+            cells.Add(("RDB$SQL_SECURITY", security));
+        }
+        cells.AddRange([("RDB$OWNER_NAME", Pad("OPS$MAKER")), ("RDB$DESCRIPTION", null), ("RDB$SYSTEM_FLAG", flag)]);
+        return CatalogRows.Row(cells.ToArray());
+    }
+
+    static CatalogRow Argument(string function, int position, string? name = null, int? mechanism = null, string domain = "RDB$1", short? domainFlag = null,
+        string? defaultSource = null, short? notNull = null, int type = 7, int length = 2, int? charLength = null) =>
+        CatalogRows.Row(
+            ("RDB$FUNCTION_NAME", Pad(function)), ("RDB$ARGUMENT_POSITION", (short)position), ("RDB$ARGUMENT_NAME", name is null ? null : Pad(name)),
+            ("RDB$MECHANISM", mechanism is null ? null : (short)mechanism), ("RDB$ARGUMENT_MECHANISM", null), ("RDB$FIELD_SOURCE", Pad(domain)),
+            ("TYPE_OF_COLUMN", null), ("TYPE_OF_RELATION", null),
+            ("RDB$DEFAULT_SOURCE", defaultSource is null ? null : CatalogRows.Blob(defaultSource)), ("RDB$NULL_FLAG", notNull), ("RDB$COLLATION_ID", null), ("RDB$DESCRIPTION", null),
+            ("RDB$FIELD_TYPE", (short)type), ("RDB$FIELD_SUB_TYPE", (short)0), ("RDB$FIELD_LENGTH", (short)length), ("RDB$FIELD_SCALE", (short)0), ("RDB$FIELD_PRECISION", null),
+            ("RDB$CHARACTER_LENGTH", charLength is null ? null : (short)charLength), ("RDB$CHARACTER_SET_ID", null), ("DOMAIN_COLLATION_ID", null), ("RDB$SEGMENT_LENGTH", null), ("RDB$DIMENSIONS", (short)0),
+            ("DOMAIN_SYSTEM_FLAG", domainFlag));
+
+    static CatalogRow Package(string name, string? header = null, string? body = null, short? valid = null, string? owner = null, short? flag = 0) =>
+        CatalogRows.Row(("RDB$PACKAGE_NAME", Pad(name)), ("RDB$PACKAGE_HEADER_SOURCE", header is null ? null : CatalogRows.Blob(header)),
+            ("RDB$PACKAGE_BODY_SOURCE", body is null ? null : CatalogRows.Blob(body)), ("RDB$VALID_BODY_FLAG", valid), ("RDB$OWNER_NAME", owner is null ? null : Pad(owner)),
+            ("RDB$DESCRIPTION", null), ("RDB$SYSTEM_FLAG", flag));
+
+    static CatalogRow Trigger(string name, string? relation = null, long type = 1, int sequence = 0, int inactive = 0, string? source = null, string? engine = null,
+        string? entrypoint = null, bool? security = null, string? owner = null, short? flag = 0, bool firebird3 = false)
+    {
+        var cells = new List<(string, object?)>
+        {
+            ("RDB$TRIGGER_NAME", Pad(name)), ("RDB$RELATION_NAME", relation is null ? null : Pad(relation)), ("RDB$TRIGGER_TYPE", type),
+            ("RDB$TRIGGER_SEQUENCE", (short)sequence), ("RDB$TRIGGER_INACTIVE", (short)inactive), ("RDB$TRIGGER_SOURCE", source is null ? null : CatalogRows.Blob(source)),
+            ("RDB$ENGINE_NAME", engine is null ? null : Pad(engine)), ("RDB$ENTRYPOINT", entrypoint is null ? null : entrypoint.PadRight(255)),
+        };
+        if (!firebird3)
+        {
+            cells.Add(("RDB$SQL_SECURITY", security));
+        }
+        cells.AddRange([("RDB$OWNER_NAME", owner is null ? null : Pad(owner)), ("RDB$DESCRIPTION", null), ("RDB$SYSTEM_FLAG", flag)]);
+        return CatalogRows.Row(cells.ToArray());
+    }
+}

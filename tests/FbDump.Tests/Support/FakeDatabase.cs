@@ -269,6 +269,8 @@ internal sealed record FakeColumn(string Name, string TypeName)
 
     public static FakeColumn BigInt(string name) => new(name, "BIGINT");
 
+    public static FakeColumn Boolean(string name) => new(name, "BOOLEAN");
+
     /// <summary>The .NET type the provider's reader reports for the column (<c>FbDataReader.GetFieldType</c>).</summary>
     public Type ClrType => TypeName switch
     {
@@ -276,6 +278,7 @@ internal sealed record FakeColumn(string Name, string TypeName)
         "SMALLINT" => typeof(short),
         "INTEGER" => typeof(int),
         "BIGINT" => typeof(long),
+        "BOOLEAN" => typeof(bool),
         _ => typeof(string),
     };
 }
