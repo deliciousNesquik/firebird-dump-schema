@@ -37,14 +37,15 @@ public sealed class CatalogConnection : IDisposable
 
     /// <summary>
     /// Runs <paramref name="sql"/> on the transaction of the run and returns every row it yields,
-    /// complete. A BLOB column — text or binary — is captured as its raw bytes, before the provider
+    /// complete. Internal: the catalog's SQL is the reader's (<see cref="Queries"/>), and nothing outside
+    /// this folder fetches — a consumer of the snapshot reads records. A BLOB column — text or binary — is captured as its raw bytes, before the provider
     /// decodes it: the provider never fails on undecodable bytes, it substitutes, and <see cref="CatalogRow.Text"/>
     /// is where the text of a BLOB is decoded, strictly. Every other column is captured as the provider's
     /// value (a VARCHAR as its string, an INTEGER as an int); a NULL as null. The columns are looked up
     /// by the names the query gives them, without regard to case — ordinal still, never culture-aware.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The connection has been disposed.</exception>
-    public IReadOnlyList<CatalogRow> Fetch(string sql)
+    internal IReadOnlyList<CatalogRow> Fetch(string sql)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         using var command = connection.CreateCommand();

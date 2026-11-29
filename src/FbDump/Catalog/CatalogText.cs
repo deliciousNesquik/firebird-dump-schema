@@ -20,6 +20,8 @@ namespace FbDump;
 /// opened and nothing but parentheses and blanks follow it, they are dropped with a warning; when
 /// anything else follows, the expression is kept as stored, with a warning. Parentheses inside string
 /// literals, quoted names and comments do not count.</item>
+/// <item>A server message is one line of a diagnostic, whatever line breaks the provider joined its parts
+/// with (<see cref="OneLine"/>): the one fold every warning about a failed read goes through.</item>
 /// </list>
 /// </summary>
 internal static partial class CatalogText
@@ -40,6 +42,13 @@ internal static partial class CatalogText
 
     /// <summary><c>RDB$SYSTEM_FLAG</c>: a user object's is 0 — or NULL, in a database born on InterBase.</summary>
     public static bool IsSystem(int? systemFlag) => systemFlag is > 0;
+
+    /// <summary>
+    /// A failure's message on one line: the provider joins the messages of one server answer with a line
+    /// break, and a diagnostic is a <c>[TAG] message</c> line. The line breaks become single blanks.
+    /// </summary>
+    public static string OneLine(string message) =>
+        string.Join(' ', message.Split(['\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
 
     // The clause's leading keyword, whatever its case, the blanks around it and the sign used.
     [GeneratedRegex(@"\A\s*(?:=|DEFAULT\b)\s*", RegexOptions.IgnoreCase)]

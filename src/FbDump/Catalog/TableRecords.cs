@@ -87,9 +87,14 @@ public sealed record ViewColumnRecord(string Name, int Position, string? Descrip
 /// <param name="SqlSecurity"><c>RDB$SQL_SECURITY</c> (Firebird 4 and later): true <c>DEFINER</c>, false <c>INVOKER</c>; null when not declared, or on Firebird 3.</param>
 /// <param name="OwnerName"><c>RDB$OWNER_NAME</c>.</param>
 /// <param name="Description"><c>RDB$DESCRIPTION</c>.</param>
+/// <param name="SystemFlag"><c>RDB$SYSTEM_FLAG</c>; null means user-defined.</param>
 /// <param name="Columns">The columns, from the left.</param>
-public sealed record ViewRecord(string Name, string? Source, bool? SqlSecurity, string? OwnerName, string? Description,
-    IReadOnlyList<ViewColumnRecord> Columns);
+public sealed record ViewRecord(string Name, string? Source, bool? SqlSecurity, string? OwnerName, string? Description, int? SystemFlag,
+    IReadOnlyList<ViewColumnRecord> Columns)
+{
+    /// <summary>Whether the engine owns the view.</summary>
+    public bool IsSystem => CatalogText.IsSystem(SystemFlag);
+}
 
 /// <summary>What a constraint of <c>RDB$RELATION_CONSTRAINTS</c> enforces.</summary>
 public enum ConstraintKind

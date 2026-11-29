@@ -170,6 +170,7 @@ public class TableMappingTests : IDisposable
         var v1 = Assert.Single(views);
         Assert.Equal(" select 1 from t\r\n", v1.Source);
         Assert.Equal<(string?, bool?)>(("OPS", true), (v1.OwnerName, v1.SqlSecurity));
+        Assert.Equal<(int?, bool)>((0, false), (v1.SystemFlag, v1.IsSystem));
         Assert.Equal(["B", "A"], v1.Columns.Select(column => column.Name));
         Assert.Equal([null, "second"], v1.Columns.Select(column => column.Description));
     }
@@ -309,8 +310,10 @@ public class TableMappingTests : IDisposable
         Assert.Equal(["T_NULL", "T_ZERO"], tables.Select(table => table.Name));
         // By position, as the column came out: the engine's column (position 0) is gone, the others keep their order.
         Assert.Equal(["C_ZERO", "C_NULL"], tables[0].Columns.Select(column => column.Name));
-        Assert.Equal(["V_NULL", "V_ZERO"], CatalogMapping.Views(
-            [View("V_ONE", "select 1", flag: 1), View("V_ZERO", "select 1", flag: 0), View("V_NULL", "select 1", flag: null)], []).Select(view => view.Name));
+        var views = CatalogMapping.Views(
+            [View("V_ONE", "select 1", flag: 1), View("V_ZERO", "select 1", flag: 0), View("V_NULL", "select 1", flag: null)], []);
+        Assert.Equal(["V_NULL", "V_ZERO"], views.Select(view => view.Name));
+        Assert.Equal([false, false], views.Select(view => view.IsSystem));
         Assert.Equal(["I_NULL", "I_ZERO"], CatalogMapping.Indices(
             [Index("I_ONE", "T", enforcer: 0, flag: 1), Index("I_ZERO", "T", enforcer: 0, flag: 0), Index("I_NULL", "T", enforcer: 0, flag: null)], []).Select(index => index.Name));
     }

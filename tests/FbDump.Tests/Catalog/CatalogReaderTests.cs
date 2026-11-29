@@ -265,7 +265,23 @@ public class CatalogReaderTests : IDisposable
         });
         var snapshot = reader.ReadAll();
         Assert.Equal(3, snapshot.DatabaseInfo.Dialect);
-        Assert.Equal("[WARNING] the SQL dialect of the database could not be read (no permission for read/select access to TABLE MON$DATABASE); 3 is assumed\n",
+        Assert.Equal("[WARNING] the SQL dialect of the database could not be read from the monitoring tables (no permission for read/select access to TABLE MON$DATABASE); 3 is assumed\n",
+            stderr.ToString());
+    }
+
+    [Fact]
+    public void A_multi_line_server_message_on_the_dialect_query_is_folded_onto_the_warning_s_line()
+    {
+        // The provider joins the messages of one server answer with a line break; a diagnostic is a line.
+        // ResilientCatalog folds the same way for a re-read collection: one fold, in CatalogText.
+        Server(5);
+        fake.Answer(Queries.Dialect, new FakeTable(FakeColumn.SmallInt("MON$SQL_DIALECT"))
+        {
+            ThrowOnRead = ServerError.Of("no permission for read/select access to TABLE MON$DATABASE\r\n\n  and nothing else"),
+            ThrowAt = 0,
+        });
+        reader.ReadAll();
+        Assert.Equal("[WARNING] the SQL dialect of the database could not be read from the monitoring tables (no permission for read/select access to TABLE MON$DATABASE and nothing else); 3 is assumed\n",
             stderr.ToString());
     }
 

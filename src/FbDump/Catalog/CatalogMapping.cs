@@ -215,7 +215,8 @@ internal static class CatalogMapping
                 StringComparer.Ordinal);
         return views.Where(row => IsUser(row.Short(SystemFlag)))
             .Select(row => new ViewRecord(Name(row, "RDB$RELATION_NAME"), Source(row, "RDB$VIEW_SOURCE"), SqlSecurityOf(row),
-                Optional(row, "RDB$OWNER_NAME"), Source(row, "RDB$DESCRIPTION"), columnsOf.GetValueOrDefault(Name(row, "RDB$RELATION_NAME")) ?? []))
+                Optional(row, "RDB$OWNER_NAME"), Source(row, "RDB$DESCRIPTION"), row.Short(SystemFlag),
+                columnsOf.GetValueOrDefault(Name(row, "RDB$RELATION_NAME")) ?? []))
             .OrderBy(view => view.Name, StringComparer.Ordinal).ToArray();
     }
 

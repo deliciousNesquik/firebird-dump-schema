@@ -72,8 +72,10 @@ public sealed class CatalogReader
     /// </summary>
     public CatalogSnapshot Read(CatalogCollection collection, CatalogSnapshot into) => collection.Read(this, into);
 
-    /// <summary>The rows of <paramref name="sql"/> on the connection, complete (<see cref="CatalogConnection.Fetch"/>).</summary>
-    public IReadOnlyList<CatalogRow> Fetch(string sql) => connection.Fetch(sql);
+    // The rows of a query on the connection, complete: for the reader's own collections. The catalog's
+    // SQL stays in this folder — a consumer of the snapshot never fetches (the fetches are internal, and
+    // the tests see them through InternalsVisibleTo).
+    internal IReadOnlyList<CatalogRow> Fetch(string sql) => connection.Fetch(sql);
 
     /// <summary><see cref="ReadAll"/> on a reader made for the connection.</summary>
     public static CatalogSnapshot ReadAll(CatalogConnection connection) => new CatalogReader(connection).ReadAll();
@@ -92,9 +94,10 @@ public sealed class CatalogReader
 
     // The database's SQL dialect is the one fact of it no RDB$ table carries: it is in MON$DATABASE,
     // which a user without access to the monitoring tables cannot read. What the server said — the
-    // provider's FbException — is a fact about the database: the dialect is 3 then, the dialect of every
-    // database created in this century, and the operator is told. Everything else is let out as it is
-    // everywhere: a disposed connection, a text the character set cannot decode, a bug.
+    // provider's FbException, its message folded onto the warning's line — is a fact about the database:
+    // the dialect is 3 then, the dialect of every database created in this century, and the operator is
+    // told where it could not be read from. Everything else is let out as it is everywhere: a disposed
+    // connection, a text the character set cannot decode, a bug.
     static int Dialect(CatalogReader reader)
     {
         try
@@ -103,7 +106,7 @@ public sealed class CatalogReader
         }
         catch (FbException ex)
         {
-            Log.Warning($"the SQL dialect of the database could not be read ({ex.Message}); 3 is assumed");
+            Log.Warning($"the SQL dialect of the database could not be read from the monitoring tables ({CatalogText.OneLine(ex.Message)}); 3 is assumed");
             return 3;
         }
     }

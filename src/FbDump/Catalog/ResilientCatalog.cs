@@ -88,7 +88,7 @@ public sealed class ResilientCatalog : IDisposable
         {
             reRead.Add(collection.Name);
             Log.Warning($"collection {Layout.Quote(collection.Name)} could not be read on the primary connection ({primary.Charset}): "
-                + $"{OneLine(ex.Message)}; it is re-read through the fallback connection ({fallback.Charset})");
+                + $"{CatalogText.OneLine(ex.Message)}; it is re-read through the fallback connection ({fallback.Charset})");
             try
             {
                 return FallbackReader(fallback).Read(collection, into);
@@ -96,7 +96,7 @@ public sealed class ResilientCatalog : IDisposable
             catch (Exception fallbackFailure)
             {
                 Log.Warning($"collection {Layout.Quote(collection.Name)} could not be read on the fallback connection ({fallback.Charset}) "
-                    + $"either: {OneLine(fallbackFailure.Message)}; the primary connection's failure is reported");
+                    + $"either: {CatalogText.OneLine(fallbackFailure.Message)}; the primary connection's failure is reported");
                 // The primary's failure is the one to report, as the Python tool reports it: the fallback usually
                 // fails for the cause the primary did, and its failure says less. Let out with the stack it was
                 // raised with — a throw of the caught object here would begin its trace at this class. The throw
@@ -128,11 +128,6 @@ public sealed class ResilientCatalog : IDisposable
         fallbackConnection = (connection, new CatalogReader(connection));
         return fallbackConnection.Value.Reader;
     }
-
-    // A failure's message on one line: the provider joins the messages of one server answer with
-    // Environment.NewLine, and a diagnostic is a line.
-    static string OneLine(string message) =>
-        string.Join(' ', message.Split(['\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>
     /// Ends the run's connections: the primary's, and the fallback's if one was made — each rolled back
