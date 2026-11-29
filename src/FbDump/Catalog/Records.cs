@@ -19,6 +19,13 @@ namespace FbDump;
 /// <param name="CollationId"><c>RDB$COLLATION_ID</c> of the domain itself: 0 — not NULL — for the character set's default collation, an id when it names another; null for a non-character type. (Live, Firebird 5: every character type's implicit domain carries 0.)</param>
 /// <param name="SegmentLength"><c>RDB$SEGMENT_LENGTH</c> of a BLOB; null for any other type.</param>
 /// <param name="Dimensions"><c>RDB$DIMENSIONS</c>: how many dimensions an array has; null or 0 for none.</param>
+/// <param name="Bounds">
+/// <c>RDB$FIELD_DIMENSIONS</c> of the field, in dimension order — <c>RDB$DIMENSION</c> counts from 0: the
+/// lower and the upper bound of each dimension, as <c>INTEGER [1:3, 0:4]</c> declares them. Null for a
+/// field that is not an array, and for one whose dimensions that table has no row for: no bounds are
+/// made up. A parameter's or an argument's type is never an array — PSQL refuses a domain of array type
+/// on both — so it is null there.
+/// </param>
 public sealed record DataTypeInfo(
     int FieldType,
     int FieldSubType,
@@ -29,7 +36,8 @@ public sealed record DataTypeInfo(
     int? CharacterSetId,
     int? CollationId,
     int? SegmentLength,
-    int? Dimensions);
+    int? Dimensions,
+    IReadOnlyList<(int Lower, int Upper)>? Bounds);
 
 /// <summary>The database itself, as the <c>DATABASE.sql</c> file needs it.</summary>
 /// <param name="Dialect">The database's SQL dialect — <c>MON$SQL_DIALECT</c>, 1 or 3; 0 until it is read.</param>

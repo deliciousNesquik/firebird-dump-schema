@@ -29,18 +29,19 @@ public class QueriesTests
         ("catalog columns", Queries.CatalogColumns), ("dialect", Queries.Dialect), ("database", Queries.Database),
         ("roles", Queries.Roles), ("collations", Queries.Collations), ("character sets", Queries.CharacterSets),
         ("function arguments", Queries.FunctionArguments), ("generators", Queries.Generators), ("exceptions", Queries.Exceptions),
-        ("domains", Queries.Domains), ("table columns", Queries.TableColumns), ("not null columns", Queries.NotNullColumns),
+        ("domains", Queries.Domains), ("field dimensions", Queries.FieldDimensions), ("table columns", Queries.TableColumns), ("not null columns", Queries.NotNullColumns),
         ("view columns", Queries.ViewColumns), ("index segments", Queries.IndexSegments),
         ("constraints", Queries.Constraints), ("constraint segments", Queries.ConstraintSegments), ("check sources", Queries.CheckSources),
-        ("procedure parameters", Queries.ProcedureParameters), ("packages", Queries.Packages), ("privileges", Queries.Privileges),
+        ("procedure parameters", Queries.ProcedureParameters), ("privileges", Queries.Privileges),
     ];
 
-    // ... the Firebird 3 form of the five collections with a column Firebird 4 added, and of the one
+    // ... the Firebird 3 form of the six collections with a column Firebird 4 added, and of the one
     // with a column Firebird 5 added ...
     static readonly (string Name, string Sql)[] Firebird3Forms =
     [
         ("tables", Queries.TablesFirebird3), ("views", Queries.ViewsFirebird3), ("procedures", Queries.ProceduresFirebird3),
-        ("functions", Queries.FunctionsFirebird3), ("triggers", Queries.TriggersFirebird3), ("indices", Queries.IndicesFirebird4),
+        ("functions", Queries.FunctionsFirebird3), ("packages", Queries.PackagesFirebird3), ("triggers", Queries.TriggersFirebird3),
+        ("indices", Queries.IndicesFirebird4),
     ];
 
     // ... and the current forms, with RDB$SQL_SECURITY (Firebird 4) and RDB$CONDITION_SOURCE (Firebird 5).
@@ -48,7 +49,7 @@ public class QueriesTests
     [
         ("tables", Queries.Tables, [Firebird4, Firebird5]), ("views", Queries.Views, [Firebird4, Firebird5]),
         ("procedures", Queries.Procedures, [Firebird4, Firebird5]), ("functions", Queries.Functions, [Firebird4, Firebird5]),
-        ("triggers", Queries.Triggers, [Firebird4, Firebird5]), ("indices", Queries.Indices, [Firebird5]),
+        ("packages", Queries.Packages, [Firebird4, Firebird5]), ("triggers", Queries.Triggers, [Firebird4, Firebird5]), ("indices", Queries.Indices, [Firebird5]),
     ];
 
     // The queries that leave the engine's objects out, with the alias their system flag is read under.
@@ -61,7 +62,7 @@ public class QueriesTests
         ("views", Queries.Views, "r"), ("views, Firebird 3", Queries.ViewsFirebird3, "r"), ("view columns", Queries.ViewColumns, "r"),
         ("indices", Queries.Indices, "i"), ("indices, Firebird 4", Queries.IndicesFirebird4, "i"), ("index segments", Queries.IndexSegments, "i"),
         ("procedures", Queries.Procedures, "p"), ("procedures, Firebird 3", Queries.ProceduresFirebird3, "p"), ("procedure parameters", Queries.ProcedureParameters, "p"),
-        ("packages", Queries.Packages, "p"), ("triggers", Queries.Triggers, "t"), ("triggers, Firebird 3", Queries.TriggersFirebird3, "t"),
+        ("packages", Queries.Packages, "p"), ("packages, Firebird 3", Queries.PackagesFirebird3, "p"), ("triggers", Queries.Triggers, "t"), ("triggers, Firebird 3", Queries.TriggersFirebird3, "t"),
     ];
 
     // The queries that read everything: the flag is a fact they carry, or one they do not need — never a filter.
@@ -69,6 +70,7 @@ public class QueriesTests
     [
         ("catalog columns", Queries.CatalogColumns), ("dialect", Queries.Dialect), ("database", Queries.Database), ("roles", Queries.Roles),
         ("collations", Queries.Collations), ("character sets", Queries.CharacterSets), ("privileges", Queries.Privileges), ("constraints", Queries.Constraints),
+        ("field dimensions", Queries.FieldDimensions),
         ("constraint segments", Queries.ConstraintSegments), ("check sources", Queries.CheckSources),
     ];
 
@@ -163,6 +165,7 @@ public class QueriesTests
         Assert.Equal(Queries.ProceduresFirebird3, Queries.Procedures.Replace(", p.rdb$sql_security", ""));
         Assert.Equal(Queries.FunctionsFirebird3, Queries.Functions.Replace(", f.rdb$sql_security", ""));
         Assert.Equal(Queries.TriggersFirebird3, Queries.Triggers.Replace(", t.rdb$sql_security", ""));
+        Assert.Equal(Queries.PackagesFirebird3, Queries.Packages.Replace(", p.rdb$sql_security", ""));
         Assert.Equal(Queries.IndicesFirebird4, Queries.Indices.Replace(", i.rdb$condition_source", ""));
     }
 

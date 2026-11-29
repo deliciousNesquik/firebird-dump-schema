@@ -139,8 +139,8 @@ public class CatalogMappingTests : IDisposable
         var domain = Assert.Single(CatalogMapping.Domains(
         [
             Domain("POSITIVE", 8, 1, 4, -2, 9, validation: "CHECK (VALUE > 0)", defaultSource: "DEFAULT 5", notNull: 1),
-        ]));
-        Assert.Equal(new DataTypeInfo(FieldType: 8, FieldSubType: 1, FieldLength: 4, FieldScale: -2, FieldPrecision: 9, CharacterLength: null, CharacterSetId: null, CollationId: null, SegmentLength: null, Dimensions: 0), domain.Type);
+        ], []));
+        Assert.Equal(new DataTypeInfo(FieldType: 8, FieldSubType: 1, FieldLength: 4, FieldScale: -2, FieldPrecision: 9, CharacterLength: null, CharacterSetId: null, CollationId: null, SegmentLength: null, Dimensions: 0, Bounds: null), domain.Type);
         Assert.Equal("CHECK (VALUE > 0)", domain.ValidationSource);
         Assert.Equal("5", domain.DefaultSource);
         Assert.True(domain.NotNull);
@@ -154,7 +154,7 @@ public class CatalogMappingTests : IDisposable
         var domain = Assert.Single(CatalogMapping.Domains(
         [
             Domain("COMPUTED_DOMAIN", 27, 0, 8, 0, 15, computed: "(iif(a > 0, 1, 0))\r\n)"),
-        ]));
+        ], []));
         Assert.Equal("(iif(a > 0, 1, 0))", domain.ComputedSource);
         Assert.True(domain.IsComputed);
         Assert.Equal("[WARNING] computed expression of COMPUTED_DOMAIN carries 1 stray character(s) after its last balanced parenthesis; they were dropped\n",
@@ -164,7 +164,7 @@ public class CatalogMappingTests : IDisposable
     [Fact]
     public void A_default_is_stripped_of_its_keyword_whatever_its_case_and_spacing()
     {
-        var domain = Assert.Single(CatalogMapping.Domains([Domain("D", 37, 0, 20, 0, null, charLength: 20, defaultSource: "  =  'x' ")]));
+        var domain = Assert.Single(CatalogMapping.Domains([Domain("D", 37, 0, 20, 0, null, charLength: 20, defaultSource: "  =  'x' ")], []));
         Assert.Equal("'x'", domain.DefaultSource);
     }
 
@@ -178,7 +178,31 @@ public class CatalogMappingTests : IDisposable
             Domain("RDB$1", 7, 0, 2, 0, 4, flag: 0),
             Domain("RDB$SYSTEM_DOMAIN", 7, 0, 2, 0, 4, flag: 1),
             Domain("RDB$LEGACY_AUTO", 7, 0, 2, 0, 4, flag: null),
-        ]));
+        ], []));
+    }
+
+    [Fact]
+    public void An_array_domain_carries_the_bounds_of_its_dimensions_in_dimension_order()
+    {
+        // Live, Firebird 5.0.3: a domain declared INTEGER [1:3, 0:4] is two rows of RDB$FIELD_DIMENSIONS,
+        // numbered from 0 — and the rows need not arrive in that order. A scalar domain has none.
+        var domains = CatalogMapping.Domains(
+        [
+            Domain("LC_DOM_ARR", 8, 0, 4, 0, 0, dimensions: 2),
+            Domain("LC_DOM_SCALAR", 8, 0, 4, 0, 0),
+        ],
+        [
+            CatalogRows.Dimension("LC_DOM_ARR", 1, 0, 4),
+            CatalogRows.Dimension("LC_DOM_ARR", 0, 1, 3),
+        ]);
+        Assert.Equal([(1, 3), (0, 4)], domains[0].Type.Bounds);
+        Assert.Equal(2, domains[0].Type.Dimensions);
+        Assert.Null(domains[1].Type.Bounds);
+        Assert.Equal(0, domains[1].Type.Dimensions);
+        // A field whose RDB$FIELDS row counts dimensions that RDB$FIELD_DIMENSIONS has no row for: the
+        // count is carried as read, and no bounds are made up.
+        var orphan = Assert.Single(CatalogMapping.Domains([Domain("ORPHAN", 8, 0, 4, 0, 0, dimensions: 2)], []));
+        Assert.Equal((2, (IReadOnlyList<(int Lower, int Upper)>?)null), (orphan.Type.Dimensions, orphan.Type.Bounds));
     }
 
     // -- privileges: Task 14's rows, trimmed --
@@ -233,7 +257,7 @@ public class CatalogMappingTests : IDisposable
         Assert.Equal(["E_NULL", "E_ZERO"], CatalogMapping.Exceptions(
             [Exception("E_ONE", 1, "x", flag: 1), Exception("E_ZERO", 2, "x", flag: 0), Exception("E_NULL", 3, "x", flag: null)]).Select(exception => exception.Name));
         Assert.Equal(["D_NULL", "D_ZERO"], CatalogMapping.Domains(
-            [Domain("D_ONE", 7, 0, 2, 0, 4, flag: 1), Domain("D_ZERO", 7, 0, 2, 0, 4, flag: 0), Domain("D_NULL", 7, 0, 2, 0, 4, flag: null)]).Select(domain => domain.Name));
+            [Domain("D_ONE", 7, 0, 2, 0, 4, flag: 1), Domain("D_ZERO", 7, 0, 2, 0, 4, flag: 0), Domain("D_NULL", 7, 0, 2, 0, 4, flag: null)], []).Select(domain => domain.Name));
     }
 
     // -- the rows, under the names their queries select --
@@ -262,11 +286,11 @@ public class CatalogMappingTests : IDisposable
             ("RDB$OWNER_NAME", Pad("OPS$MAKER")), ("RDB$DESCRIPTION", null), ("RDB$SYSTEM_FLAG", flag));
 
     static CatalogRow Domain(string name, int type, int subType, int length, int scale, int? precision, string? validation = null,
-        string? defaultSource = null, string? computed = null, short? notNull = null, int? charLength = null, short? flag = 0) =>
+        string? defaultSource = null, string? computed = null, short? notNull = null, int? charLength = null, short? flag = 0, int dimensions = 0) =>
         CatalogRows.Row(("RDB$FIELD_NAME", Pad(name)), ("RDB$FIELD_TYPE", (short)type), ("RDB$FIELD_SUB_TYPE", (short)subType),
             ("RDB$FIELD_LENGTH", (short)length), ("RDB$FIELD_SCALE", (short)scale), ("RDB$FIELD_PRECISION", precision is null ? null : (short)precision),
             ("RDB$CHARACTER_LENGTH", charLength is null ? null : (short)charLength), ("RDB$CHARACTER_SET_ID", null), ("RDB$COLLATION_ID", null),
-            ("RDB$SEGMENT_LENGTH", null), ("RDB$DIMENSIONS", (short)0), ("RDB$NULL_FLAG", notNull),
+            ("RDB$SEGMENT_LENGTH", null), ("RDB$DIMENSIONS", (short)dimensions), ("RDB$NULL_FLAG", notNull),
             ("RDB$VALIDATION_SOURCE", validation is null ? null : CatalogRows.Blob(validation)),
             ("RDB$DEFAULT_SOURCE", defaultSource is null ? null : CatalogRows.Blob(defaultSource)),
             ("RDB$COMPUTED_SOURCE", computed is null ? null : CatalogRows.Blob(computed)),

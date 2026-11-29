@@ -55,7 +55,7 @@ public class CatalogReaderTests : IDisposable
         if (engine >= 4)
         {
             columns.AddRange([("RDB$RELATIONS", "RDB$SQL_SECURITY"), ("RDB$PROCEDURES", "RDB$SQL_SECURITY"), ("RDB$FUNCTIONS", "RDB$SQL_SECURITY"),
-                ("RDB$TRIGGERS", "RDB$SQL_SECURITY")]);
+                ("RDB$PACKAGES", "RDB$SQL_SECURITY"), ("RDB$TRIGGERS", "RDB$SQL_SECURITY")]);
         }
         if (engine >= 5)
         {
@@ -70,7 +70,7 @@ public class CatalogReaderTests : IDisposable
     // -- what runs, and in what order --
 
     [Fact]
-    public void ReadAll_runs_the_catalog_s_own_columns_first_then_one_query_set_per_collection_in_the_canonical_order()
+    public void ReadAll_runs_the_catalog_s_own_columns_first_then_each_collection_s_queries_in_the_canonical_order()
     {
         Server(5);
         reader.ReadAll();
@@ -79,8 +79,8 @@ public class CatalogReaderTests : IDisposable
             Queries.CatalogColumns, Queries.Dialect, Queries.Database,
             Queries.Roles, Queries.Collations,
             Queries.Functions, Queries.FunctionArguments,
-            Queries.Generators, Queries.Exceptions, Queries.Domains,
-            Queries.Tables, Queries.TableColumns,
+            Queries.Generators, Queries.Exceptions, Queries.Domains, Queries.FieldDimensions,
+            Queries.Tables, Queries.TableColumns, Queries.FieldDimensions,
             Queries.Indices, Queries.IndexSegments,
             Queries.Views, Queries.ViewColumns,
             Queries.Procedures, Queries.ProcedureParameters,
@@ -99,6 +99,7 @@ public class CatalogReaderTests : IDisposable
         Assert.Contains(Queries.ViewsFirebird3, Executed);
         Assert.Contains(Queries.ProceduresFirebird3, Executed);
         Assert.Contains(Queries.FunctionsFirebird3, Executed);
+        Assert.Contains(Queries.PackagesFirebird3, Executed);
         Assert.Contains(Queries.TriggersFirebird3, Executed);
         Assert.Contains(Queries.IndicesFirebird4, Executed);
         Assert.DoesNotContain(Executed, sql => sql.Contains("rdb$sql_security") || sql.Contains("rdb$condition_source"));
@@ -122,6 +123,7 @@ public class CatalogReaderTests : IDisposable
         reader.ReadAll();
         Assert.Contains(Queries.Tables, Executed);
         Assert.Contains(Queries.Indices, Executed);
+        Assert.Contains(Queries.Packages, Executed);
     }
 
     [Fact]

@@ -97,6 +97,8 @@ static class Program
         Line($"generators {Number(snapshot.Generators.Count)}");
         Line($"exceptions {Number(snapshot.Exceptions.Count)}");
         Line($"domains {Number(snapshot.Domains.Count)}");
+        Line($"array_bounds {Number(snapshot.Domains.Sum(domain => domain.Type.Bounds?.Count ?? 0)
+            + snapshot.Tables.Sum(table => table.Columns.Sum(column => column.Type.Bounds?.Count ?? 0)))}");
         Line($"tables {Number(snapshot.Tables.Count)} columns {Number(snapshot.Tables.Sum(table => table.Columns.Count))}");
         Line($"indices {Number(snapshot.Indices.Count)}");
         Line($"functions {Number(snapshot.Functions.Count)} arguments {Number(snapshot.Functions.Sum(function => function.Arguments.Count))}");
@@ -184,6 +186,11 @@ static class Program
         }
     }
 
+    // The bounds of an array's dimensions as they are written — [1:3, 0:4] — or nothing for a scalar.
+    static string Bounds(DataTypeInfo type) => type.Bounds is { } bounds
+        ? string.Join(", ", bounds.Select(bound => $"{Number(bound.Lower)}:{Number(bound.Upper)}"))
+        : "";
+
     // Every source the reader got, as its own file: <dir>/<kind>/<name>.sql, UTF-8 without a BOM.
     static void WriteSources(CatalogSnapshot snapshot, string directory)
     {
@@ -211,11 +218,11 @@ static class Program
         foreach (var function in snapshot.ExternalFunctions) Line($"external function: {function}");
         foreach (var generator in snapshot.Generators) Line($"generator: {generator}");
         foreach (var exception in snapshot.Exceptions) Line($"exception: {exception}");
-        foreach (var domain in snapshot.Domains) Line($"domain: {domain}");
+        foreach (var domain in snapshot.Domains) Line($"domain: {domain} bounds [{Bounds(domain.Type)}]");
         foreach (var table in snapshot.Tables)
         {
             Line($"table: {table with { Columns = [] }}");
-            foreach (var column in table.Columns) Line($"  column: {column}");
+            foreach (var column in table.Columns) Line($"  column: {column} bounds [{Bounds(column.Type)}]");
         }
         foreach (var index in snapshot.Indices) Line($"index: {index with { Segments = [] }} segments [{string.Join(", ", index.Segments)}]");
         foreach (var function in snapshot.Functions)

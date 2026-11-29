@@ -20,4 +20,11 @@ internal static class CatalogRows
 
     /// <summary>A CHAR column's value: the text padded with blanks to the column's length.</summary>
     public static string Char(string text, int length = 31) => text.PadRight(length);
+
+    /// <summary>
+    /// A row of <c>RDB$FIELD_DIMENSIONS</c> as its query hands it over: a field's name in
+    /// <c>RDB$FIELDS</c>, a dimension — counted from 0, live — and its lower and upper bound (INTEGER).
+    /// </summary>
+    public static CatalogRow Dimension(string field, int dimension, int lower, int upper) =>
+        Row(("RDB$FIELD_NAME", Char(field)), ("RDB$DIMENSION", (short)dimension), ("RDB$LOWER_BOUND", lower), ("RDB$UPPER_BOUND", upper));
 }

@@ -103,14 +103,18 @@ internal static class CatalogMapping
         Name(row, "RDB$EXCEPTION_NAME"), Int(row, "RDB$EXCEPTION_NUMBER"), Source(row, "RDB$MESSAGE") ?? "", Optional(row, "RDB$OWNER_NAME"),
         Source(row, "RDB$DESCRIPTION"), row.Short(SystemFlag));
 
-    /// <summary>The user domains.</summary>
-    public static IReadOnlyList<DomainRecord> Domains(IEnumerable<CatalogRow> rows) =>
-        rows.Select(Domain).Where(domain => IsUserDomain(domain.Name, domain.SystemFlag)).OrderBy(domain => domain.Name, StringComparer.Ordinal).ToArray();
+    /// <summary>The user domains, an array one with the bounds of its dimensions (<see cref="Queries.FieldDimensions"/>).</summary>
+    public static IReadOnlyList<DomainRecord> Domains(IEnumerable<CatalogRow> rows, IEnumerable<CatalogRow> dimensionRows)
+    {
+        var bounds = Bounds(dimensionRows);
+        return rows.Select(row => Domain(row, bounds)).Where(domain => IsUserDomain(domain.Name, domain.SystemFlag))
+            .OrderBy(domain => domain.Name, StringComparer.Ordinal).ToArray();
+    }
 
-    static DomainRecord Domain(CatalogRow row)
+    static DomainRecord Domain(CatalogRow row, IReadOnlyDictionary<string, IReadOnlyList<(int Lower, int Upper)>> bounds)
     {
         var name = Name(row, "RDB$FIELD_NAME");
-        return new DomainRecord(name, Type(row, "RDB$COLLATION_ID"), Source(row, "RDB$VALIDATION_SOURCE"),
+        return new DomainRecord(name, WithBounds(Type(row, "RDB$COLLATION_ID"), bounds, name), Source(row, "RDB$VALIDATION_SOURCE"),
             CatalogText.Default(Source(row, "RDB$DEFAULT_SOURCE")), CatalogText.Computed(Source(row, "RDB$COMPUTED_SOURCE"), name),
             Flag(row, "RDB$NULL_FLAG"), Optional(row, "RDB$OWNER_NAME"), Source(row, "RDB$DESCRIPTION"), row.Short(SystemFlag));
     }
@@ -137,17 +141,37 @@ internal static class CatalogMapping
 
     // ---- tables, views and their columns ----
 
-    // The type columns of a row: a domain's own, or the domain's a column, parameter or argument is based on.
+    // The type columns of a row, without bounds: a domain's own, or the domain's a column, parameter or
+    // argument is based on.
     static DataTypeInfo Type(CatalogRow row, string collationColumn) => new(
         row.Short("RDB$FIELD_TYPE") ?? throw Null("RDB$FIELD_TYPE"), row.Short("RDB$FIELD_SUB_TYPE") ?? 0,
         row.Short("RDB$FIELD_LENGTH") ?? 0, row.Short("RDB$FIELD_SCALE") ?? 0, row.Short("RDB$FIELD_PRECISION"),
         row.Short("RDB$CHARACTER_LENGTH"), row.Short("RDB$CHARACTER_SET_ID"), row.Short(collationColumn),
-        row.Short("RDB$SEGMENT_LENGTH"), row.Short("RDB$DIMENSIONS"));
+        row.Short("RDB$SEGMENT_LENGTH"), row.Short("RDB$DIMENSIONS"), null);
 
-    /// <summary>The user tables, each with its columns by position.</summary>
-    public static IReadOnlyList<TableRecord> Tables(IEnumerable<CatalogRow> tables, IEnumerable<CatalogRow> columns)
+    // The bounds of every array field's dimensions by the field's name in RDB$FIELDS — a domain's own, or
+    // the record a column is based on — each in dimension order: RDB$DIMENSION counts from 0, and the
+    // rows are sorted by it again here, whatever order they came in.
+    static IReadOnlyDictionary<string, IReadOnlyList<(int Lower, int Upper)>> Bounds(IEnumerable<CatalogRow> rows) =>
+        rows.GroupBy(row => Name(row, "RDB$FIELD_NAME"), StringComparer.Ordinal)
+            .ToDictionary(group => group.Key,
+                group => (IReadOnlyList<(int Lower, int Upper)>)group.OrderBy(row => Int(row, "RDB$DIMENSION"))
+                    .Select(row => (Int(row, "RDB$LOWER_BOUND"), Int(row, "RDB$UPPER_BOUND"))).ToArray(),
+                StringComparer.Ordinal);
+
+    // The type with the bounds of the field <paramref name="field"/> names, when it is an array: none
+    // for a field the table has no row for, and no bounds made up.
+    static DataTypeInfo WithBounds(DataTypeInfo type, IReadOnlyDictionary<string, IReadOnlyList<(int Lower, int Upper)>> bounds, string field) =>
+        bounds.GetValueOrDefault(field) is { } ofField ? type with { Bounds = ofField } : type;
+
+    /// <summary>
+    /// The user tables, each with its columns by position — an array column with the bounds of the
+    /// dimensions of the field it is based on, a domain's or the engine's record for it
+    /// (<see cref="Queries.FieldDimensions"/>).
+    /// </summary>
+    public static IReadOnlyList<TableRecord> Tables(IEnumerable<CatalogRow> tables, IEnumerable<CatalogRow> columns, IEnumerable<CatalogRow> dimensionRows)
     {
-        var columnsOf = Columns(columns);
+        var columnsOf = Columns(columns, Bounds(dimensionRows));
         return tables.Select(row => Table(row, columnsOf.GetValueOrDefault(Name(row, "RDB$RELATION_NAME")) ?? []))
             .Where(table => IsUser(table.SystemFlag)).OrderBy(table => table.Name, StringComparer.Ordinal).ToArray();
     }
@@ -158,19 +182,20 @@ internal static class CatalogMapping
 
     // The user columns by table, by position. A column of a table that is not among the tables is
     // nobody's here; the queries select both by the same rule, so there is none.
-    static IReadOnlyDictionary<string, IReadOnlyList<ColumnRecord>> Columns(IEnumerable<CatalogRow> rows) =>
-        rows.Select(Column).Where(column => IsUser(column.SystemFlag))
+    static IReadOnlyDictionary<string, IReadOnlyList<ColumnRecord>> Columns(IEnumerable<CatalogRow> rows,
+        IReadOnlyDictionary<string, IReadOnlyList<(int Lower, int Upper)>> bounds) =>
+        rows.Select(row => Column(row, bounds)).Where(column => IsUser(column.SystemFlag))
             .GroupBy(column => column.RelationName, StringComparer.Ordinal)
             .ToDictionary(group => group.Key,
                 group => (IReadOnlyList<ColumnRecord>)group.OrderBy(column => column.Position).ToArray(), StringComparer.Ordinal);
 
-    static ColumnRecord Column(CatalogRow row)
+    static ColumnRecord Column(CatalogRow row, IReadOnlyDictionary<string, IReadOnlyList<(int Lower, int Upper)>> bounds)
     {
         var relation = Name(row, "RDB$RELATION_NAME");
         var name = Name(row, "RDB$FIELD_NAME");
         var domain = Name(row, "RDB$FIELD_SOURCE");
         return new ColumnRecord(relation, name, Int(row, "RDB$FIELD_POSITION"), domain, IsUserDomain(domain, row.Short("DOMAIN_SYSTEM_FLAG")),
-            Type(row, "DOMAIN_COLLATION_ID"),
+            WithBounds(Type(row, "DOMAIN_COLLATION_ID"), bounds, domain),
             CatalogText.Default(Source(row, "RDB$DEFAULT_SOURCE")), CatalogText.Computed(Source(row, "RDB$COMPUTED_SOURCE"), $"{relation}.{name}"),
             Flag(row, "RDB$NULL_FLAG"),
             row.Short("RDB$IDENTITY_TYPE") is { } identity
@@ -363,7 +388,7 @@ internal static class CatalogMapping
             row.Short("ARGUMENT_FIELD_PRECISION"),
             row.Short("ARGUMENT_CHARACTER_LENGTH"),
             row.Short("ARGUMENT_CHARACTER_SET_ID"),
-            null, null, null);
+            null, null, null, null);
 
     static FunctionArgumentRecord Argument(CatalogRow row)
     {
@@ -382,7 +407,7 @@ internal static class CatalogMapping
         rows.Select(Package).Where(package => IsUser(package.SystemFlag)).OrderBy(package => package.Name, StringComparer.Ordinal).ToArray();
 
     static PackageRecord Package(CatalogRow row) => new(
-        Name(row, "RDB$PACKAGE_NAME"), Source(row, "RDB$PACKAGE_HEADER_SOURCE"), Source(row, "RDB$PACKAGE_BODY_SOURCE"),
+        Name(row, "RDB$PACKAGE_NAME"), Source(row, "RDB$PACKAGE_HEADER_SOURCE"), Source(row, "RDB$PACKAGE_BODY_SOURCE"), SqlSecurityOf(row),
         row.Short("RDB$VALID_BODY_FLAG") is { } valid ? valid != 0 : null, Optional(row, "RDB$OWNER_NAME"), Source(row, "RDB$DESCRIPTION"),
         row.Short(SystemFlag));
 

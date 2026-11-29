@@ -41,7 +41,7 @@ public class TableMappingTests : IDisposable
             Column("ORDERS", "ID", 0, domain: "RDB$1", identityType: 0, generator: "GEN_ID", identityInitial: 100, identityIncrement: 5),
             Column("LOG", "L", 0, domain: "RDB$6"),
             Column("NOWHERE", "Z", 0, domain: "RDB$7"),
-        ]);
+        ], []);
         Assert.Equal(["EXT", "LOG", "ORDERS", "TMP"], tables.Select(table => table.Name));
         var orders = tables[2];
         Assert.Equal(["ID", "N"], orders.Columns.Select(column => column.Name));
@@ -60,7 +60,7 @@ public class TableMappingTests : IDisposable
             Column("T", "X", 0, domain: "USER_DOM", domainFlag: 0),
             Column("T", "Y", 1, domain: "RDB$3", domainFlag: 1),
             Column("T", "Z", 2, domain: "RDB$4", domainFlag: null),
-        ]);
+        ], []);
         Assert.Equal([true, false, false], tables[0].Columns.Select(column => column.IsDomainUserDefined));
         Assert.Equal(["USER_DOM", "RDB$3", "RDB$4"], tables[0].Columns.Select(column => column.DomainName));
     }
@@ -73,13 +73,13 @@ public class TableMappingTests : IDisposable
             Column("T", "ID", 0, domain: "RDB$1", identityType: 0, generator: "GEN_ID", identityInitial: 100, identityIncrement: 5, length: 4),
             Column("T", "N", 1, domain: "RDB$2", identityType: 1, generator: "GEN_N", identityIncrement: 1),
             Column("T", "X", 2, domain: "RDB$5"),
-        ])[0].Columns;
+        ], [])[0].Columns;
         Assert.True(columns[0].IsIdentity);
         Assert.Equal(new IdentityInfo(0, "GEN_ID", 100, 5), columns[0].Identity);
         Assert.Equal(new IdentityInfo(1, "GEN_N", null, 1), columns[1].Identity);
         Assert.Null(columns[2].Identity);
         Assert.False(columns[2].IsIdentity);
-        Assert.Equal(new DataTypeInfo(7, 0, 4, 0, null, null, null, null, null, 0), columns[0].Type);
+        Assert.Equal(new DataTypeInfo(7, 0, 4, 0, null, null, null, null, null, 0, null), columns[0].Type);
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public class TableMappingTests : IDisposable
             Column("T", "X", 0, notNull: 1, defaultSource: "=1"),
             Column("T", "C", 1, computed: "(a + b)))"),
             Column("T", "P", 2, defaultSource: "DEFAULT 'x'"),
-        ])[0].Columns;
+        ], [])[0].Columns;
         Assert.Equal("1", columns[0].DefaultSource);
         Assert.True(columns[0].NotNull);
         Assert.Null(columns[0].ComputedSource);
@@ -106,7 +106,7 @@ public class TableMappingTests : IDisposable
     [Fact]
     public void A_column_of_the_engine_is_left_out_even_under_a_user_table()
     {
-        var columns = CatalogMapping.Tables([Table("T")], [Column("T", "A", 0), Column("T", "SYS", 1, flag: 1), Column("T", "B", 2, flag: null)])[0].Columns;
+        var columns = CatalogMapping.Tables([Table("T")], [Column("T", "A", 0), Column("T", "SYS", 1, flag: 1), Column("T", "B", 2, flag: null)], [])[0].Columns;
         Assert.Equal(["A", "B"], columns.Select(column => column.Name));
         Assert.Equal([false, false], columns.Select(column => CatalogText.IsSystem(column.SystemFlag)));
     }
@@ -116,7 +116,7 @@ public class TableMappingTests : IDisposable
     {
         // The Firebird 3 form of the query selects no RDB$SQL_SECURITY; nothing was declared, and
         // nothing is written.
-        var table = Assert.Single(CatalogMapping.Tables([Table("T", firebird3: true)], []));
+        var table = Assert.Single(CatalogMapping.Tables([Table("T", firebird3: true)], [], []));
         Assert.Null(table.SqlSecurity);
         Assert.Empty(table.Columns);
     }
@@ -124,9 +124,33 @@ public class TableMappingTests : IDisposable
     [Fact]
     public void A_column_s_comment_and_collation_come_along()
     {
-        var column = CatalogMapping.Tables([Table("T")], [Column("T", "NAME", 0, type: 37, length: 40, charLength: 20, charset: 51, collation: 73, description: "who ordered")])[0].Columns[0];
+        var column = CatalogMapping.Tables([Table("T")], [Column("T", "NAME", 0, type: 37, length: 40, charLength: 20, charset: 51, collation: 73, description: "who ordered")], [])[0].Columns[0];
         Assert.Equal<(int?, string?)>((73, "who ordered"), (column.CollationId, column.Description));
         Assert.Equal<(int, int, int?, int?)>((37, 40, 20, 51), (column.Type.FieldType, column.Type.FieldLength, column.Type.CharacterLength, column.Type.CharacterSetId));
+    }
+
+    [Fact]
+    public void An_array_column_carries_the_bounds_of_its_domain_s_dimensions_whatever_the_domain()
+    {
+        // Live, Firebird 5.0.3: a column on an array domain takes the domain's bounds; a column declared
+        // INTEGER[1:2] with no domain of its own gets a record of the engine's (RDB$65 that day) with
+        // bounds of its own — which is why the bounds are looked up by the column's RDB$FIELD_SOURCE,
+        // not among the user domains.
+        var columns = CatalogMapping.Tables([Table("T")],
+        [
+            Column("T", "A", 0, domain: "LC_DOM_ARR", domainFlag: 0, type: 8, length: 4, dimensions: 2),
+            Column("T", "C", 1, domain: "RDB$65", dimensions: 1),
+            Column("T", "N", 2, domain: "RDB$66"),
+        ],
+        [
+            CatalogRows.Dimension("LC_DOM_ARR", 1, 0, 4),
+            CatalogRows.Dimension("LC_DOM_ARR", 0, 1, 3),
+            CatalogRows.Dimension("RDB$65", 0, 1, 2),
+        ]).Single().Columns;
+        Assert.Equal([(1, 3), (0, 4)], columns[0].Type.Bounds);
+        Assert.Equal([(1, 2)], columns[1].Type.Bounds);
+        Assert.Equal(("RDB$65", false, 1), (columns[1].DomainName, columns[1].IsDomainUserDefined, columns[1].Type.Dimensions));
+        Assert.Null(columns[2].Type.Bounds);
     }
 
     // -- views --
@@ -281,7 +305,7 @@ public class TableMappingTests : IDisposable
         // views and indices alike.
         var tables = CatalogMapping.Tables(
             [Table("T_ONE", flag: 1), Table("T_ZERO", flag: 0), Table("T_NULL", flag: null)],
-            [Column("T_NULL", "C_ONE", 0, flag: 1), Column("T_NULL", "C_ZERO", 1, flag: 0), Column("T_NULL", "C_NULL", 2, flag: null), Column("T_ONE", "C", 0)]);
+            [Column("T_NULL", "C_ONE", 0, flag: 1), Column("T_NULL", "C_ZERO", 1, flag: 0), Column("T_NULL", "C_NULL", 2, flag: null), Column("T_ONE", "C", 0)], []);
         Assert.Equal(["T_NULL", "T_ZERO"], tables.Select(table => table.Name));
         // By position, as the column came out: the engine's column (position 0) is gone, the others keep their order.
         Assert.Equal(["C_ZERO", "C_NULL"], tables[0].Columns.Select(column => column.Name));
@@ -324,7 +348,7 @@ public class TableMappingTests : IDisposable
     static CatalogRow Column(string relation, string name, int position, string domain = "RDB$1", short? domainFlag = null, short? flag = null,
         int type = 7, int length = 2, int? charLength = null, int? charset = null, int? collation = null, short? notNull = null,
         string? defaultSource = null, string? computed = null, short? identityType = null, string? generator = null,
-        long? identityInitial = null, int? identityIncrement = null, string? description = null) =>
+        long? identityInitial = null, int? identityIncrement = null, string? description = null, int dimensions = 0) =>
         CatalogRows.Row(
             ("RDB$RELATION_NAME", Pad(relation)), ("RDB$FIELD_NAME", Pad(name)), ("RDB$FIELD_POSITION", (short)position), ("RDB$FIELD_SOURCE", Pad(domain)),
             ("RDB$NULL_FLAG", notNull),
@@ -334,7 +358,7 @@ public class TableMappingTests : IDisposable
             ("RDB$FIELD_TYPE", (short)type), ("RDB$FIELD_SUB_TYPE", (short)0), ("RDB$FIELD_LENGTH", (short)length), ("RDB$FIELD_SCALE", (short)0),
             ("RDB$FIELD_PRECISION", null), ("RDB$CHARACTER_LENGTH", charLength is null ? null : (short)charLength), ("RDB$CHARACTER_SET_ID", charset is null ? null : (short)charset),
             ("DOMAIN_COLLATION_ID", null),
-            ("RDB$SEGMENT_LENGTH", null), ("RDB$DIMENSIONS", (short)0),
+            ("RDB$SEGMENT_LENGTH", null), ("RDB$DIMENSIONS", (short)dimensions),
             ("RDB$COMPUTED_SOURCE", computed is null ? null : CatalogRows.Blob(computed)), ("DOMAIN_SYSTEM_FLAG", domainFlag),
             ("IDENTITY_INITIAL_VALUE", identityInitial), ("IDENTITY_INCREMENT", identityIncrement));
 

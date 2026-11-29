@@ -10,7 +10,7 @@ namespace FbDump;
 /// <item>A user object is one whose <c>RDB$SYSTEM_FLAG</c> is 0 — or NULL, in a database that started
 /// life on InterBase. The queries leave the engine's objects out by that rule, and the mappers apply it
 /// again to the rows they are given: one rule, pinned by a test, and no system row fetched.</item>
-/// <item>Five collections have a column Firebird 4 added, <c>RDB$SQL_SECURITY</c>; the indices have one
+/// <item>Six collections have a column Firebird 4 added, <c>RDB$SQL_SECURITY</c>; the indices have one
 /// Firebird 5 added, <c>RDB$CONDITION_SOURCE</c>. Each has a second form without it, for the older
 /// engine; <see cref="CatalogReader"/> picks the form by the columns the server's catalog has.</item>
 /// <item>The rows come in the order the mappers need: by name, and by position within an object.</item>
@@ -137,6 +137,19 @@ public static class Queries
         from rdb$fields f
         where coalesce(f.rdb$system_flag, 0) = 0 and f.rdb$field_name not starting with 'RDB$'
         order by f.rdb$field_name
+        """;
+
+    /// <summary>
+    /// The bounds of every array field (<c>RDB$FIELD_DIMENSIONS</c>): one row per dimension of a field
+    /// of <c>RDB$FIELDS</c> that is an array — a user's domain, or the record the engine makes for a
+    /// column declared with an array type and no domain. <c>RDB$DIMENSION</c> counts from 0. The table
+    /// carries no system flag and needs none: the mapper looks a field up by name, and only the user
+    /// collections' fields are asked for.
+    /// </summary>
+    public const string FieldDimensions = """
+        select rdb$field_name, rdb$dimension, rdb$lower_bound, rdb$upper_bound
+        from rdb$field_dimensions
+        order by rdb$field_name, rdb$dimension
         """;
 
     // ---- tables, their columns and constraints, indices ----
@@ -314,8 +327,19 @@ public static class Queries
         order by a.rdb$procedure_name, a.rdb$parameter_type, a.rdb$parameter_number
         """;
 
-    /// <summary>The user packages (<c>RDB$PACKAGES</c>): header and body.</summary>
+    /// <summary>
+    /// The user packages (<c>RDB$PACKAGES</c>): header and body, and the <c>SQL SECURITY</c> the header
+    /// declared. Firebird 4 and later: the body takes no clause of its own, the header's is stored.
+    /// </summary>
     public const string Packages = """
+        select p.rdb$package_name, p.rdb$package_header_source, p.rdb$package_body_source, p.rdb$sql_security, p.rdb$valid_body_flag, p.rdb$owner_name, p.rdb$description, p.rdb$system_flag
+        from rdb$packages p
+        where coalesce(p.rdb$system_flag, 0) = 0
+        order by p.rdb$package_name
+        """;
+
+    /// <summary><see cref="Packages"/> for a Firebird 3 server, whose <c>RDB$PACKAGES</c> has no <c>RDB$SQL_SECURITY</c>.</summary>
+    public const string PackagesFirebird3 = """
         select p.rdb$package_name, p.rdb$package_header_source, p.rdb$package_body_source, p.rdb$valid_body_flag, p.rdb$owner_name, p.rdb$description, p.rdb$system_flag
         from rdb$packages p
         where coalesce(p.rdb$system_flag, 0) = 0

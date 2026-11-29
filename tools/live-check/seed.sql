@@ -67,7 +67,13 @@ CREATE DOMAIN LC_DOM_D1 AS INTEGER DEFAULT 1;
 CREATE DOMAIN LC_DOM_NOTNULL AS VARCHAR(10) NOT NULL;
 CREATE DOMAIN LC_DOM_CHECK AS INTEGER CHECK (VALUE BETWEEN 1 AND 10);
 CREATE DOMAIN LC_DOM_WIN AS VARCHAR(10) CHARACTER SET WIN1251 COLLATE PXW_CYRL;
-COMMENT ON DOMAIN LC_DOM_INT IS 'a positive integer with a default';
+-- Arrays: the bounds are RDB$FIELD_DIMENSIONS, one row a dimension, numbered from 0. An array can be a
+-- domain's, and a column's — through a domain or declared in line, which makes a record of the engine's.
+-- It cannot be a procedure parameter's or a function argument's: "Usage of domain or TYPE OF COLUMN of
+-- array type in PSQL" is refused, for a domain and for TYPE OF alike.
+CREATE DOMAIN LC_DOM_ARR AS INTEGER [1:3, 0:4];
+CREATE DOMAIN LC_DOM_ARR1 AS VARCHAR(10) [10];
+COMMENT ON DOMAIN LC_DOM_ARR IS 'a two-dimensional array, INTEGER [1:3, 0:4]';
 
 -- ---- tables ----
 
@@ -129,6 +135,16 @@ CREATE GLOBAL TEMPORARY TABLE LC_GTT_DELETE (
 ) ON COMMIT DELETE ROWS;
 COMMENT ON TABLE LC_GTT_PRESERVE IS 'keeps its rows to the end of the attachment';
 COMMENT ON COLUMN LC_GTT_PRESERVE.V IS 'a value';
+
+CREATE TABLE LC_ARR (
+    ID INTEGER PRIMARY KEY,
+    A LC_DOM_ARR,
+    B LC_DOM_ARR1,
+    C INTEGER[1:2]
+);
+COMMENT ON TABLE LC_ARR IS 'array columns: two through a domain, one declared in line';
+COMMENT ON COLUMN LC_ARR.C IS 'an array with no domain of its own';
+CREATE VIEW LC_V_ARR AS SELECT ID, A FROM LC_ARR;
 
 -- SQL SECURITY is a table's and a routine's clause in 5.0, not a view's.
 CREATE TABLE LC_PLAIN (A INTEGER, B VARCHAR(3)) SQL SECURITY DEFINER;
@@ -280,6 +296,13 @@ AS
 BEGIN
     PROCEDURE P2();
 END^
+
+-- SQL SECURITY is the header's clause: the body takes none of its own, and RDB$PACKAGES keeps the one
+-- the header declared. LC_PKG above declared nothing, which reads as NULL.
+CREATE PACKAGE LC_PKG_DEF SQL SECURITY DEFINER AS BEGIN PROCEDURE P1(A INTEGER) RETURNS (B INTEGER); END^
+CREATE PACKAGE BODY LC_PKG_DEF AS BEGIN PROCEDURE P1(A INTEGER) RETURNS (B INTEGER) AS BEGIN B = A; SUSPEND; END END^
+CREATE PACKAGE LC_PKG_INV SQL SECURITY INVOKER AS BEGIN FUNCTION F1() RETURNS INTEGER; END^
+CREATE PACKAGE BODY LC_PKG_INV AS BEGIN FUNCTION F1() RETURNS INTEGER AS BEGIN RETURN 1; END END^
 
 SET TERM ; ^
 COMMENT ON PACKAGE LC_PKG IS 'a package with a body';

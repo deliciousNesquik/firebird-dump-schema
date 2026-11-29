@@ -68,6 +68,7 @@ $FB/bin/isql -user SYSDBA -password masterkey -i tools/live-check/seed-dialect1.
 ISC_PASSWORD=masterkey dotnet run --project tools/live-check -- 'localhost/30550:livecheck' --user SYSDBA
 
 # 3. the same counts by a second way — isql, queries written from the data dictionary — and the diff
+#    (18 lines: one per collection, the array bounds, the database)
 $FB/bin/isql -user SYSDBA -password masterkey -q 'localhost/30550:livecheck' -i tools/live-check/counts.sql | sed 's/ *$//' > counts.isql
 ISC_PASSWORD=masterkey dotnet run --project tools/live-check -- 'localhost/30550:livecheck' --user SYSDBA \
   | grep -v '^fallback' | sed 's/ dialect [0-9]*//' > counts.reader
@@ -82,9 +83,13 @@ ISC_PASSWORD=masterkey dotnet run --project tools/live-check -- 'localhost/30550
 the provider's type name of every column of every query of `Queries`), `--dump` (every record),
 `--sources` (every PSQL source and view text as its own UTF-8 file).
 
-At the last run (Task 17): 17 count lines identical on both ways, 27 sources byte-for-byte equal to
-the same blobs read through the Python `firebird-driver`, every collection read as SYSDBA and as
-three ordinary users (one with a role), `database 1 dialect 1` on the dialect-1 database.
+At the last run (the Phase 2 closing fix wave): **18 count lines identical on both ways** — the 17 of
+Task 17 and `array_bounds`, one per dimension of every array the dump writes — 27 sources
+byte-for-byte equal to the same blobs read through the Python `firebird-driver`, every collection read
+as SYSDBA and as three ordinary users (one with a role), `database 1 dialect 1` on the dialect-1
+database. The seed has, since that wave, two array domains (`INTEGER [1:3, 0:4]`, `VARCHAR(10) [10]`),
+a table with three array columns — two through a domain, one declared in line — a view over one, and
+two packages declared `SQL SECURITY DEFINER` and `INVOKER` next to the one that declared nothing.
 
 ### The charset fallback, live
 
@@ -137,6 +142,14 @@ From running the seeds; the seed files say so where it matters.
   (UDR) routine needs its module *at declaration* — the engine opens it to check the routine. The
   framework ships `udf_compat` and `udrcpp_example` under `plugins/udr/`; the seed uses both.
 - A column on a NOT NULL domain has `RDB$NULL_FLAG` NULL: the NOT NULL is the domain's.
+- An array can be a domain's and a column's — through a domain, or declared in line as `INTEGER[1:2]`,
+  which makes a record of the engine's in `RDB$FIELDS` with bounds of its own — but not a procedure
+  parameter's or a function argument's: "Usage of domain or TYPE OF COLUMN of array type in PSQL" is
+  refused, for a domain and for `TYPE OF` alike. `RDB$FIELD_DIMENSIONS.RDB$DIMENSION` counts from 0;
+  `[10]` means `[1:10]`.
+- `SQL SECURITY` on a package is the header's clause: `CREATE PACKAGE name SQL SECURITY DEFINER AS …`;
+  the body takes none ("Token unknown"), and `RDB$PACKAGES.RDB$SQL_SECURITY` keeps what the header
+  declared — TRUE, FALSE, or NULL for none.
 - `RDB$CONDITION_SOURCE` of a partial index is the whole `WHERE …` clause.
 - `RDB$TRIGGER_SOURCE` begins with its own `AS`.
 

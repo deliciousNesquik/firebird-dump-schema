@@ -137,7 +137,7 @@ public class RoutineMappingTests
             Assert.Null(argument.Name);
             Assert.Null(argument.ArgumentMechanism);
         });
-        Assert.Equal(new DataTypeInfo(40, 0, 1020, 0, null, 255, 4, null, null, null), arguments[0].Type);
+        Assert.Equal(new DataTypeInfo(40, 0, 1020, 0, null, 255, 4, null, null, null, null), arguments[0].Type);
         Assert.Equal(0, arguments[0].CollationId);
         Assert.Equal("RDB$43", Assert.Single(Assert.Single(functions).Arguments).DomainName);
     }
@@ -163,6 +163,23 @@ public class RoutineMappingTests
         Assert.Equal<(string?, string?, bool?)>(("APP_PKG", "OPS", true), (pkg.Name, pkg.OwnerName, pkg.HasValidBody));
         Assert.Equal("CREATE PACKAGE APP_PKG AS\nEND", pkg.HeaderSource);
         Assert.Equal("CREATE PACKAGE BODY APP_PKG AS\nEND", pkg.BodySource);
+    }
+
+    [Fact]
+    public void A_package_s_sql_security_is_carried_definer_or_invoker_and_nothing_on_a_firebird_3_server()
+    {
+        // Live, Firebird 5.0.3: the header takes the clause (CREATE PACKAGE name SQL SECURITY DEFINER AS …),
+        // the body does not, and RDB$PACKAGES.RDB$SQL_SECURITY is TRUE, FALSE, or NULL when none was
+        // declared. A Firebird 3 server has no such column, and its query selects none.
+        var packages = CatalogMapping.Packages(
+        [
+            Package("LC_PKG_DEF", security: true),
+            Package("LC_PKG_INV", security: false),
+            Package("LC_PKG", security: null),
+            Package("LC_PKG_3", firebird3: true),
+        ]);
+        Assert.Equal(["LC_PKG", "LC_PKG_3", "LC_PKG_DEF", "LC_PKG_INV"], packages.Select(package => package.Name));
+        Assert.Equal([null, null, true, false], packages.Select(package => package.SqlSecurity));
     }
 
     // -- triggers --
@@ -303,10 +320,21 @@ public class RoutineMappingTests
             ("ARGUMENT_CHARACTER_SET_ID", legacy ? characterSetId : null));
     }
 
-    static CatalogRow Package(string name, string? header = null, string? body = null, short? valid = null, string? owner = null, short? flag = 0) =>
-        CatalogRows.Row(("RDB$PACKAGE_NAME", Pad(name)), ("RDB$PACKAGE_HEADER_SOURCE", header is null ? null : CatalogRows.Blob(header)),
-            ("RDB$PACKAGE_BODY_SOURCE", body is null ? null : CatalogRows.Blob(body)), ("RDB$VALID_BODY_FLAG", valid), ("RDB$OWNER_NAME", owner is null ? null : Pad(owner)),
-            ("RDB$DESCRIPTION", null), ("RDB$SYSTEM_FLAG", flag));
+    static CatalogRow Package(string name, string? header = null, string? body = null, bool? security = null, short? valid = null, string? owner = null,
+        short? flag = 0, bool firebird3 = false)
+    {
+        var cells = new List<(string, object?)>
+        {
+            ("RDB$PACKAGE_NAME", Pad(name)), ("RDB$PACKAGE_HEADER_SOURCE", header is null ? null : CatalogRows.Blob(header)),
+            ("RDB$PACKAGE_BODY_SOURCE", body is null ? null : CatalogRows.Blob(body)),
+        };
+        if (!firebird3)
+        {
+            cells.Add(("RDB$SQL_SECURITY", security));
+        }
+        cells.AddRange([("RDB$VALID_BODY_FLAG", valid), ("RDB$OWNER_NAME", owner is null ? null : Pad(owner)), ("RDB$DESCRIPTION", null), ("RDB$SYSTEM_FLAG", flag)]);
+        return CatalogRows.Row(cells.ToArray());
+    }
 
     static CatalogRow Trigger(string name, string? relation = null, long type = 1, int sequence = 0, int inactive = 0, string? source = null, string? engine = null,
         string? entrypoint = null, bool? security = null, short? flag = 0, bool firebird3 = false)

@@ -28,6 +28,8 @@ public sealed class CatalogReader
     /// <c>functions</c> reads <c>RDB$FUNCTIONS</c> once and fills both the legacy UDFs and the functions;
     /// a table's or view's read brings its columns, a procedure's its parameters, an index's its
     /// segments, and the constraints' read brings their segments, their checks and the NOT NULL columns.
+    /// The domains' read and the tables' each read <c>RDB$FIELD_DIMENSIONS</c> too: the bounds of an
+    /// array domain's dimensions, and of an array column's.
     /// </summary>
     public IReadOnlyList<CatalogCollection> Collections { get; } =
     [
@@ -131,15 +133,17 @@ public sealed class CatalogReader
     static CatalogSnapshot ReadExceptions(CatalogReader reader, CatalogSnapshot into) =>
         into with { Exceptions = CatalogMapping.Exceptions(reader.Fetch(Queries.Exceptions)) };
 
+    // The domains, then the bounds of the array ones: each collection's read fetches what it resolves by,
+    // so that a re-read of it on another connection brings its own.
     static CatalogSnapshot ReadDomains(CatalogReader reader, CatalogSnapshot into) =>
-        into with { Domains = CatalogMapping.Domains(reader.Fetch(Queries.Domains)) };
+        into with { Domains = CatalogMapping.Domains(reader.Fetch(Queries.Domains), reader.Fetch(Queries.FieldDimensions)) };
 
     static CatalogSnapshot ReadTables(CatalogReader reader, CatalogSnapshot into) =>
         into with
         {
             Tables = CatalogMapping.Tables(
                 reader.Fetch(Form(reader, "RDB$RELATIONS", "RDB$SQL_SECURITY", Queries.Tables, Queries.TablesFirebird3)),
-                reader.Fetch(Queries.TableColumns)),
+                reader.Fetch(Queries.TableColumns), reader.Fetch(Queries.FieldDimensions)),
         };
 
     static CatalogSnapshot ReadIndices(CatalogReader reader, CatalogSnapshot into) =>
@@ -167,7 +171,11 @@ public sealed class CatalogReader
         };
 
     static CatalogSnapshot ReadPackages(CatalogReader reader, CatalogSnapshot into) =>
-        into with { Packages = CatalogMapping.Packages(reader.Fetch(Queries.Packages)) };
+        into with
+        {
+            Packages = CatalogMapping.Packages(
+                reader.Fetch(Form(reader, "RDB$PACKAGES", "RDB$SQL_SECURITY", Queries.Packages, Queries.PackagesFirebird3))),
+        };
 
     static CatalogSnapshot ReadTriggers(CatalogReader reader, CatalogSnapshot into) =>
         into with

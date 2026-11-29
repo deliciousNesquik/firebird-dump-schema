@@ -22,14 +22,15 @@ public class ResilientCatalogTests : IDisposable
     const string Cyrillic = "Аа";
 
     // Every query of a read on a Firebird 5 server: the dialect, the database, every collection's
-    // queries and the catalog's own columns, each exactly once.
+    // queries and the catalog's own columns — the field dimensions as often as a collection needs
+    // them, once for the domains and once for the tables' columns.
     static readonly string[] Walk =
     [
         Queries.CatalogColumns, Queries.Dialect, Queries.Database,
         Queries.Roles, Queries.Collations,
         Queries.Functions, Queries.FunctionArguments,
-        Queries.Generators, Queries.Exceptions, Queries.Domains,
-        Queries.Tables, Queries.TableColumns,
+        Queries.Generators, Queries.Exceptions, Queries.Domains, Queries.FieldDimensions,
+        Queries.Tables, Queries.TableColumns, Queries.FieldDimensions,
         Queries.Indices, Queries.IndexSegments,
         Queries.Views, Queries.ViewColumns,
         Queries.Procedures, Queries.ProcedureParameters,
@@ -90,7 +91,7 @@ public class ResilientCatalogTests : IDisposable
         (string Relation, string Column)[] columns =
         [
             ("RDB$RELATIONS", "RDB$VIEW_BLR"), ("RDB$RELATIONS", "RDB$SQL_SECURITY"), ("RDB$PROCEDURES", "RDB$SQL_SECURITY"),
-            ("RDB$FUNCTIONS", "RDB$SQL_SECURITY"), ("RDB$TRIGGERS", "RDB$SQL_SECURITY"), ("RDB$INDICES", "RDB$CONDITION_SOURCE"),
+            ("RDB$FUNCTIONS", "RDB$SQL_SECURITY"), ("RDB$PACKAGES", "RDB$SQL_SECURITY"), ("RDB$TRIGGERS", "RDB$SQL_SECURITY"), ("RDB$INDICES", "RDB$CONDITION_SOURCE"),
         ];
         fake.Answer(Queries.CatalogColumns, new FakeTable(FakeColumn.Char("RDB$RELATION_NAME"), FakeColumn.Char("RDB$FIELD_NAME"))
         {
@@ -170,8 +171,9 @@ public class ResilientCatalogTests : IDisposable
         Assert.Equal(new DatabaseInfo(3, null, "UTF8", "SYSDBA"), snapshot.DatabaseInfo);
         Assert.Equal("GEN_A", Assert.Single(snapshot.Generators).Name);
         Assert.Equal(["domains"], catalog.FallbackCollections);
-        // Only that collection ran on the fallback; the primary ran everything, the failed read included.
-        Assert.Equal([Queries.Domains], Executed(fallback));
+        // Only that collection ran on the fallback — its queries, the dimensions it resolves by; the
+        // primary ran everything, the failed read included.
+        Assert.Equal([Queries.Domains, Queries.FieldDimensions], Executed(fallback));
         Assert.Equal(Walk.Order(StringComparer.Ordinal), Executed(primary).Order(StringComparer.Ordinal));
         // One warning, naming the collection, both character sets and the column that would not decode.
         var warning = Assert.Single(Lines);
@@ -264,7 +266,7 @@ public class ResilientCatalogTests : IDisposable
         // One primary and one fallback: the second failure found the fallback connection open.
         Assert.Equal(2, made.Count);
         Assert.Equal(["open"], fallback.Calls.Where(call => call == "open"));
-        Assert.Equal([Queries.Roles, Queries.Domains], Executed(fallback));
+        Assert.Equal([Queries.Roles, Queries.Domains, Queries.FieldDimensions], Executed(fallback));
     }
 
     // -- what counts as a collection the primary cannot read --
@@ -285,7 +287,7 @@ public class ResilientCatalogTests : IDisposable
 
         Assert.Equal(Cyrillic, Assert.Single(snapshot.Domains).Description);
         Assert.Equal(["domains"], catalog.FallbackCollections);
-        Assert.Equal([Queries.Domains], Executed(fallback));
+        Assert.Equal([Queries.Domains, Queries.FieldDimensions], Executed(fallback));
         Assert.Contains("Malformed string", Assert.Single(Lines));
     }
 

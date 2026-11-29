@@ -102,11 +102,15 @@ public sealed record ExternalFunctionRecord(string Name, string ModuleName, stri
 /// <param name="Name"><c>RDB$PACKAGE_NAME</c>.</param>
 /// <param name="HeaderSource"><c>RDB$PACKAGE_HEADER_SOURCE</c>, as stored.</param>
 /// <param name="BodySource"><c>RDB$PACKAGE_BODY_SOURCE</c>, as stored; null for a package without a body.</param>
+/// <param name="SqlSecurity">
+/// <c>RDB$SQL_SECURITY</c> (Firebird 4 and later) of the header: true <c>DEFINER</c>, false <c>INVOKER</c> —
+/// the body takes no clause of its own. Null when none was declared, and on a Firebird 3 server.
+/// </param>
 /// <param name="HasValidBody"><c>RDB$VALID_BODY_FLAG</c>: false when the body no longer matches the header.</param>
 /// <param name="OwnerName"><c>RDB$OWNER_NAME</c>.</param>
 /// <param name="Description"><c>RDB$DESCRIPTION</c>.</param>
 /// <param name="SystemFlag"><c>RDB$SYSTEM_FLAG</c>; null means user-defined.</param>
-public sealed record PackageRecord(string Name, string? HeaderSource, string? BodySource, bool? HasValidBody, string? OwnerName,
+public sealed record PackageRecord(string Name, string? HeaderSource, string? BodySource, bool? SqlSecurity, bool? HasValidBody, string? OwnerName,
     string? Description, int? SystemFlag)
 {
     /// <summary>Whether the engine owns the package.</summary>
