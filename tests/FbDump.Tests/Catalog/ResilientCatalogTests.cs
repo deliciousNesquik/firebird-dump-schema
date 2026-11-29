@@ -198,19 +198,34 @@ public class ResilientCatalogTests : IDisposable
     }
 
     [Fact]
-    public void When_the_fallback_cannot_read_the_collection_either_its_exception_propagates()
+    public void When_the_fallback_cannot_read_the_collection_either_the_primary_s_failure_is_let_out()
     {
-        // The fallback connection is the same user on the same database: what the server refuses there
-        // it refuses here too. What is let out is the fallback's failure — the last word.
-        var refusal = ServerError.Of("no permission for read/select access to TABLE RDB$FIELDS");
-        primary.Answer(Queries.Domains, Domains(DomainRow("D", CyrillicInWin1251)));
-        fallback.Answer(Queries.Domains, UnreadableDomains(refusal));
+        // Both connections are the same user on the same database, and the fallback usually fails for
+        // the cause the primary did: its failure says less than the primary's. The primary's is what
+        // is let out — the Python tool's rule — with the stack it was raised with, and the fallback's
+        // is a warning.
+        var primaryFailure = ServerError.Of("Malformed string");
+        var fallbackFailure = ServerError.Of("no permission for read/select access to TABLE RDB$FIELDS");
+        primaryCharset = "WIN1251";
+        fallbackCharset = "UTF8";
+        primary.Answer(Queries.Domains, UnreadableDomains(primaryFailure));
+        fallback.Answer(Queries.Domains, UnreadableDomains(fallbackFailure));
         using var catalog = Open();
 
-        Assert.Same(refusal, Assert.Throws<FbException>(() => catalog.ReadAll()));
+        var ex = Assert.Throws<FbException>(() => catalog.ReadAll());
 
-        // The primary's failure was reported before the fallback was tried: both failures are on record.
-        Assert.Contains("\"domains\"", Assert.Single(Lines));
+        Assert.Same(primaryFailure, ex);
+        // Raised where the primary's fetch failed, not re-thrown from the fallback's attempt: that
+        // frame is on the primary's read path only, and a throw of the caught object would have
+        // begun the trace at ResilientCatalog.Read.
+        Assert.Contains("FbDump.CatalogConnection.Fetch", ex.StackTrace ?? "");
+        Assert.Equal(
+        [
+            "[WARNING] collection \"domains\" could not be read on the primary connection (WIN1251): Malformed string; "
+                + "it is re-read through the fallback connection (UTF8)",
+            "[WARNING] collection \"domains\" could not be read on the fallback connection (UTF8) either: "
+                + "no permission for read/select access to TABLE RDB$FIELDS; the primary connection's failure is reported",
+        ], Lines);
     }
 
     [Fact]
@@ -312,20 +327,26 @@ public class ResilientCatalogTests : IDisposable
     }
 
     [Fact]
-    public void A_fallback_connection_that_cannot_be_opened_fails_the_read()
+    public void A_fallback_connection_that_cannot_be_opened_the_primary_s_failure_is_let_out()
     {
-        // There is nothing behind the fallback: its failure is let out as it is, after the primary's was reported.
-        var failure = new InvalidOperationException("unreachable host");
-        fallback = new FakeConnection { OpenError = failure };
+        // There is nothing behind the fallback. What is let out is still the primary's failure — the
+        // one that says why the catalog could not be read — and the fallback's is the warning.
+        fallback = new FakeConnection { OpenError = new InvalidOperationException("unreachable host") };
         primary.Answer(Queries.Domains, Domains(DomainRow("D", CyrillicInWin1251)));
         using var catalog = Open();
 
-        Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => catalog.ReadAll()));
+        var ex = Assert.Throws<CatalogCharsetException>(() => catalog.ReadAll());
 
+        // The primary's, by type and message: the text the primary could not decode names the column.
+        Assert.Equal("RDB$DESCRIPTION", ex.Column);
+        Assert.StartsWith("column \"RDB$DESCRIPTION\" is not UTF8 text", ex.Message);
         Assert.Equal(2, made.Count);
         // The connection that could not open is let go of; nothing of it is held.
         Assert.Equal(["open", "dispose"], fallback.Calls);
-        Assert.Single(Lines);
+        Assert.Equal(2, Lines.Length);
+        Assert.StartsWith("[WARNING] collection \"domains\" could not be read on the primary connection (UTF8): ", Lines[0]);
+        Assert.Equal("[WARNING] collection \"domains\" could not be read on the fallback connection (WIN1251) either: unreachable host; "
+            + "the primary connection's failure is reported", Lines[1]);
     }
 
     // -- the warning --

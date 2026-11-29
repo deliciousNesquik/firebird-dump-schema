@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using FirebirdSql.Data.FirebirdClient;
 
 namespace FbDump;
@@ -10,8 +12,10 @@ namespace FbDump;
 /// else is read there. The second connection is made for the first failure only — never when nothing
 /// fails — and once for the rest of the run. Its rows come from another transaction, at another
 /// moment: a warning says so whenever it happens, and <see cref="FallbackCollections"/> says which
-/// collections they are. Without a fallback character set a failure is let out as it is; with one, a
-/// failure of the fallback connection is too.
+/// collections they are. Without a fallback character set a failure is let out as it is. With one that
+/// fails as well — its connection cannot be made, or cannot read the collection — the primary's failure
+/// is what is let out, after a second warning: the fallback usually fails for the cause the primary did,
+/// and its failure says less.
 /// </summary>
 public sealed class ResilientCatalog : IDisposable
 {
@@ -56,10 +60,10 @@ public sealed class ResilientCatalog : IDisposable
     /// Every collection, in the canonical order (<see cref="CatalogReader.Collections"/>): the whole
     /// catalog as one snapshot, whoever read each part of it. A collection the primary character set
     /// cannot read is read on the fallback connection instead, with a warning; one that fails on both
-    /// ends the read with the fallback's failure.
+    /// ends the read with the primary's failure, after a second warning.
     /// </summary>
-    /// <exception cref="CatalogCharsetException">Text of a collection is not text in the primary character set, and there is no fallback.</exception>
-    /// <exception cref="FbException">The server failed a collection's query, and there is no fallback or the fallback connection failed it too.</exception>
+    /// <exception cref="CatalogCharsetException">Text of a collection is not text in the primary character set, and there is no fallback or the fallback connection could not read it either.</exception>
+    /// <exception cref="FbException">The server failed a collection's query, and there is no fallback or the fallback connection could not read it either.</exception>
     public CatalogSnapshot ReadAll()
     {
         var reRead = new List<string>();
@@ -83,7 +87,21 @@ public sealed class ResilientCatalog : IDisposable
             reRead.Add(collection.Name);
             Log.Warning($"collection {Layout.Quote(collection.Name)} could not be read on the primary connection ({primary.Charset}): "
                 + $"{OneLine(ex.Message)}; it is re-read through the fallback connection ({fallback.Charset})");
-            return FallbackReader(fallback).Read(collection, into);
+            try
+            {
+                return FallbackReader(fallback).Read(collection, into);
+            }
+            catch (Exception fallbackFailure)
+            {
+                Log.Warning($"collection {Layout.Quote(collection.Name)} could not be read on the fallback connection ({fallback.Charset}) "
+                    + $"either: {OneLine(fallbackFailure.Message)}; the primary connection's failure is reported");
+                // The primary's failure is the one to report, as the Python tool reports it: the fallback usually
+                // fails for the cause the primary did, and its failure says less. Let out with the stack it was
+                // raised with — a throw of the caught object here would begin its trace at this class. The throw
+                // does not return; what follows only ends the path for the compiler.
+                ExceptionDispatchInfo.Capture(ex).Throw();
+                throw new UnreachableException();
+            }
         }
     }
 
