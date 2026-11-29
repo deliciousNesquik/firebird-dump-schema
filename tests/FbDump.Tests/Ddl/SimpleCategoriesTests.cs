@@ -455,8 +455,23 @@ public class SimpleCategoriesTests : IDisposable
     public void A_blob_argument_is_passed_by_the_engines_blob_structure_and_says_nothing()
     {
         // RDB$MECHANISM 3 is the engine's own marker for a BLOB passed as a blob struct; no clause spells it.
-        Assert.Equal([In(UdfPath, Declared("RETURNS INTEGER BY VALUE", "BLOB, BLOB SUB_TYPE 1"), Phase.Udf)],
+        // The row's sub-type is not the external function's to spell either: the type is the bare word.
+        Assert.Equal([In(UdfPath, Declared("RETURNS INTEGER BY VALUE", "BLOB, BLOB"), Phase.Udf)],
             SimpleCategories.Udf(Udf(Arg(1, 3, Blob()), Arg(2, 3, Blob(1)), Arg(0, 0, Integer)), Context()));
+    }
+
+    [Fact]
+    public void A_blob_argument_is_the_bare_word_whatever_its_catalog_row_carries()
+    {
+        // The external function grammar takes BLOB alone (udf_data_type: … | BLOB): no sub-type, no segment
+        // size and no character set, which only CSTRING may name. A row that carries them is written without.
+        var carried = new DataTypeInfo(261, 1, 8, 0, null, null, 51, null, 8192, null, null);
+        Assert.Equal([In(UdfPath, Declared("RETURNS INTEGER BY VALUE", "BLOB"), Phase.Udf)],
+            SimpleCategories.Udf(Udf(Arg(1, 1, carried), Arg(0, 0, Integer)), Context()));
+        // A returned BLOB alike.
+        var returns = Udf(Arg(0, -1, carried));
+        Assert.Equal([In(UdfPath, Declared("RETURNS BLOB FREE_IT", arguments: ""), Phase.Udf)],
+            SimpleCategories.Udf(returns, Context()));
     }
 
     [Fact]
@@ -470,11 +485,11 @@ public class SimpleCategoriesTests : IDisposable
     [Theory]
     [InlineData(3, 0, "RETURNS BLOB")]
     [InlineData(-3, 0, "RETURNS BLOB FREE_IT")]
-    [InlineData(3, 1, "RETURNS BLOB SUB_TYPE 1")]
+    [InlineData(3, 1, "RETURNS BLOB")]
     public void A_blob_return_is_the_row_after_the_last_parameter(int mechanism, int subType, string returns)
     {
         // RETURNS BLOB cannot be position 0: the engine stores the returned BLOB as the argument after the
-        // last parameter and points RDB$RETURN_ARGUMENT at it.
+        // last parameter and points RDB$RETURN_ARGUMENT at it. Its sub-type is not written, like an argument's.
         var udf = new ExternalFunctionRecord("MY_UDF", "module", "entry", 2, [Arg(1, 1, Integer), Arg(2, mechanism, Blob(subType))], "SYSDBA", null, 0);
         Assert.Equal([In(UdfPath, Declared(returns, "INTEGER"), Phase.Udf)], SimpleCategories.Udf(udf, Context()));
     }
@@ -502,6 +517,7 @@ public class SimpleCategoriesTests : IDisposable
     [InlineData(16, 0, 8, 0, 18, "BIGINT")]
     [InlineData(7, 1, 2, -1, null, "NUMERIC(4,1)")]
     [InlineData(8, 0, 4, -2, null, "NUMERIC(9,2)")]
+    [InlineData(8, 2, 4, -2, 0, "NUMERIC(9,2)")] // precision 0 is a database that predates the column, not a precision
     [InlineData(27, 0, 8, -3, null, "NUMERIC(15,3)")]
     public void A_scalar_argument_is_spelled_from_its_type_columns(int fieldType, int subType, int length, int scale, int? precision, string argument)
     {

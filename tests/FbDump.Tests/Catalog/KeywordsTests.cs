@@ -5,7 +5,7 @@ namespace FbDump.Tests;
 /// <summary>
 /// <see cref="Keywords"/>: the Firebird 3/4/5 lexicon as data — a reserved word is recognized whatever
 /// its case, a word the engine does not know is not, and the data itself is what the lookup assumes:
-/// sorted, unique, and spelled like the plain identifiers <see cref="GrantRenderer.QuoteIdent"/> asks about.
+/// sorted, unique, and spelled like the plain identifiers <see cref="Ident.Quote"/> asks about.
 /// </summary>
 public class KeywordsTests
 {
@@ -72,7 +72,7 @@ public class KeywordsTests
     [Fact]
     public void Every_word_is_spelled_like_a_plain_identifier()
     {
-        // QuoteIdent asks about a name only when it is [A-Z][A-Z0-9_$]*; a word outside that shape could
+        // Ident.Quote asks about a name only when it is [A-Z][A-Z0-9_$]*; a word outside that shape could
         // never match one and would be a mistake in the data.
         Assert.DoesNotContain(Keywords.All, word => !Regex.IsMatch(word, @"\A[A-Z][A-Z0-9_$]*\z"));
     }

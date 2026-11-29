@@ -2,8 +2,7 @@ namespace FbDump.Tests;
 
 /// <summary>
 /// <see cref="Ident.Quote"/> — the one spelling of an identifier every layer writes, lifted from the
-/// grants renderer. <see cref="GrantsTests"/> keep their two <c>Quote_ident</c> tests against the name
-/// they were written with; these are the same cases against the function's home.
+/// grants renderer.
 /// </summary>
 public class IdentTests
 {

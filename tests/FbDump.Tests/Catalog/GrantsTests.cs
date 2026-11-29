@@ -203,17 +203,6 @@ public class GrantsTests : IDisposable
         Assert.Equal(2, skipped);
     }
 
-    [Fact]
-    public void Quote_ident()
-    {
-        Assert.Equal("ACCOUNT", GrantRenderer.QuoteIdent("ACCOUNT"));
-        Assert.Equal("BAS$ID", GrantRenderer.QuoteIdent("BAS$ID"));
-        Assert.Equal("\"account\"", GrantRenderer.QuoteIdent("account"));
-        Assert.Equal("\"a\"\"b\"", GrantRenderer.QuoteIdent("a\"b"));
-        Assert.Equal("\"USER\"", GrantRenderer.QuoteIdent("USER", s => s == "USER"));
-        Assert.Equal("\"Счёт\"", GrantRenderer.QuoteIdent("Счёт"));
-    }
-
     // -- what the spec only samples: the whole tables --
 
     [Theory]
@@ -392,13 +381,5 @@ public class GrantsTests : IDisposable
         };
         Assert.Equal(["GRANT UPDATE (\"USER\") ON \"My Table\" TO ROLE \"USER\" GRANTED BY \"USER\""],
             GrantRenderer.RenderGrants(privs, "relation", "\"My Table\"", owner: "SYSDBA", isKeyword: IsKeyword));
-    }
-
-    [Fact]
-    public void Quote_ident_quotes_an_empty_name_and_one_ending_in_a_newline()
-    {
-        // A bare name that ended in a newline would end the statement line with it.
-        Assert.Equal("\"\"", GrantRenderer.QuoteIdent(""));
-        Assert.Equal("\"A\n\"", GrantRenderer.QuoteIdent("A\n"));
     }
 }

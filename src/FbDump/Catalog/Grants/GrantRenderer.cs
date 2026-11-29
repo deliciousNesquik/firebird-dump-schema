@@ -70,12 +70,6 @@ public static class GrantRenderer
     private static readonly Dictionary<char, string> DatabaseVerb = new() { ['C'] = "CREATE DATABASE", ['L'] = "ALTER DATABASE", ['O'] = "DROP DATABASE" };
 
     /// <summary>
-    /// An identifier as the script carries it — <see cref="Ident.Quote"/>, where the spelling lives since
-    /// it became every layer's. This is the name the grants tests were written against, and keep.
-    /// </summary>
-    public static string QuoteIdent(string name, Func<string, bool>? isKeyword = null) => Ident.Quote(name, isKeyword);
-
-    /// <summary>
     /// The GRANT statements for one subject, in the order they are written. Privileges merge into one
     /// statement per grantee, grantor, grant option and — for a role — membership kind.
     /// </summary>

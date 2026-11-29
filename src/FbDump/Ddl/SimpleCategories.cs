@@ -41,7 +41,7 @@ public static class SimpleCategories
         var path = Numbered.PathFor(CategoryKey.Role, r.Name);
         var name = Ident.Quote(r.Name, ctx.IsKeyword);
         var artifacts = new List<Artifact> { new(path, $"CREATE ROLE {name}", Phase: Phase.Role) };
-        AppendComment(artifacts, path, "ROLE", name, r.Description);
+        Comments.Append(artifacts, path, "ROLE", name, r.Description);
         AppendGrants(artifacts, path, ctx, GrantNamespace.Role, r.Name, r.OwnerName);
         return artifacts;
     }
@@ -67,7 +67,7 @@ public static class SimpleCategories
             sb.Append(" INCREMENT BY ").Append(increment.ToString(CultureInfo.InvariantCulture));
         }
         var artifacts = new List<Artifact> { new(path, sb.ToString(), Phase: Phase.Generator) };
-        AppendComment(artifacts, path, "SEQUENCE", name, r.Description);
+        Comments.Append(artifacts, path, "SEQUENCE", name, r.Description);
         AppendGrants(artifacts, path, ctx, GrantNamespace.Generator, r.Name, r.OwnerName);
         return artifacts;
     }
@@ -86,7 +86,7 @@ public static class SimpleCategories
         {
             new(path, $"CREATE OR ALTER EXCEPTION {name} {Literal.Quote(r.Message)}", Phase: Phase.Exception),
         };
-        AppendComment(artifacts, path, "EXCEPTION", name, r.Description);
+        Comments.Append(artifacts, path, "EXCEPTION", name, r.Description);
         AppendGrants(artifacts, path, ctx, GrantNamespace.Exception, r.Name, r.OwnerName);
         return artifacts;
     }
@@ -142,7 +142,7 @@ public static class SimpleCategories
         }
 
         var artifacts = new List<Artifact> { new(path, sb.ToString(), Phase: Phase.Collation) };
-        AppendComment(artifacts, path, "COLLATION", name, r.Description);
+        Comments.Append(artifacts, path, "COLLATION", name, r.Description);
         return artifacts;
     }
 
@@ -163,7 +163,7 @@ public static class SimpleCategories
             artifacts.Add(new(path, $"ALTER CHARACTER SET {name} SET DEFAULT COLLATION {Ident.Quote(collation, ctx.IsKeyword)}",
                 Phase: Phase.CharacterSet));
         }
-        AppendComment(artifacts, path, "CHARACTER SET", name, r.Description);
+        Comments.Append(artifacts, path, "CHARACTER SET", name, r.Description);
         return artifacts;
     }
 
@@ -225,22 +225,12 @@ public static class SimpleCategories
         parts.Add($"MODULE_NAME {Literal.Quote(r.ModuleName)}");
 
         var artifacts = new List<Artifact> { new(path, string.Join(" ", parts), Phase: Phase.Udf) };
-        AppendComment(artifacts, path, "FUNCTION", name, r.Description);
+        Comments.Append(artifacts, path, "FUNCTION", name, r.Description);
         AppendGrants(artifacts, path, ctx, GrantNamespace.Function, r.Name, r.OwnerName);
         return artifacts;
     }
 
     // ---- what the generators share ----
-
-    // "COMMENT ON kind name IS 'text'" — an artifact of its own: a comment in front of a definition in
-    // the same artifact would leave the definition unterminated.
-    static void AppendComment(List<Artifact> artifacts, string path, string kind, string name, string? description)
-    {
-        if (description is not null)
-        {
-            artifacts.Add(new Artifact(path, $"COMMENT ON {kind} {name} IS {Literal.Quote(description)}", Phase: Phase.Comment));
-        }
-    }
 
     // Every GRANT the grants layer writes for the object, in its order.
     static void AppendGrants(List<Artifact> artifacts, string path, DdlContext ctx, string ns, string name, string? owner)

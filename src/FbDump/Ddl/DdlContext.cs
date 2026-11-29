@@ -14,7 +14,7 @@ namespace FbDump;
 /// <c>GRANTED BY</c>. An object's grants are left out by the object's own owner, which the record carries.
 /// </param>
 /// <param name="characterSets">Every character set, to resolve <see cref="DataTypeInfo.CharacterSetId"/> and a collation's <see cref="CollationRecord.CharacterSetId"/>.</param>
-/// <param name="collations">Every collation, to tell a collation's base that is one of the database's from an external one.</param>
+/// <param name="collations">Every collation, to tell a collation's base that is one of the database's from an external one, and to resolve the <see cref="DataTypeInfo.CollationId"/> a type carries.</param>
 /// <param name="defaultCharsetName">The database's default character set (<c>RDB$DATABASE.RDB$CHARACTER_SET_NAME</c>); a type of it is written without its <c>CHARACTER SET</c> clause.</param>
 public sealed class DdlContext(
     IReadOnlyList<PrivilegeRow> privileges,
@@ -31,6 +31,10 @@ public sealed class DdlContext(
     readonly IReadOnlyDictionary<(int CharacterSetId, string Name), CollationRecord> collationsByCharset =
         collations?.ToDictionary(collation => (collation.CharacterSetId, collation.Name))
         ?? new Dictionary<(int, string), CollationRecord>();
+
+    readonly IReadOnlyDictionary<(int CharacterSetId, int CollationId), CollationRecord> collationsById =
+        collations?.ToDictionary(collation => (collation.CharacterSetId, collation.CollationId))
+        ?? new Dictionary<(int, int), CollationRecord>();
 
     GrantIndex? grants;
 
@@ -62,6 +66,14 @@ public sealed class DdlContext(
     /// </summary>
     public CollationRecord? Collation(string name, int characterSetId) =>
         collationsByCharset.TryGetValue((characterSetId, name), out var collation) ? collation : null;
+
+    /// <summary>
+    /// The collation number <paramref name="collationId"/> of the character set <paramref name="characterSetId"/>:
+    /// <c>RDB$COLLATION_ID</c> names a collation within its character set, 0 being the set's own default. Null
+    /// when there is none.
+    /// </summary>
+    public CollationRecord? CollationById(int collationId, int characterSetId) =>
+        collationsById.TryGetValue((characterSetId, collationId), out var collation) ? collation : null;
 
     /// <summary>
     /// Whether a type of the character set is written with its <c>CHARACTER SET</c> clause: when the set
