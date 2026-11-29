@@ -9,9 +9,9 @@
 --
 -- Everything is prefixed LC_ so the reader's output can be told from the engine's. What Firebird 5.0
 -- refuses is left out, not forced — noted where it would have been, with what the server said — and
--- the script is expected to run without one "SQLSTATE" line. Two lines need the UDR modules the
+-- the script is expected to run without one "SQLSTATE" line. Three lines need the UDR modules the
 -- server ships in plugins/udr (udf_compat and the C++ example); without them isql reports "UDR module
--- not loaded" at those two lines and goes on.
+-- not loaded" at those three lines and goes on.
 
 SET NAMES UTF8;
 
