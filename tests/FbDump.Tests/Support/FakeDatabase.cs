@@ -47,6 +47,9 @@ internal sealed class FakeConnection(Func<string, FakeTable?>? answer = null) : 
     /// <summary>Makes the transaction's <see cref="IDbTransaction.Dispose"/> record the call and then throw this.</summary>
     public Exception? TransactionDisposeError { get; set; }
 
+    /// <summary>Makes <see cref="Dispose"/> record the call and then throw this; the connection stays as it was.</summary>
+    public Exception? DisposeError { get; set; }
+
     /// <summary>Scripts the rows of exactly this SQL.</summary>
     public FakeConnection Answer(string sql, FakeTable table)
     {
@@ -122,6 +125,10 @@ internal sealed class FakeConnection(Func<string, FakeTable?>? answer = null) : 
     public void Dispose()
     {
         Calls.Add("dispose");
+        if (DisposeError is not null)
+        {
+            throw DisposeError;
+        }
         State = ConnectionState.Closed;
     }
 }

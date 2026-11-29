@@ -233,12 +233,6 @@ public class CatalogReaderTests : IDisposable
         Assert.Contains(Queries.CatalogColumns, Executed);
     }
 
-    // The provider's exception for what the server said: its constructor is private, so the test
-    // reaches it by reflection — the one way to put a real FbException behind the fake.
-    static Exception ServerError(string message) =>
-        (Exception)Activator.CreateInstance(typeof(FirebirdSql.Data.FirebirdClient.FbException),
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance, null, [message, null], null)!;
-
     // The columns Queries.TableColumns selects, in its order, and a row of them: a SMALLINT column typed
     // over a user domain, the rest NULL.
     static readonly FakeColumn[] TableColumns =
@@ -264,7 +258,7 @@ public class CatalogReaderTests : IDisposable
         Server(5);
         fake.Answer(Queries.Dialect, new FakeTable(FakeColumn.SmallInt("MON$SQL_DIALECT"))
         {
-            ThrowOnRead = ServerError("no permission for read/select access to TABLE MON$DATABASE"),
+            ThrowOnRead = ServerError.Of("no permission for read/select access to TABLE MON$DATABASE"),
             ThrowAt = 0,
         });
         var snapshot = reader.ReadAll();
