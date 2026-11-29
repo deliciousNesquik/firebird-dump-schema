@@ -20,6 +20,25 @@
   </ItemGroup>
 
   <!--
+    The Firebird ADO.NET provider: a managed wire protocol, so the binary needs no fbclient. The Phase 0 spikes
+    ran it under NativeAOT. The assembly is not marked AOT-compatible and raises trim/AOT analysis warnings of
+    its own — arrays, GetSchema(), the native client factory, Assembly.Location for the attachment's process
+    name — none of it on fb-dump's path; dotnet publish reports them once the catalog code is reachable from
+    the entry point. 10.3.4 is the version the spikes measured and the latest stable release.
+    CatalogConnectionFactoryTests read the provider's internal character set table by its private field name,
+    so a version bump that changes it fails there — a reviewed change, not a routine update. The provider is
+    IDPL-licensed (Initial Developer's Public License 1.0).
+  -->
+  <ItemGroup>
+    <PackageReference Include="FirebirdSql.Data.FirebirdClient" Version="10.3.4" />
+  </ItemGroup>
+
+  <!-- Tests pin the factory's seams (connection string, transaction options, the injectable connection). -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="FbDump.Tests" />
+  </ItemGroup>
+
+  <!--
     NativeAOT compiler and runtime packs, used only by `dotnet publish -p:PublishAot=true`.
     The SDK pinned in global.json resolves Microsoft.DotNet.ILCompiler 10.0.9, which is affected by
     GHSA-p3jp-9v83-76w9 (CVE-2026-111497, Brotli decoder); with TreatWarningsAsErrors its NU1903 fails the restore.
