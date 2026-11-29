@@ -22,7 +22,7 @@ namespace FbDump;
 /// whole relation.
 /// </param>
 /// <param name="GrantOption"><c>RDB$GRANT_OPTION</c>: whether the grantee may grant the privilege on.</param>
-/// <param name="Grantor"><c>RDB$GRANTOR</c>: who granted; null for the role memberships the engine writes itself.</param>
+/// <param name="Grantor"><c>RDB$GRANTOR</c>: who granted; null or empty for the role memberships the engine writes itself.</param>
 public sealed record PrivilegeRow(
     string UserName,
     char PrivilegeCode,

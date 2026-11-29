@@ -12,7 +12,9 @@
       trim and AOT analysis warnings — and IL3000, its Assembly.Location read. None is on fb-dump's path, and
       the native binary is proven to run: the Phase 0 spikes and the Task 13 scratch harness (6/6)
       under NativeAOT. fb-dump's own code is not covered by this: its diagnostics name a member, not an
-      assembly, and stay errors. Revisit if the provider ships AOT annotations (Phase 5).
+      assembly, and stay errors. IL3000 is the exception: suppressed wherever it comes from, fb-dump's
+      code included — so fb-dump's code does not call Assembly.Location. Revisit if the provider ships
+      AOT annotations (Phase 5).
     -->
     <NoWarn>$(NoWarn);IL2104;IL3053;IL3000</NoWarn>
   </PropertyGroup>

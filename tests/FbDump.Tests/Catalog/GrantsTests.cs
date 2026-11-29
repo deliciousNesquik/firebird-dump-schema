@@ -17,6 +17,8 @@ public class GrantsTests : IDisposable
     public GrantsTests()
     {
         Log.SetWriter(stderr);
+        // The warnings of these tests pass at the normal level; a level another test left behind must not silence them.
+        Log.SetLevel(Level.Normal);
     }
 
     public void Dispose() => log.Dispose();
