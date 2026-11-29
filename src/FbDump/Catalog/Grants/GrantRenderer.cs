@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 
 namespace FbDump;
 
@@ -22,7 +21,7 @@ namespace FbDump;
 /// its statement here (a skipped row in <see cref="RenderDatabaseGrants"/>); a privilege code that makes
 /// no sense for the namespace is ignored. Neither ever makes a wrong statement.
 /// </summary>
-public static partial class GrantRenderer
+public static class GrantRenderer
 {
     /// <summary><c>RDB$USER_TYPE</c> of a user — the kind the owner rule and <c>PUBLIC</c> key on.</summary>
     const int UserType = 8;
@@ -70,21 +69,11 @@ public static partial class GrantRenderer
     private static readonly Dictionary<char, string> DdlVerb = new() { ['C'] = "CREATE", ['L'] = "ALTER ANY", ['O'] = "DROP ANY" };
     private static readonly Dictionary<char, string> DatabaseVerb = new() { ['C'] = "CREATE DATABASE", ['L'] = "ALTER DATABASE", ['O'] = "DROP DATABASE" };
 
-    // An identifier Firebird takes as it is: a capital letter, then capitals, digits, underscore, dollar.
-    // Anchored at the very end — a name that ends in a newline is not plain, and gets quoted.
-    [GeneratedRegex(@"\A[A-Z][A-Z0-9_$]*\z")]
-    private static partial Regex PlainIdent();
-
     /// <summary>
-    /// An identifier as Firebird needs it in dialect 3: a plain one — <c>[A-Z][A-Z0-9_$]*</c> — as it is,
-    /// unless <paramref name="isKeyword"/> says it is a reserved word; anything else in double quotes, a
-    /// quote inside doubled. The keyword test is asked about plain names only: a name that needs quotes
-    /// is never mistaken for a keyword.
+    /// An identifier as the script carries it — <see cref="Ident.Quote"/>, where the spelling lives since
+    /// it became every layer's. This is the name the grants tests were written against, and keep.
     /// </summary>
-    public static string QuoteIdent(string name, Func<string, bool>? isKeyword = null) =>
-        PlainIdent().IsMatch(name) && !(isKeyword?.Invoke(name) ?? false)
-            ? name
-            : "\"" + name.Replace("\"", "\"\"") + "\"";
+    public static string QuoteIdent(string name, Func<string, bool>? isKeyword = null) => Ident.Quote(name, isKeyword);
 
     /// <summary>
     /// The GRANT statements for one subject, in the order they are written. Privileges merge into one
@@ -92,7 +81,7 @@ public static partial class GrantRenderer
     /// </summary>
     /// <param name="privileges">The privileges on the subject, as <see cref="GrantIndex.ForObject"/> hands them out.</param>
     /// <param name="ns">The subject's namespace, one of <see cref="GrantNamespace"/>.</param>
-    /// <param name="subject">The subject's name as the script carries it: already quoted (<see cref="QuoteIdent"/>).</param>
+    /// <param name="subject">The subject's name as the script carries it: already quoted (<see cref="Ident.Quote"/>).</param>
     /// <param name="owner">
     /// The subject's owner. The owner's own privileges on it are implicit and left out. Null when the
     /// owner is unknown: nothing is left out, and no <c>GRANTED BY</c> is written.
@@ -177,7 +166,7 @@ public static partial class GrantRenderer
                     // All on columns: the columns are named. One on the whole table: the table-level
                     // privilege covers the others, and only it is written.
                     parts.Add(items.All(OnColumn)
-                        ? $"{PrivilegeName[code]} ({string.Join(", ", items.Select(p => QuoteIdent(p.FieldName!, isKeyword)).Distinct().Order(StringComparer.Ordinal))})"
+                        ? $"{PrivilegeName[code]} ({string.Join(", ", items.Select(p => Ident.Quote(p.FieldName!, isKeyword)).Distinct().Order(StringComparer.Ordinal))})"
                         : PrivilegeName[code]);
                 }
                 if (parts.Count > 0)
@@ -259,11 +248,11 @@ public static partial class GrantRenderer
     static string? Grantee(int userType, string name, Func<string, bool>? isKeyword) =>
         userType == UserType && name == Public
             ? Public
-            : GranteeKeyword.TryGetValue(userType, out var keyword) ? keyword + QuoteIdent(name, isKeyword) : null;
+            : GranteeKeyword.TryGetValue(userType, out var keyword) ? keyword + Ident.Quote(name, isKeyword) : null;
 
     // " GRANTED BY <grantor>" when the grantor is known and is not the owner: the owner's own grants say nothing.
     static string GrantedBy(string grantor, string? owner, Func<string, bool>? isKeyword) =>
-        grantor.Length > 0 && owner is not null && grantor != owner ? $" GRANTED BY {QuoteIdent(grantor, isKeyword)}" : "";
+        grantor.Length > 0 && owner is not null && grantor != owner ? $" GRANTED BY {Ident.Quote(grantor, isKeyword)}" : "";
 
     static bool OnColumn(PrivilegeRow p) => p.FieldName is { Length: > 0 };
 
