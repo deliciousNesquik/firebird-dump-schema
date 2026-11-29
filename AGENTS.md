@@ -18,7 +18,7 @@ A filter that matches nothing exits 8. Run the whole suite before a commit, neve
 - **Output lines end in an explicit `\n`** — never `Environment.NewLine`, `WriteLine` or `AppendLine`. No BOM and no `\r` in anything fb-dump writes.
 - **Every number in output uses `CultureInfo.InvariantCulture`** — no locale formatting.
 - **Names are compared and sorted ordinally** — `StringComparer.Ordinal` / `StringComparison.Ordinal`; never the default, culture-aware comparer.
-- **Firebird transactions are read-only and NO WAIT** — pass `Read | ReadCommitted | RecVersion | NoWait` explicitly, because the provider defaults to WAIT. Binding once the catalog code lands.
+- **Firebird transactions are read-only and NO WAIT** — begin every transaction with explicit options (`Read | ReadCommitted | RecVersion | NoWait` + the isolation the user chose, through `CatalogConnectionFactory.TransactionFactory`). The provider's parameterless begin builds a WRITABLE transaction: only the `Read` flag gives read-only, and only the isolation flags decide what the run sees. Never call `BeginTransaction()` without options.
 - **Exit codes**: `0` success, `1` infrastructure failure, `2` usage error, `3` incomplete result (one skipped object discards a full dump). stdout carries data only; every diagnostic is a `[TAG] message` line on stderr.
 - **Tests run serially** because `Log` is static state. Every test class that touches it, itself or through `Cli.Run`, holds a `LogScope` per test (`tests/FbDump.Tests/Support/LogScope.cs`): a field initializer opens it, `Dispose` restores the writer and the level.
 - **`tests/Fixtures/` holds 1.x manifests**: parsing input, never byte fixtures. They carry `-text` in `.gitattributes`, so git never touches their bytes.
