@@ -16,13 +16,19 @@ namespace FbDump;
 /// <param name="characterSets">Every character set, to resolve <see cref="DataTypeInfo.CharacterSetId"/> and a collation's <see cref="CollationRecord.CharacterSetId"/>.</param>
 /// <param name="collations">Every collation, to tell a collation's base that is one of the database's from an external one, and to resolve the <see cref="DataTypeInfo.CollationId"/> a type carries.</param>
 /// <param name="defaultCharsetName">The database's default character set (<c>RDB$DATABASE.RDB$CHARACTER_SET_NAME</c>); a type of it is written without its <c>CHARACTER SET</c> clause.</param>
+/// <param name="stubs">
+/// Whether the run writes a stub before every PSQL routine's body — the script mode, where the stubs
+/// break the call cycles without a dependency graph (<see cref="Phase.RoutineStub"/>). Off by default:
+/// a tree keeps a routine's one definition.
+/// </param>
 public sealed class DdlContext(
     IReadOnlyList<PrivilegeRow> privileges,
     Func<string, bool>? isKeyword,
     string? databaseOwner,
     IReadOnlyList<CharacterSetRecord>? characterSets = null,
     IReadOnlyList<CollationRecord>? collations = null,
-    string? defaultCharsetName = null)
+    string? defaultCharsetName = null,
+    bool stubs = false)
 {
     readonly IReadOnlyDictionary<int, CharacterSetRecord> setsById =
         characterSets?.ToDictionary(set => set.Id) ?? new Dictionary<int, CharacterSetRecord>();
@@ -49,6 +55,13 @@ public sealed class DdlContext(
     /// was not read. A type of it is written without its <c>CHARACTER SET</c> clause.
     /// </summary>
     public string? DefaultCharsetName => defaultCharsetName;
+
+    /// <summary>
+    /// Whether a stub — the header with <c>BEGIN END</c> for a body, <see cref="Phase.RoutineStub"/> — is
+    /// written before the body of every PSQL routine (<see cref="Routines"/>). An external-engine routine
+    /// is written once either way: its create is a header already.
+    /// </summary>
+    public bool Stubs => stubs;
 
     /// <summary>
     /// The privileges bucketed by subject — built from the privileges on the first ask and the same
