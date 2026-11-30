@@ -464,7 +464,8 @@ public class SimpleCategoriesTests : IDisposable
     public void A_blob_argument_is_the_bare_word_whatever_its_catalog_row_carries()
     {
         // The external function grammar takes BLOB alone (udf_data_type: … | BLOB): no sub-type, no segment
-        // size and no character set, which only CSTRING may name. A row that carries them is written without.
+        // size and no character set — that clause is the character types' (character_type charset_clause)
+        // and CSTRING's, never a BLOB's. A row that carries them is written without.
         var carried = new DataTypeInfo(261, 1, 8, 0, null, null, 51, null, 8192, null, null);
         Assert.Equal([In(UdfPath, Declared("RETURNS INTEGER BY VALUE", "BLOB"), Phase.Udf)],
             SimpleCategories.Udf(Udf(Arg(1, 1, carried), Arg(0, 0, Integer)), Context()));
@@ -517,7 +518,7 @@ public class SimpleCategoriesTests : IDisposable
     [InlineData(16, 0, 8, 0, 18, "BIGINT")]
     [InlineData(7, 1, 2, -1, null, "NUMERIC(4,1)")]
     [InlineData(8, 0, 4, -2, null, "NUMERIC(9,2)")]
-    [InlineData(8, 2, 4, -2, 0, "NUMERIC(9,2)")] // precision 0 is a database that predates the column, not a precision
+    [InlineData(8, 2, 4, -2, 0, "DECIMAL(9,2)")] // precision 0 is a database that predates the column, not a precision
     [InlineData(27, 0, 8, -3, null, "NUMERIC(15,3)")]
     public void A_scalar_argument_is_spelled_from_its_type_columns(int fieldType, int subType, int length, int scale, int? precision, string argument)
     {

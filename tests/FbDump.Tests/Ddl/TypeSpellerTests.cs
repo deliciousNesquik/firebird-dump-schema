@@ -81,20 +81,22 @@ public class TypeSpellerTests
     }
 
     [Theory]
-    [InlineData(8, 2, 4, -2, 0, "NUMERIC(9,2)")] // a DECIMAL(9,2) of a database born before the engine kept precisions: never DECIMAL(0,2)
+    [InlineData(8, 2, 4, -2, 0, "DECIMAL(9,2)")] // a DECIMAL(9,2) of a database born before the engine kept precisions: never DECIMAL(0,2), and never NUMERIC
+    [InlineData(7, 2, 2, -1, null, "DECIMAL(4,1)")]
     [InlineData(8, 1, 4, -2, null, "NUMERIC(9,2)")]
     [InlineData(8, 0, 4, -2, null, "NUMERIC(9,2)")]
     [InlineData(7, 1, 2, -1, null, "NUMERIC(4,1)")]
     [InlineData(16, 1, 8, -2, 0, "NUMERIC(18,2)")]
-    [InlineData(26, 2, 16, -3, 0, "NUMERIC(38,3)")]
+    [InlineData(26, 2, 16, -3, 0, "DECIMAL(38,3)")]
     [InlineData(27, 0, 8, -2, 0, "NUMERIC(15,2)")] // live shape: a dialect-1 NUMERIC(10,2) is a double with scale -2
+    [InlineData(27, 2, 8, -2, 0, "DECIMAL(15,2)")]
     [InlineData(27, 0, 8, -3, null, "NUMERIC(15,3)")]
     [InlineData(8, 0, 4, 0, 0, "INTEGER")] // no digits after the point and no precision: the bare storage type
     public void A_numeric_without_a_usable_precision_takes_its_storage_types_own_width(int fieldType, int subType,
         int length, int scale, int? precision, string spelled)
     {
         // The precision is usable when the engine kept one: 0 is what a database that predates the column
-        // has, and is not a precision.
+        // has, and is not a precision. NUMERIC or DECIMAL as the sub-type says, as for a kept precision.
         Assert.Equal(spelled, Spell(Type(fieldType, subType, length, scale, precision)));
     }
 
@@ -241,6 +243,72 @@ public class TypeSpellerTests
         {
             CultureInfo.CurrentCulture = original;
         }
+    }
+
+    // ---- the collation clause ----
+
+    // UTF8's collations by their number: the binary one is 0 and is named after the set.
+    static readonly CollationRecord Utf8Binary = new("UTF8", 0, 4, "UTF8", 0, null, "SYSDBA", null, 1);
+    static readonly CollationRecord UnicodeCiAi = new("UNICODE_CI_AI", 4, 4, "UNICODE", 7, null, "SYSDBA", null, 1);
+
+    static DdlContext CollationContext(CharacterSetRecord utf8, params CollationRecord[] collations) =>
+        new([], Keywords.IsKeyword, "SYSDBA", [utf8, Win1251], collations, "UTF8");
+
+    // UTF8 with its default collation altered to UNICODE_CI_AI (ALTER CHARACTER SET UTF8 SET DEFAULT COLLATION).
+    static readonly CharacterSetRecord Utf8Altered = new("UTF8", 4, "UNICODE_CI_AI", 4, "SYSDBA", null, 1);
+
+    [Fact]
+    public void The_collation_clause_is_left_out_exactly_when_the_collation_is_the_character_sets_current_default()
+    {
+        // With the default unaltered the binary collation is the default, and says nothing.
+        var plain = CollationContext(Utf8, Utf8Binary, UnicodeCiAi);
+        Assert.Null(TypeSpeller.Collation(null, 4, plain));
+        Assert.Null(TypeSpeller.Collation(0, 4, plain));
+        Assert.Equal(" COLLATE UNICODE_CI_AI", TypeSpeller.Collation(4, 4, plain));
+
+        // After the alter 0 is no longer the default and 4 is: the one is written, the other left out.
+        var altered = CollationContext(Utf8Altered, Utf8Binary, UnicodeCiAi);
+        Assert.Equal(" COLLATE UTF8", TypeSpeller.Collation(0, 4, altered));
+        Assert.Null(TypeSpeller.Collation(4, 4, altered));
+        // No collation is no clause, whatever the default is.
+        Assert.Null(TypeSpeller.Collation(null, 4, altered));
+    }
+
+    [Fact]
+    public void A_collation_is_written_when_the_character_sets_default_is_not_known_or_has_no_row_for_number_zero()
+    {
+        // Nothing can be left out safely without a known default.
+        Assert.Equal(" COLLATE UTF8", TypeSpeller.Collation(0, 4, CollationContext(new CharacterSetRecord("UTF8", 4, null, 4, "SYSDBA", null, 1), Utf8Binary)));
+        Assert.Equal(" COLLATE UTF8", TypeSpeller.Collation(0, 4, CollationContext(new CharacterSetRecord("UTF8", 4, "", 4, "SYSDBA", null, 1), Utf8Binary)));
+        // Number 0 is the binary collation, named after its character set — the name is the set's where the
+        // snapshot has no collation row for it.
+        Assert.Equal(" COLLATE UTF8", TypeSpeller.Collation(0, 4, CollationContext(Utf8Altered)));
+    }
+
+    [Fact]
+    public void A_collation_name_is_quoted_where_firebird_needs_it_and_compared_as_it_is_spelled()
+    {
+        var user = new CollationRecord("USER", 126, 4, "UNICODE", 1, null, "SYSDBA", null, 0);
+        Assert.Equal(" COLLATE \"USER\"", TypeSpeller.Collation(126, 4, CollationContext(Utf8Altered, user)));
+
+        // A collation whose name differs from the default's by case alone is another collation: names are
+        // compared ordinally, never linguistically.
+        var lowerCase = new CollationRecord("utf8", 127, 4, "UTF8", 0, null, "SYSDBA", null, 0);
+        Assert.Equal(" COLLATE \"utf8\"", TypeSpeller.Collation(127, 4, CollationContext(Utf8, Utf8Binary, lowerCase)));
+    }
+
+    [Fact]
+    public void A_collation_or_a_character_set_that_is_not_in_the_context_fails_naming_the_owner()
+    {
+        var ctx = CollationContext(Utf8, Utf8Binary);
+        var collation = Assert.Throws<InvalidOperationException>(() => TypeSpeller.Collation(99, 4, ctx, "domain D"));
+        Assert.Equal("domain D names collation 99 of character set 4, which the snapshot does not have", collation.Message);
+        var set = Assert.Throws<InvalidOperationException>(() => TypeSpeller.Collation(4, 99, ctx, "domain D"));
+        Assert.Equal("domain D names character set 99, which the snapshot does not have", set.Message);
+
+        // Without an owner the message says what it can.
+        var anonymous = Assert.Throws<InvalidOperationException>(() => TypeSpeller.Collation(99, 4, ctx));
+        Assert.Equal("a type names collation 99 of character set 4, which the snapshot does not have", anonymous.Message);
     }
 
     // ---- what cannot be spelled ----

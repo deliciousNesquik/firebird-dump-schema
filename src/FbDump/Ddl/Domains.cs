@@ -15,28 +15,32 @@ namespace FbDump;
 /// <item><c>NOT NULL</c> from <c>RDB$NULL_FLAG</c>;</item>
 /// <item>the <c>CHECK (…)</c> clause is the catalog's own text, <c>RDB$VALIDATION_SOURCE</c>, verbatim: the
 /// engine stores it from the <c>CHECK</c> keyword to the closing parenthesis, so no keyword is added here —
-/// only the blanks around it, if any, are not written;</item>
-/// <item><c>COLLATE coll</c> when the domain's <c>RDB$COLLATION_ID</c> names a collation of its character set
-/// other than the default: 0 is the default and says nothing. The collation is found by its number within
-/// its character set (<see cref="DdlContext.CollationById"/>) and written as an identifier.</item>
+/// only the blanks around it, if any, are not written. A source that does not start with that keyword is a
+/// broken catalog, and fails with the domain's name;</item>
+/// <item><c>COLLATE coll</c> unless the domain's collation is its character set's default
+/// (<see cref="TypeSpeller.Collation"/>): the default is whatever <c>RDB$DEFAULT_COLLATE_NAME</c> names when
+/// the statement is applied, and the number alone cannot tell — <c>ALTER CHARACTER SET … SET DEFAULT
+/// COLLATION</c> changes it.</item>
 /// </list>
 /// A domain has no privileges of its own to write: what <c>RDB$USER_PRIVILEGES</c> holds for the type is the
 /// right to create domains, which belongs to the database. What cannot be spelled — a type no declaration
-/// takes, an array without its bounds, a collation the snapshot does not have — fails with the domain's name
-/// rather than becoming a statement that would be wrong.
+/// takes, an array without its bounds, a collation the snapshot does not have, a check source that is no
+/// <c>CHECK</c> clause — fails with the domain's name rather than becoming a statement that would be wrong.
 /// </summary>
 public static class Domains
 {
+    const string CheckKeyword = "CHECK";
+
     static readonly Layout Numbered = Layout.Preset(Layout.DefaultPreset);
 
     /// <summary>The artifacts of one domain: its definition, then its comment where it has one.</summary>
-    /// <exception cref="InvalidOperationException">The domain's type or its collation cannot be spelled.</exception>
+    /// <exception cref="InvalidOperationException">The domain's type, its collation or its check cannot be spelled.</exception>
     public static IReadOnlyList<Artifact> Domain(DomainRecord r, DdlContext ctx)
     {
         var path = Numbered.PathFor(CategoryKey.Domain, r.Name);
         var name = Ident.Quote(r.Name, ctx.IsKeyword);
-        var sb = new StringBuilder("CREATE DOMAIN ").Append(name).Append(" AS ")
-            .Append(TypeSpeller.Spell(r.Type, ctx, $"domain {name}"));
+        var owner = $"domain {name}";
+        var sb = new StringBuilder("CREATE DOMAIN ").Append(name).Append(" AS ").Append(TypeSpeller.Spell(r.Type, ctx, owner));
         if (r.DefaultSource is { Length: > 0 } defaultSource)
         {
             sb.Append(" DEFAULT ").Append(defaultSource);
@@ -47,11 +51,17 @@ public static class Domains
         }
         if (r.ValidationSource?.Trim() is { Length: > 0 } check)
         {
+            if (!IsCheckClause(check))
+            {
+                throw new InvalidOperationException(
+                    $"domain {name} has a check source that does not start with the {CheckKeyword} keyword: {Layout.Quote(check)}");
+            }
             sb.Append(' ').Append(check);
         }
-        if (CollationClause(r.Type, ctx, name) is { } collate)
+        if (r.Type.FieldType is TypeSpeller.Text or TypeSpeller.Varying)
         {
-            sb.Append(collate);
+            // The collation is the type's, within the character set Spell has already resolved.
+            sb.Append(TypeSpeller.Collation(r.Type.CollationId, TypeSpeller.CharacterSet(r.Type, ctx, owner).Id, ctx, owner));
         }
 
         var artifacts = new List<Artifact> { new(path, sb.ToString(), Phase: Phase.Domain) };
@@ -59,17 +69,11 @@ public static class Domains
         return artifacts;
     }
 
-    // " COLLATE name" for a character type whose RDB$COLLATION_ID names a collation other than its set's
-    // default — 0 is the default — and null for any other type, or without one.
-    static string? CollationClause(DataTypeInfo type, DdlContext ctx, string name)
-    {
-        if (type.FieldType is not (TypeSpeller.Text or TypeSpeller.Varying) || type.CollationId is not int collationId || collationId <= 0)
-        {
-            return null;
-        }
-        var collation = ctx.CollationById(collationId, type.CharacterSetId ?? 0)
-            ?? throw new InvalidOperationException(
-                $"domain {name} names collation {TypeSpeller.Num(collationId)} of character set {TypeSpeller.Num(type.CharacterSetId)}, which the snapshot does not have");
-        return " COLLATE " + Ident.Quote(collation.Name, ctx.IsKeyword);
-    }
+    // Whether a stored check source is a CHECK clause: the keyword, whatever its case, and then not another
+    // character of a name. The engine stores it so, for CREATE DOMAIN and for ALTER DOMAIN … ADD CONSTRAINT
+    // CHECK alike.
+    static bool IsCheckClause(string source) =>
+        source.Length > CheckKeyword.Length
+        && source.StartsWith(CheckKeyword, StringComparison.OrdinalIgnoreCase)
+        && !char.IsLetterOrDigit(source[CheckKeyword.Length]) && source[CheckKeyword.Length] is not ('_' or '$');
 }

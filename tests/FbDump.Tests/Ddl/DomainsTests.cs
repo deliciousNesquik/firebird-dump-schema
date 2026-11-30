@@ -127,15 +127,52 @@ public class DomainsTests
         Assert.Equal([In(Path, "CREATE DOMAIN D AS INTEGER", Phase.Domain)], Domains.Domain(Domain(validation: " \n "), Context()));
     }
 
+    [Theory]
+    [InlineData("VALUE > 0")]
+    [InlineData("(VALUE > 0)")]
+    [InlineData("CHECKED (VALUE > 0)")]
+    [InlineData("CHECK_X (VALUE > 0)")]
+    [InlineData("CONSTRAINT C CHECK (VALUE > 0)")]
+    [InlineData("CHECK")]
+    public void A_check_source_that_does_not_start_with_the_check_keyword_fails_naming_the_domain(string validation)
+    {
+        // The engine stores a domain's check from the CHECK keyword — for CREATE DOMAIN and for ALTER
+        // DOMAIN … ADD [CONSTRAINT] CHECK alike — so anything else is a broken catalog: never a clause to
+        // write as it is, and never one to mend with a keyword of our own.
+        var error = Assert.Throws<InvalidOperationException>(() => Domains.Domain(Domain(validation: validation), Context()));
+        Assert.Equal($"domain D has a check source that does not start with the CHECK keyword: \"{validation}\"", error.Message);
+    }
+
+    [Fact]
+    public void A_check_source_that_cannot_be_written_is_one_line_in_the_failure()
+    {
+        // A diagnostic is one line whatever the source holds.
+        var error = Assert.Throws<InvalidOperationException>(() => Domains.Domain(Domain(validation: "(VALUE >\n\"x\")"), Context()));
+        Assert.Equal("domain D has a check source that does not start with the CHECK keyword: \"(VALUE >\\n\\\"x\\\")\"", error.Message);
+    }
+
+    [Fact]
+    public void The_check_keyword_is_recognized_whatever_its_case_and_what_follows_it()
+    {
+        // The keyword ends at its fifth letter; a blank is the engine's own spelling but not the only one.
+        Assert.Equal([In(Path, "CREATE DOMAIN D AS INTEGER Check(VALUE > 0)", Phase.Domain)],
+            Domains.Domain(Domain(validation: "Check(VALUE > 0)"), Context()));
+        Assert.Equal([In(Path, "CREATE DOMAIN D AS INTEGER CHECK /* c */ (VALUE > 0)", Phase.Domain)],
+            Domains.Domain(Domain(validation: "CHECK /* c */ (VALUE > 0)"), Context()));
+    }
+
     // ---- the collation ----
 
     [Fact]
-    public void A_collation_is_written_by_its_number_within_the_character_set_and_not_when_it_is_the_default()
+    public void A_collation_is_left_out_when_it_is_the_character_sets_default_and_written_when_it_is_another()
     {
-        // A domain's RDB$COLLATION_ID is 0 for its character set's default collation and an id when it names
-        // another (live); null is no collation at all.
+        // A domain's RDB$COLLATION_ID is the number of its collation within its character set — 0 is the
+        // binary one, the set's own (live). With the set's default unaltered that is 0, and it says nothing;
+        // an id that names another collation is written. Null is no collation at all.
         Assert.Equal([In(Path, "CREATE DOMAIN D AS VARCHAR(40) COLLATE UNICODE_CI_AI", Phase.Domain)],
             Domains.Domain(Domain(type: Type(37, 0, 160, 0, characters: 40, charset: 4, collation: 4)), Context()));
+        Assert.Equal([In(Path, "CREATE DOMAIN D AS CHAR(10) COLLATE UNICODE_CI_AI", Phase.Domain)],
+            Domains.Domain(Domain(type: Type(14, 0, 40, 0, characters: 10, charset: 4, collation: 4)), Context()));
         Assert.Equal([In(Path, "CREATE DOMAIN D AS VARCHAR(40)", Phase.Domain)],
             Domains.Domain(Domain(type: Type(37, 0, 160, 0, characters: 40, charset: 4, collation: 0)), Context()));
         Assert.Equal([In(Path, "CREATE DOMAIN D AS VARCHAR(40)", Phase.Domain)],
@@ -146,12 +183,50 @@ public class DomainsTests
     }
 
     [Fact]
+    public void A_collation_is_left_out_only_when_it_is_the_character_sets_current_default()
+    {
+        // UTF8 with its default collation altered — ALTER CHARACTER SET UTF8 SET DEFAULT COLLATION
+        // UNICODE_CI_AI, which the script applies before any domain (Phase.CharacterSet precedes
+        // Phase.Domain). From then on a type declared without COLLATE gets the set's current default: the
+        // engine looks it up by RDB$DEFAULT_COLLATE_NAME and stores its number (metd.epp, METD_get_charset).
+        // The binary collation — number 0, the set's own name — is no longer the default, so a domain that
+        // has it must say so, or it would come back with the altered default.
+        var altered = new CharacterSetRecord("UTF8", 4, "UNICODE_CI_AI", 4, "SYSDBA", null, 1);
+        var binary = new CollationRecord("UTF8", 0, 4, "UTF8", 0, null, "SYSDBA", null, 1);
+        var unicodeCi = new CollationRecord("UNICODE_CI", 3, 4, "UNICODE", 7, null, "SYSDBA", null, 1);
+        var ctx = new DdlContext([], Keywords.IsKeyword, "SYSDBA", [altered, Win1251], [binary, UnicodeCiAi, unicodeCi], "UTF8");
+
+        // The binary collation, number 0: not the default any more — written.
+        Assert.Equal([In(Path, "CREATE DOMAIN D AS VARCHAR(40) COLLATE UTF8", Phase.Domain)],
+            Domains.Domain(Domain(type: Type(37, 0, 160, 0, characters: 40, charset: 4, collation: 0)), ctx));
+        // The altered default, number 4: what a domain declared without COLLATE has — left out.
+        Assert.Equal([In(Path, "CREATE DOMAIN D AS VARCHAR(40)", Phase.Domain)],
+            Domains.Domain(Domain(type: Type(37, 0, 160, 0, characters: 40, charset: 4, collation: 4)), ctx));
+        // Any other collation is neither.
+        Assert.Equal([In(Path, "CREATE DOMAIN D AS VARCHAR(40) COLLATE UNICODE_CI", Phase.Domain)],
+            Domains.Domain(Domain(type: Type(37, 0, 160, 0, characters: 40, charset: 4, collation: 3)), ctx));
+    }
+
+    [Fact]
+    public void A_character_set_whose_default_collation_is_not_known_gets_the_collation_written()
+    {
+        // Nothing can be left out safely when the default is not known: the clause says what the domain has.
+        var unknown = new CharacterSetRecord("UTF8", 4, null, 4, "SYSDBA", null, 1);
+        var blank = new CharacterSetRecord("UTF8", 4, "", 4, "SYSDBA", null, 1);
+        var binary = new CollationRecord("UTF8", 0, 4, "UTF8", 0, null, "SYSDBA", null, 1);
+        var domain = Domain(type: Type(37, 0, 160, 0, characters: 40, charset: 4, collation: 0));
+        Assert.Equal([In(Path, "CREATE DOMAIN D AS VARCHAR(40) COLLATE UTF8", Phase.Domain)],
+            Domains.Domain(domain, new DdlContext([], Keywords.IsKeyword, "SYSDBA", [unknown, Win1251], [binary], "UTF8")));
+        Assert.Equal([In(Path, "CREATE DOMAIN D AS VARCHAR(40) COLLATE UTF8", Phase.Domain)],
+            Domains.Domain(domain, new DdlContext([], Keywords.IsKeyword, "SYSDBA", [blank, Win1251], [binary], "UTF8")));
+    }
+
+    [Fact]
     public void A_collation_the_snapshot_does_not_have_fails_naming_the_domain()
     {
         var error = Assert.Throws<InvalidOperationException>(() =>
             Domains.Domain(Domain(type: Type(37, 0, 160, 0, characters: 40, charset: 4, collation: 99)), Context()));
-        Assert.Contains("D", error.Message);
-        Assert.Contains("99", error.Message);
+        Assert.Equal("domain D names collation 99 of character set 4, which the snapshot does not have", error.Message);
     }
 
     // ---- names ----
@@ -189,11 +264,10 @@ public class DomainsTests
     public void A_domain_whose_type_cannot_be_spelled_fails_naming_it()
     {
         var error = Assert.Throws<InvalidOperationException>(() => Domains.Domain(Domain(type: Type(45, length: 8)), Context()));
-        Assert.Contains("D", error.Message);
-        Assert.Contains("45", error.Message);
+        Assert.Equal("domain D has field type 45, which no declaration spells", error.Message);
 
         var array = Assert.Throws<InvalidOperationException>(() => Domains.Domain(Domain(type: Type(8, dimensions: 2)), Context()));
-        Assert.Contains("D", array.Message);
+        Assert.Equal("domain D is an array of 2 dimension(s) that the catalog has no bounds for", array.Message);
     }
 
     [Fact]

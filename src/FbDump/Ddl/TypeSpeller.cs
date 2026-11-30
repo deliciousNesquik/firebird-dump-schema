@@ -13,15 +13,24 @@ namespace FbDump;
 /// <c>BIGINT</c>, <c>INT128</c>, <c>BOOLEAN</c>, <c>FLOAT</c>, <c>DOUBLE PRECISION</c>, <c>DATE</c>, <c>TIME</c>,
 /// <c>TIMESTAMP</c>, <c>DECFLOAT(16|34)</c>, <c>TIME WITH TIME ZONE</c>, <c>TIMESTAMP WITH TIME ZONE</c>,
 /// <c>CHAR(n)</c>, <c>VARCHAR(n)</c> and <c>BLOB</c>. <c>TIME</c> and <c>TIMESTAMP</c> are written without
-/// <c>WITHOUT TIME ZONE</c>, which is what they are by default.</item>
+/// <c>WITHOUT TIME ZONE</c>, which is what they are by default. Code 35 is written <c>TIMESTAMP</c> in a
+/// dialect-1 database as well: there <c>DATE</c> is a timestamp, and an explicit <c>TIMESTAMP</c> names the
+/// same type under both dialects — the spelling needs no dialect.</item>
 /// <item><b>Scaled integers.</b> A <c>NUMERIC(p,s)</c> or <c>DECIMAL(p,s)</c> — sub-type 1 or 2 of
 /// <c>SMALLINT</c>, <c>INTEGER</c>, <c>BIGINT</c> or <c>INT128</c> — is spelled by its precision and scale where
 /// the engine kept a precision. Zero, and null, are what a database that predates the column has, not a
 /// precision: the type is then spelled by its storage type's own width — 4, 9, 18, 38, and 15 for the doubles
-/// of a dialect-1 database. That is isql's rule, carried to the two wide integers isql had no need of.</item>
+/// of a dialect-1 database — <c>NUMERIC</c> or <c>DECIMAL</c> as its sub-type says, as for a kept precision.
+/// That is isql's rule (which writes <c>NUMERIC</c> whatever the sub-type), carried to the two wide integers
+/// isql had no need of and to the sub-type.</item>
 /// <item><b>Character types.</b> The length is in characters (<c>RDB$CHARACTER_LENGTH</c>), or the bytes over
 /// the character set's width where the catalog has none. <c>CHARACTER SET</c> is written only when the set is
-/// not the database's default (<see cref="DdlContext.SpellsCharacterSet"/>).</item>
+/// not the database's default (<see cref="DdlContext.SpellsCharacterSet"/>). A <c>BINARY(n)</c> or
+/// <c>VARBINARY(n)</c> of Firebird 4 and later is a <c>CHAR(n)</c> or <c>VARCHAR(n)</c> in the OCTETS character
+/// set (<c>binary_character_type</c> of the grammar) and is spelled that way, which restores on Firebird 3
+/// too, where <c>BINARY(n)</c> does not exist.</item>
+/// <item><b>Collation.</b> <see cref="Collation"/> writes <c>COLLATE name</c> unless the collation is the
+/// character set's current default — and <c>ALTER CHARACTER SET … SET DEFAULT COLLATION</c> changes that.</item>
 /// <item><b>BLOB.</b> Bare <c>BLOB</c> is what the engine makes of the word alone: sub-type 0, segment size 80
 /// and the database's character set (<c>blob_subtype</c> and <c>blob_segsize</c> of the grammar). Each clause —
 /// <c>SUB_TYPE n</c>, <c>SEGMENT SIZE n</c>, <c>CHARACTER SET x</c> — is written when the catalog says otherwise,
@@ -113,27 +122,32 @@ internal static class TypeSpeller
     /// </summary>
     public static string? Bare(DataTypeInfo type)
     {
-        if (type.FieldPrecision is int precision && precision > 0 && type.FieldSubType is NumericSubType or DecimalSubType
-            && type.FieldType is 7 or 8 or 16 or 26)
+        if ((type.FieldPrecision is int precision) && precision > 0
+            && (type.FieldSubType is NumericSubType or DecimalSubType)
+            && (type.FieldType is 7 or 8 or 16 or 26))
         {
-            return $"{(type.FieldSubType == NumericSubType ? "NUMERIC" : "DECIMAL")}({Num(precision)},{Num(-type.FieldScale)})";
+            return $"{Keyword(type)}({Num(precision)},{Num(-type.FieldScale)})";
         }
         return ScaledByWidth(type) ?? Names.GetValueOrDefault(type.FieldType);
     }
 
+    // NUMERIC or DECIMAL as the sub-type says; a type that says nothing is NUMERIC.
+    static string Keyword(DataTypeInfo type) =>
+        type.FieldSubType == DecimalSubType ? "DECIMAL" : "NUMERIC";
+
     // A scaled type without a usable precision, by its storage type's own width — or null.
-    static string? ScaledByWidth(DataTypeInfo type) =>
-        type.FieldScale < 0
-            ? type.FieldType switch
-            {
-                7 => $"NUMERIC(4,{Num(-type.FieldScale)})",
-                8 => $"NUMERIC(9,{Num(-type.FieldScale)})",
-                16 => $"NUMERIC(18,{Num(-type.FieldScale)})",
-                26 => $"NUMERIC(38,{Num(-type.FieldScale)})",
-                27 => $"NUMERIC(15,{Num(-type.FieldScale)})",
-                _ => null,
-            }
-            : null;
+    static string? ScaledByWidth(DataTypeInfo type)
+    {
+        if (type.FieldScale >= 0)
+        {
+            return null;
+        }
+        var width = type.FieldType switch
+        {
+            7 => "4", 8 => "9", 16 => "18", 26 => "38", 27 => "15", _ => null,
+        };
+        return width is null ? null : $"{Keyword(type)}({width},{Num(-type.FieldScale)})";
+    }
 
     /// <summary>
     /// The character set of a character type: the one its <c>RDB$CHARACTER_SET_ID</c> names, resolved
@@ -156,6 +170,43 @@ internal static class TypeSpeller
         {
             sb.Append(" CHARACTER SET ").Append(Ident.Quote(set.Name, ctx.IsKeyword));
         }
+    }
+
+    /// <summary>
+    /// <c> COLLATE name</c> for a character type whose collation is not its character set's default — and null
+    /// when there is nothing to write: no collation (<paramref name="collationId"/> null), or the default.
+    /// <paramref name="collationId"/> is the type's <c>RDB$COLLATION_ID</c>, the number of its collation within
+    /// the character set <paramref name="characterSetId"/> — a domain's own, or a column's declared one — and is
+    /// resolved to its name through the context; number 0 is the binary collation, named after its set.
+    /// </summary>
+    /// <remarks>
+    /// The clause is left out only when the collation's name is the character set's
+    /// <see cref="CharacterSetRecord.DefaultCollationName"/>: that is what a declaration without
+    /// <c>COLLATE</c> gets when the statement is applied, and <c>ALTER CHARACTER SET … SET DEFAULT
+    /// COLLATION</c> changes it. The binary collation is the default only while nobody has — the script
+    /// applies that alter before any domain (<see cref="Phase.CharacterSet"/> comes before
+    /// <see cref="Phase.Domain"/>), so after it a binary-collated domain must say so, or it would come back
+    /// with the altered default. Where the default is not known nothing can be left out: the clause is written.
+    /// </remarks>
+    /// <param name="owner">Names the domain or the column in a failure's message; "a type" without one.</param>
+    /// <exception cref="InvalidOperationException">The collation or the character set is not in the context.</exception>
+    public static string? Collation(int? collationId, int characterSetId, DdlContext ctx, string? owner = null)
+    {
+        if (collationId is not int id)
+        {
+            return null;
+        }
+        var who = owner ?? "a type";
+        var set = ctx.CharacterSet(characterSetId)
+            ?? throw new InvalidOperationException($"{who} names character set {Num(characterSetId)}, which the snapshot does not have");
+        // Number 0 is named after its character set — also where the snapshot has no collation row for it.
+        var name = ctx.CollationById(id, characterSetId)?.Name
+            ?? (id == 0 ? set.Name : null)
+            ?? throw new InvalidOperationException(
+                $"{who} names collation {Num(id)} of character set {Num(characterSetId)}, which the snapshot does not have");
+        return set.DefaultCollationName is { Length: > 0 } defaultName && string.Equals(name, defaultName, StringComparison.Ordinal)
+            ? null
+            : " COLLATE " + Ident.Quote(name, ctx.IsKeyword);
     }
 
     // " [lower:upper, …]": the bounds of each dimension, in the order the record carries them.
