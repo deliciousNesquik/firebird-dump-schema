@@ -84,7 +84,7 @@ public sealed record ViewColumnRecord(string Name, int Position, string? Descrip
 /// <summary>A view — a row of <c>RDB$RELATIONS</c> with an <c>RDB$VIEW_BLR</c> — its columns with it.</summary>
 /// <param name="Name"><c>RDB$RELATION_NAME</c>.</param>
 /// <param name="Source"><c>RDB$VIEW_SOURCE</c>: the <c>SELECT</c>, as stored.</param>
-/// <param name="SqlSecurity"><c>RDB$SQL_SECURITY</c> (Firebird 4 and later): true <c>DEFINER</c>, false <c>INVOKER</c>; null when not declared, or on Firebird 3.</param>
+/// <param name="SqlSecurity"><c>RDB$SQL_SECURITY</c> of the relation row (Firebird 4 and later): true <c>DEFINER</c>, false <c>INVOKER</c>; null when not declared, or on Firebird 3. A view has no SQL SECURITY on Firebird 3 to 5 — <c>CREATE VIEW</c> takes no such clause — so this is null for a view there, and is never written (<see cref="ViewsPackagesTriggers.View"/>).</param>
 /// <param name="OwnerName"><c>RDB$OWNER_NAME</c>.</param>
 /// <param name="Description"><c>RDB$DESCRIPTION</c>.</param>
 /// <param name="SystemFlag"><c>RDB$SYSTEM_FLAG</c>; null means user-defined.</param>

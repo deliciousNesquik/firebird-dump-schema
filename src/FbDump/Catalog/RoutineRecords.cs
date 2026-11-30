@@ -10,7 +10,7 @@ namespace FbDump;
 /// <param name="Mechanism"><c>RDB$PARAMETER_MECHANISM</c>: null or 0 a direct type or a domain; 1 <c>TYPE OF DOMAIN</c> or <c>TYPE OF COLUMN</c>.</param>
 /// <param name="TypeOfRelationName"><c>RDB$RELATION_NAME</c> of a <c>TYPE OF COLUMN</c> parameter: the column's table.</param>
 /// <param name="TypeOfColumnName"><c>RDB$FIELD_NAME</c> of a <c>TYPE OF COLUMN</c> parameter: the column.</param>
-/// <param name="DefaultSource"><c>RDB$DEFAULT_SOURCE</c> without its leading <c>=</c> or <c>DEFAULT</c>; null for none. An input parameter's is written as <c>= default</c>.</param>
+/// <param name="DefaultSource"><c>RDB$DEFAULT_SOURCE</c> without its leading <c>=</c> or <c>DEFAULT</c>; null for none. In the header an input parameter's follows one <c>DEFAULT</c> keyword, whatever the declaration wrote (<see cref="Routines"/>).</param>
 /// <param name="NotNull">Whether <c>RDB$NULL_FLAG</c> is set.</param>
 /// <param name="CollationId"><c>RDB$COLLATION_ID</c> of the parameter, when it names a collation other than its character set's default.</param>
 /// <param name="Description"><c>RDB$DESCRIPTION</c>.</param>
@@ -43,7 +43,7 @@ public sealed record ProcedureRecord(string Name, string? Source, bool? SqlSecur
 
 /// <summary>An argument of a function — a legacy UDF's or a PSQL one's; the returned value is the argument at the function's <c>RDB$RETURN_ARGUMENT</c> position.</summary>
 /// <param name="FunctionName"><c>RDB$FUNCTION_NAME</c>.</param>
-/// <param name="Position"><c>RDB$ARGUMENT_POSITION</c>: 0 the returned value of a legacy UDF, 1 to n its parameters, −1 the returned value of a PSQL function.</param>
+/// <param name="Position"><c>RDB$ARGUMENT_POSITION</c>: 0 the returned value — a legacy UDF's, and a PSQL function's: live on Firebird 5.0.3 an unnamed row at 0, the position <see cref="FunctionRecord.ReturnArgument"/> names — and 1 to n the parameters.</param>
 /// <param name="Name"><c>RDB$ARGUMENT_NAME</c>; null for a legacy UDF's, which are not named.</param>
 /// <param name="Mechanism"><c>RDB$MECHANISM</c> of a legacy UDF's argument: 0 by value, 1 by reference, 2 by VMS descriptor, 3 by ISC descriptor, 4 by scalar array descriptor, 5 by reference with null; negative when the engine frees the returned value (<c>FREE_IT</c>).</param>
 /// <param name="Type">The type, from the domain's row in <c>RDB$FIELDS</c>; for a legacy UDF's argument, which has no domain, from the argument's own type columns — a <c>CSTRING</c> is type 40 there.</param>
@@ -54,7 +54,7 @@ public sealed record ProcedureRecord(string Name, string? Source, bool? SqlSecur
 /// <param name="TypeOfColumnName"><c>RDB$FIELD_NAME</c> of a <c>TYPE OF COLUMN</c> argument: the column.</param>
 /// <param name="DefaultSource"><c>RDB$DEFAULT_SOURCE</c> without its leading <c>=</c> or <c>DEFAULT</c>; null for none.</param>
 /// <param name="NotNull">Whether <c>RDB$NULL_FLAG</c> is set.</param>
-/// <param name="CollationId"><c>RDB$COLLATION_ID</c> of the argument, when it names a collation: 0 the character set's default — what a legacy UDF's <c>CSTRING</c> argument carries — and null none declared.</param>
+/// <param name="CollationId"><c>RDB$COLLATION_ID</c> of the argument: its own number, set by a <c>COLLATE</c> of its own and by nothing else — live, an argument declared on a collated domain carries none, though the domain's row, which is the argument's <see cref="Type"/>, carries the domain's. 0 is the character set's default, what a legacy UDF's <c>CSTRING</c> argument carries; null where no <c>COLLATE</c> was declared on the argument.</param>
 /// <param name="Description"><c>RDB$DESCRIPTION</c>.</param>
 public sealed record FunctionArgumentRecord(string FunctionName, int Position, string? Name, int? Mechanism, DataTypeInfo Type, string? DomainName,
     bool IsDomainUserDefined, int? ArgumentMechanism, string? TypeOfRelationName, string? TypeOfColumnName, string? DefaultSource, bool NotNull,
@@ -118,13 +118,13 @@ public sealed record PackageRecord(string Name, string? HeaderSource, string? Bo
 }
 
 /// <summary>
-/// A user trigger (<c>RDB$TRIGGERS</c>): on a table, on the database, or on DDL. The catalog keeps no
-/// owner for a trigger: a table trigger's is its relation's owner, which the DDL layer resolves from
-/// <see cref="RelationName"/> when it writes a <c>GRANTED BY</c>; a database or DDL trigger has none.
+/// A user trigger (<c>RDB$TRIGGERS</c>): on a table or a view, on the database, or on DDL. The catalog
+/// keeps no owner for a trigger, and none is needed: no privilege is granted on a trigger — it appears in
+/// <c>RDB$USER_PRIVILEGES</c> as a grantee only — so the DDL writes no grant for one.
 /// </summary>
 /// <param name="Name"><c>RDB$TRIGGER_NAME</c>.</param>
-/// <param name="RelationName"><c>RDB$RELATION_NAME</c>: the table a table trigger fires for; null for a database or DDL trigger.</param>
-/// <param name="TriggerType"><c>RDB$TRIGGER_TYPE</c>, the raw value.</param>
+/// <param name="RelationName"><c>RDB$RELATION_NAME</c>: the table or view a table trigger fires for; null for a database or DDL trigger.</param>
+/// <param name="TriggerType"><c>RDB$TRIGGER_TYPE</c>, the raw value: a table trigger's header is spelled from its slots, in the order the events were declared — the order the engine stores again (<see cref="TriggerTypes.DeclaredText"/>).</param>
 /// <param name="Events">What it fires on, decoded from the raw value.</param>
 /// <param name="Sequence"><c>RDB$TRIGGER_SEQUENCE</c>: its position among the triggers on the same event.</param>
 /// <param name="Active">Whether <c>RDB$TRIGGER_INACTIVE</c> is 0.</param>
