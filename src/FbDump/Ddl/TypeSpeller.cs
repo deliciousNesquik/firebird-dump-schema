@@ -29,8 +29,9 @@ namespace FbDump;
 /// <c>VARBINARY(n)</c> of Firebird 4 and later is a <c>CHAR(n)</c> or <c>VARCHAR(n)</c> in the OCTETS character
 /// set (<c>binary_character_type</c> of the grammar) and is spelled that way, which restores on Firebird 3
 /// too, where <c>BINARY(n)</c> does not exist.</item>
-/// <item><b>Collation.</b> <see cref="Collation"/> writes <c>COLLATE name</c> unless the collation is the
-/// character set's current default — and <c>ALTER CHARACTER SET … SET DEFAULT COLLATION</c> changes that.</item>
+/// <item><b>Collation.</b> <see cref="Collation"/> writes <c>COLLATE name</c> for a character type or a
+/// text BLOB (<see cref="TakesCollation"/>) unless the collation is the character set's current default —
+/// and <c>ALTER CHARACTER SET … SET DEFAULT COLLATION</c> changes that.</item>
 /// <item><b>BLOB.</b> Bare <c>BLOB</c> is what the engine makes of the word alone: sub-type 0, segment size 80
 /// and the database's character set (<c>blob_subtype</c> and <c>blob_segsize</c> of the grammar). Each clause —
 /// <c>SUB_TYPE n</c>, <c>SEGMENT SIZE n</c>, <c>CHARACTER SET x</c> — is written when the catalog says otherwise,
@@ -67,12 +68,27 @@ internal static class TypeSpeller
     /// <summary><c>RDB$FIELD_TYPE</c> of <c>BLOB</c>.</summary>
     public const int Blob = 261;
 
+    /// <summary><c>RDB$FIELD_SUB_TYPE</c> of a text BLOB: the one BLOB that is a character type — it has a character set, and a declaration of it may name a collation.</summary>
+    public const int TextBlobSubType = 1;
+
     // RDB$FIELD_SUB_TYPE of a scaled integer: 1 NUMERIC, 2 DECIMAL. Named for what they are: a bare
     // `Decimal` in a pattern is taken for the type System.Decimal.
     const int NumericSubType = 1, DecimalSubType = 2;
 
     // What the engine makes of the word BLOB alone.
     const int DefaultBlobSubType = 0, DefaultSegmentSize = 80;
+
+    /// <summary>
+    /// Whether a declaration of the type takes a <c>COLLATE</c> clause: the character types, and a text BLOB.
+    /// The grammar's <c>collate_clause</c> closes every column definition and every domain clause whatever
+    /// the type (<c>column_def</c>, <c>domain_clause</c>), and the catalog keeps the collation id of exactly
+    /// these: a text BLOB is given its character set and its collation, a binary BLOB neither
+    /// (<c>DdlNodes.epp</c>, where a blob of sub-type <c>isc_blob_text</c> is handed both). A collation
+    /// number on any other type is catalog garbage and is never resolved — the type has no character set
+    /// to resolve it in — so <see cref="Collation"/> is asked only of a type this says yes to.
+    /// </summary>
+    public static bool TakesCollation(DataTypeInfo type) =>
+        type.FieldType is Text or Varying || (type.FieldType == Blob && type.FieldSubType == TextBlobSubType);
 
     /// <summary>
     /// The type as a declaration spells it, arrays included. <paramref name="owner"/> names the domain, the

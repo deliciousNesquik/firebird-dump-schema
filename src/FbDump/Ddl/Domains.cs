@@ -58,9 +58,10 @@ public static class Domains
             }
             sb.Append(' ').Append(check);
         }
-        if (r.Type.FieldType is TypeSpeller.Text or TypeSpeller.Varying)
+        if (TypeSpeller.TakesCollation(r.Type))
         {
-            // The collation is the type's, within the character set Spell has already resolved.
+            // The collation is the type's, within the character set Spell has already resolved — a text
+            // BLOB's as well as a character type's.
             sb.Append(TypeSpeller.Collation(r.Type.CollationId, TypeSpeller.CharacterSet(r.Type, ctx, owner).Id, ctx, owner));
         }
 

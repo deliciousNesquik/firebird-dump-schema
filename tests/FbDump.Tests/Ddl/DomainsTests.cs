@@ -183,6 +183,24 @@ public class DomainsTests
     }
 
     [Fact]
+    public void A_text_blob_domain_carries_its_collation_too()
+    {
+        // A text BLOB — sub-type 1 — is what COLLATE follows as well as CHAR and VARCHAR: the grammar's
+        // collate_clause closes a domain clause whatever the type (parse.y domain_clause), and the catalog
+        // keeps the collation id of a text BLOB (DdlNodes.epp: a blob of subType isc_blob_text is given
+        // its character set and its collation id).
+        Assert.Equal([In(Path, "CREATE DOMAIN D AS BLOB SUB_TYPE 1 SEGMENT SIZE 100 COLLATE UNICODE_CI_AI", Phase.Domain)],
+            Domains.Domain(Domain(type: Type(261, 1, 8, segment: 100, charset: 4, collation: 4)), Context()));
+        // The set's default collation — number 0, the set's own — is left out as for any character type.
+        Assert.Equal([In(Path, "CREATE DOMAIN D AS BLOB SUB_TYPE 1", Phase.Domain)],
+            Domains.Domain(Domain(type: Type(261, 1, 8, segment: 80, charset: 4, collation: 0)), Context()));
+        // A binary BLOB carries no character set to resolve a collation in: a number in its collation
+        // column is catalog garbage, never asked for.
+        Assert.Equal([In(Path, "CREATE DOMAIN D AS BLOB", Phase.Domain)],
+            Domains.Domain(Domain(type: Type(261, 0, 8, collation: 4)), Context()));
+    }
+
+    [Fact]
     public void A_collation_is_left_out_only_when_it_is_the_character_sets_current_default()
     {
         // UTF8 with its default collation altered — ALTER CHARACTER SET UTF8 SET DEFAULT COLLATION
