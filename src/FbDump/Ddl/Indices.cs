@@ -12,9 +12,9 @@ namespace FbDump;
 /// <item>an expression index as <c>COMPUTED BY</c> the catalog's own expression, verbatim — the engine
 /// stores it with its parentheses, the same rule a computed column's source goes by (<see cref="Tables"/>);
 /// </item>
-/// <item>a partial index's (Firebird 5) condition as <c>WHERE</c> the catalog's own text, verbatim. A
-/// source that carries a <c>WHERE</c> of its own is a broken catalog, and fails with the index's name
-/// rather than doubling the keyword;</item>
+/// <item>a partial index's (Firebird 5) condition, the catalog's own text verbatim: the engine stores
+/// the whole <c>WHERE …</c> clause (live), and a source that lost its keyword gets ours — either way,
+/// exactly one <c>WHERE</c> is written, and <c>WHEREHOUSE</c> is a column, not a clause;</item>
 /// <item>UNIQUE and DESCENDING when the record says so — <c>ASCENDING</c> is the default and says
 /// nothing — in the grammar's order, after UNIQUE.</item>
 /// </list>
@@ -57,12 +57,7 @@ public static class Indices
         }
         if (r.ConditionSource?.Trim() is { Length: > 0 } condition)
         {
-            if (SaysWhere(condition))
-            {
-                throw new InvalidOperationException(
-                    $"{owner} has a condition that starts with the WHERE keyword: {Layout.Quote(condition)}");
-            }
-            sb.Append(" WHERE ").Append(condition);
+            sb.Append(' ').Append(SaysWhere(condition) ? condition : $"WHERE {condition}");
         }
 
         var artifacts = new List<Artifact> { new(path, sb.ToString(), Phase: Phase.Index) };
@@ -74,8 +69,9 @@ public static class Indices
         return artifacts;
     }
 
-    // Whether a stored condition is already a WHERE clause: the keyword, whatever its case, and then not
-    // another character of a name — a bare WHERE too, which no condition is.
+    // Whether a stored condition carries its own WHERE: the keyword, whatever its case, and then not
+    // another character of a name — WHEREHOUSE is a column, not a clause. Live, the engine stores the
+    // whole WHERE clause of a partial index; a source without its keyword gets ours.
     static bool SaysWhere(string condition) =>
         condition.StartsWith("WHERE", StringComparison.OrdinalIgnoreCase)
         && (condition.Length == "WHERE".Length

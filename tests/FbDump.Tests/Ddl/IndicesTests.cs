@@ -89,13 +89,17 @@ public class IndicesTests
     }
 
     [Fact]
-    public void A_condition_that_already_says_where_fails_naming_the_index()
+    public void A_condition_that_carries_its_own_where_is_emitted_verbatim()
     {
-        // The generator writes the WHERE; a source that carries one is a broken catalog, and a doubled
-        // keyword must not be written.
-        var error = Assert.Throws<InvalidOperationException>(() =>
+        // Live (Firebird 5.0.3): RDB$CONDITION_SOURCE of a partial index is the whole WHERE clause —
+        // it is written as it is, and no keyword is doubled. A source the engine kept without its
+        // keyword still gets ours, and WHEREHOUSE is a column, not a clause.
+        Assert.Equal([In(Path, "CREATE INDEX IX_T ON T (A) WHERE A > 0", Phase.Index)],
             Indices.Index(Index(segments: ["A"], condition: "WHERE A > 0"), Context()));
-        Assert.Equal("index IX_T of table T has a condition that starts with the WHERE keyword: \"WHERE A > 0\"", error.Message);
+        Assert.Equal([In(Path, "CREATE INDEX IX_T ON T (A) where A IS NOT NULL", Phase.Index)],
+            Indices.Index(Index(segments: ["A"], condition: "where A IS NOT NULL"), Context()));
+        Assert.Equal([In(Path, "CREATE INDEX IX_T ON T (A) WHERE WHEREHOUSE > 0", Phase.Index)],
+            Indices.Index(Index(segments: ["A"], condition: "WHEREHOUSE > 0"), Context()));
     }
 
     // ---- the state and the comment ----
