@@ -53,8 +53,9 @@ public class RoutinesTests
             @default, notNull, collation, description);
 
     // The returned value: the argument at position 0, unnamed — the shape of a live Firebird 5.
-    static FunctionArgumentRecord Ret(DataTypeInfo type, bool notNull = false, int position = 0, int? collation = null, string? @default = null) =>
-        Arg(null, position, type, @default: @default, notNull: notNull, collation: collation);
+    static FunctionArgumentRecord Ret(DataTypeInfo type, bool notNull = false, int position = 0, int? collation = null, string? @default = null,
+        string? description = null) =>
+        Arg(null, position, type, @default: @default, notNull: notNull, collation: collation, description: description);
 
     static FunctionRecord Function(string name = "F", FunctionArgumentRecord[]? arguments = null, string? source = "BEGIN END",
         bool deterministic = false, bool? security = null, string? engine = null, string? entrypoint = null,
@@ -131,6 +132,8 @@ public class RoutinesTests
     [InlineData("  BEGIN END\n", "BEGIN END")]                            // the blanks around the source are not the body's
     [InlineData("/* AS */ BEGIN END", "/* AS */ BEGIN END")]              // the keyword is the first word, not the first letters
     [InlineData("ASSEMBLE BEGIN END", "ASSEMBLE BEGIN END")]              // … and a word boundary ends it
+    [InlineData("AS\r\nBEGIN END", "BEGIN END")]                          // the keyword, a CRLF, the body: stripped all the same
+    [InlineData("AS\rBEGIN END", "BEGIN END")]                            // … and with a lone CR
     public void The_body_is_the_source_as_stored_less_one_leading_as_keyword(string source, string body)
     {
         // Live, Firebird 5.0.3 (tools/live-check/phase2-live-facts.md §6.1): a procedure's and a function's
@@ -156,6 +159,33 @@ public class RoutinesTests
         const string body = "BEGIN\n  X = 'it''s -- not a comment'; -- a comment\n  Y = 'a;b';\nEND";
         Assert.Equal([Psql(ProcPath, "CREATE OR ALTER PROCEDURE P\nAS\n" + body, Phase.Routine)],
             Routines.Procedure(Proc(source: body), Context()));
+    }
+
+    [Fact]
+    public void A_body_s_carriage_returns_are_written_as_line_feeds()
+    {
+        // No \r in anything fb-dump writes (AGENTS.md). A source stored from a script written on Windows
+        // keeps its CRs in the catalog; they are the line breaks of the author's editor, not of the body,
+        // so a CRLF and a lone CR come out as LF. What is written instead of them is the body's own
+        // otherwise: nothing else in the source changes.
+        const string expected = "CREATE OR ALTER PROCEDURE P\nAS\nBEGIN\n  B = A;\nEND";
+        Assert.Equal([Psql(ProcPath, expected, Phase.Routine)],
+            Routines.Procedure(Proc(source: "BEGIN\r\n  B = A;\r\nEND"), Context()));
+        Assert.Equal([Psql(ProcPath, expected, Phase.Routine)],
+            Routines.Procedure(Proc(source: "BEGIN\r  B = A;\rEND"), Context()));
+        Assert.Equal([Psql(ProcPath, expected, Phase.Routine)],
+            Routines.Procedure(Proc(source: "BEGIN\r\n  B = A;\nEND"), Context()));
+        Assert.Equal([Psql(FuncPath, "CREATE OR ALTER FUNCTION F\nRETURNS INTEGER\nAS\nBEGIN\n    RETURN 1;\nEND", Phase.Routine)],
+            Routines.Function(Function(source: "BEGIN\r\n    RETURN 1;\nEND"), Context()));
+        // The body string of an external routine is the same catalog column, through the other clause.
+        var external = Proc(source: "line 1;\r\nline 2;\r", engine: "JAVA", entrypoint: "m!e");
+        Assert.Equal([Psql(ProcPath, "CREATE OR ALTER PROCEDURE P\nEXTERNAL NAME 'm!e'\nENGINE JAVA AS 'line 1;\nline 2;'", Phase.RoutineStub)],
+            Routines.Procedure(external, Context()));
+        Assert.All(
+            Routines.Procedure(Proc(source: "BEGIN\r\n  B = A;\r\nEND", description: "d"), Context(stubs: true))
+                .Concat(Routines.Procedure(external, Context()))
+                .Concat(Routines.Function(Function(source: "BEGIN\r\n  RETURN 1;\rEND"), Context())),
+            a => Assert.DoesNotContain("\r", a.Sql));
     }
 
     // ---- the parameters ----
@@ -212,16 +242,18 @@ public class RoutinesTests
     {
         // input_proc_parameter: column_domain_or_non_array_type collate_clause default_par_opt, and NOT
         // NULL closes domain_or_non_array_type (parse.y 5.0.3) — not a column's order, where the default
-        // comes before NOT NULL. The same for an argument declared with a domain or TYPE OF.
+        // comes before NOT NULL. The same for an argument declared with a domain or TYPE OF. The
+        // parameters without a default come first, as the engine requires of a list (live: "parameter
+        // defaults last") — a defaulted row before a plain one is no header a catalog can hold.
         var procedure = Proc(inputs:
         [
             Param("A_NN", notNull: true),
-            Param("A_NAME", 1, Varchar(40), collation: 4, notNull: true, @default: "NULL"),
-            Param("A_DOM", 2, domain: "LC_DOM_INT", domainUserDefined: true, notNull: true, @default: "3"),
-            Param("A_TOC", 3, mechanism: 1, typeOfRelation: "LC_CHILD", typeOfColumn: "QTY", notNull: true),
+            Param("A_TOC", 1, mechanism: 1, typeOfRelation: "LC_CHILD", typeOfColumn: "QTY", notNull: true),
+            Param("A_NAME", 2, Varchar(40), collation: 4, notNull: true, @default: "NULL"),
+            Param("A_DOM", 3, domain: "LC_DOM_INT", domainUserDefined: true, notNull: true, @default: "3"),
         ]);
         Assert.Equal(
-            [Psql(ProcPath, "CREATE OR ALTER PROCEDURE P (A_NN INTEGER NOT NULL, A_NAME VARCHAR(40) NOT NULL COLLATE UNICODE_CI_AI DEFAULT NULL, A_DOM LC_DOM_INT NOT NULL DEFAULT 3, A_TOC TYPE OF COLUMN LC_CHILD.QTY NOT NULL)\nAS\nBEGIN END", Phase.Routine)],
+            [Psql(ProcPath, "CREATE OR ALTER PROCEDURE P (A_NN INTEGER NOT NULL, A_TOC TYPE OF COLUMN LC_CHILD.QTY NOT NULL, A_NAME VARCHAR(40) NOT NULL COLLATE UNICODE_CI_AI DEFAULT NULL, A_DOM LC_DOM_INT NOT NULL DEFAULT 3)\nAS\nBEGIN END", Phase.Routine)],
             Routines.Procedure(procedure, Context()));
     }
 
@@ -242,14 +274,20 @@ public class RoutinesTests
     }
 
     [Fact]
-    public void A_domain_parameter_that_names_a_collation_writes_it_after_the_domain_name()
+    public void A_domain_parameter_writes_only_the_collation_declared_on_it()
     {
-        // Live: a parameter declared on a collated domain carries the domain's collation number — a
-        // column's is NULL unless it declares one, a parameter's is not — and the clause follows the
-        // domain name, where the grammar's collate_clause takes it.
-        var procedure = Proc(inputs: [Param("A_DOMTYPE", type: Varchar(40), collation: 4, domain: "LC_DOM_STR", domainUserDefined: true)]);
+        // Live, the seed's A_DOMTYPE LC_DOM_STR on a domain declared COLLATE UNICODE_CI_AI (wave-dump.txt):
+        // the parameter's own RDB$COLLATION_ID is NULL — as a column's is, it is set by a COLLATE of its own
+        // and by nothing else — while the domain's row, which is the parameter's Type, carries 4. So the
+        // domain's collation is not the parameter's to write: nothing for A_DOMTYPE, and the name after
+        // the domain name where a COLLATE was declared on the parameter, which is where the grammar's
+        // collate_clause takes it. (The declared case is by the grammar; the seed has none.)
+        var inherited = Proc(inputs: [Param("A_DOMTYPE", type: Varchar(40, collation: 4), domain: "LC_DOM_STR", domainUserDefined: true)]);
+        Assert.Equal([Psql(ProcPath, "CREATE OR ALTER PROCEDURE P (A_DOMTYPE LC_DOM_STR)\nAS\nBEGIN END", Phase.Routine)],
+            Routines.Procedure(inherited, Context()));
+        var declared = Proc(inputs: [Param("A_DOMTYPE", type: Varchar(40, collation: 4), collation: 4, domain: "LC_DOM_STR", domainUserDefined: true)]);
         Assert.Equal([Psql(ProcPath, "CREATE OR ALTER PROCEDURE P (A_DOMTYPE LC_DOM_STR COLLATE UNICODE_CI_AI)\nAS\nBEGIN END", Phase.Routine)],
-            Routines.Procedure(procedure, Context()));
+            Routines.Procedure(declared, Context()));
     }
 
     [Fact]
@@ -342,6 +380,19 @@ public class RoutinesTests
             Routines.Procedure(Proc(source: null, engine: "UDR"), Context()));
         Assert.Equal([Psql(ProcPath, "CREATE OR ALTER PROCEDURE P\nEXTERNAL ENGINE UDR", Phase.RoutineStub)],
             Routines.Procedure(Proc(source: null, engine: "UDR", entrypoint: "  "), Context()));
+    }
+
+    [Fact]
+    public void An_external_routine_whose_engine_name_is_blank_fails_naming_it()
+    {
+        // A routine is external when its engine name is not empty — blanks included — and the engine is
+        // written as a bare symbol: a name of blanks would end the clause in ENGINE with nothing after it.
+        var procedure = Assert.Throws<InvalidOperationException>(() =>
+            Routines.Procedure(Proc(source: null, engine: "  ", entrypoint: "e!p"), Context()));
+        Assert.Equal("procedure P is an external routine whose engine the catalog does not name", procedure.Message);
+        var function = Assert.Throws<InvalidOperationException>(() =>
+            Routines.Function(Function(source: null, engine: "\t", entrypoint: "e!p"), Context()));
+        Assert.Equal("function F is an external routine whose engine the catalog does not name", function.Message);
     }
 
     [Fact]
@@ -583,9 +634,10 @@ public class RoutinesTests
     [Fact]
     public void An_argument_declared_with_a_domain_is_written_by_that_domains_name()
     {
-        // The seed's LC_FN_DOM, live.
-        var function = Function(arguments: [Ret(Varchar(40)), Arg("A", 1, Varchar(40), collation: 4, domain: "LC_DOM_STR", domainUserDefined: true)]);
-        Assert.Equal([Psql(FuncPath, "CREATE OR ALTER FUNCTION F (A LC_DOM_STR COLLATE UNICODE_CI_AI)\nRETURNS VARCHAR(40)\nAS\nBEGIN END", Phase.Routine)],
+        // The seed's LC_FN_DOM, live: the domain is collated, and the argument — which declares no COLLATE
+        // of its own, its RDB$COLLATION_ID NULL — is written by the domain's name alone.
+        var function = Function(arguments: [Ret(Varchar(40)), Arg("A", 1, Varchar(40, collation: 4), domain: "LC_DOM_STR", domainUserDefined: true)]);
+        Assert.Equal([Psql(FuncPath, "CREATE OR ALTER FUNCTION F (A LC_DOM_STR)\nRETURNS VARCHAR(40)\nAS\nBEGIN END", Phase.Routine)],
             Routines.Function(function, Context()));
     }
 
@@ -625,18 +677,33 @@ public class RoutinesTests
     }
 
     [Fact]
-    public void The_function_s_comment_is_comment_on_function_and_an_argument_takes_none()
+    public void The_function_s_comment_and_its_described_arguments_come_after_the_body()
     {
-        // A function argument has no COMMENT ON of its own on Firebird 5 — the seed's `COMMENT ON
-        // PARAMETER LC_FN_DOUBLE.A` is refused — so a description on an argument row is not written.
-        var function = Function(arguments: [Ret(Integer()), Arg("A", 1, description: "not writable")], description: "twice its argument");
+        // The function's own comment first, then one per described argument, in order, as COMMENT ON
+        // PARAMETER — the statement the engine takes for a function's argument as for a procedure's
+        // parameter: CommentOnNode::checkPermission looks the function up in RDB$FUNCTION_ARGUMENTS
+        // before the procedure (DdlNodes.epp, 5.0.3), and the text is stored in that row's description.
+        // (The seed's "a function argument takes no COMMENT ON" note came from `COMMENT ON FUNCTION f
+        // ARGUMENT a`, a form the grammar does not have.) The returned value is a row too, found by its
+        // position whatever its row's name: it is no parameter to name in a comment — the engine would
+        // refuse the name, or find an argument of that name — so a description on its row is not written.
+        var function = Function(
+            arguments:
+            [
+                Arg("RESULT", 0, Integer(), description: "the returned"),
+                Arg("A", 1, description: "the factor"), Arg("B", 2), Arg("C", 3, description: "it's\noptional"),
+            ],
+            description: "twice its argument");
         Assert.Equal(
         [
-            Psql(FuncPath, "CREATE OR ALTER FUNCTION F (A INTEGER)\nRETURNS INTEGER\nAS\nBEGIN END", Phase.Routine),
+            Psql(FuncPath, "CREATE OR ALTER FUNCTION F (A INTEGER, B INTEGER, C INTEGER)\nRETURNS INTEGER\nAS\nBEGIN END", Phase.Routine),
             In(FuncPath, "COMMENT ON FUNCTION F IS 'twice its argument'", Phase.Comment),
+            In(FuncPath, "COMMENT ON PARAMETER F.A IS 'the factor'", Phase.Comment),
+            In(FuncPath, "COMMENT ON PARAMETER F.C IS 'it''s\noptional'", Phase.Comment),
         ], Routines.Function(function, Context()));
+        // Nothing described: nothing to comment on.
         Assert.Equal([Psql(FuncPath, "CREATE OR ALTER FUNCTION F (A INTEGER)\nRETURNS INTEGER\nAS\nBEGIN END", Phase.Routine)],
-            Routines.Function(Function(arguments: [Ret(Integer()), Arg("A", 1, description: "not writable")]), Context()));
+            Routines.Function(Function(arguments: [Ret(Integer()), Arg("A", 1)]), Context()));
     }
 
     // ---- the external-engine function ----
@@ -686,13 +753,15 @@ public class RoutinesTests
     }
 
     [Fact]
-    public void An_external_function_s_comment_follows_its_create()
+    public void An_external_function_s_comment_and_its_described_arguments_follow_its_create()
     {
-        var function = Function(source: null, engine: "UDR", entrypoint: "m!e", description: "a fraction");
+        var function = Function(source: null, engine: "UDR", entrypoint: "m!e", description: "a fraction",
+            arguments: [Ret(Integer()), Arg("VAL", 1, description: "the value")]);
         Assert.Equal(
         [
-            Psql(FuncPath, "CREATE OR ALTER FUNCTION F\nRETURNS INTEGER\nEXTERNAL NAME 'm!e'\nENGINE UDR", Phase.RoutineStub),
+            Psql(FuncPath, "CREATE OR ALTER FUNCTION F (VAL INTEGER)\nRETURNS INTEGER\nEXTERNAL NAME 'm!e'\nENGINE UDR", Phase.RoutineStub),
             In(FuncPath, "COMMENT ON FUNCTION F IS 'a fraction'", Phase.Comment),
+            In(FuncPath, "COMMENT ON PARAMETER F.VAL IS 'the value'", Phase.Comment),
         ], Routines.Function(function, Context()));
     }
 
@@ -723,13 +792,14 @@ public class RoutinesTests
     // ---- the function names ----
 
     [Fact]
-    public void A_keyword_function_or_argument_name_is_quoted_and_the_comment_with_it()
+    public void A_keyword_function_or_argument_name_is_quoted_and_the_comments_with_it()
     {
-        var function = Function(name: "SESSION", arguments: [Ret(Integer()), Arg("ORDER", 1)], description: "a keyword for both");
+        var function = Function(name: "SESSION", arguments: [Ret(Integer()), Arg("ORDER", 1, description: "the order")], description: "a keyword for both");
         Assert.Equal(
         [
             Psql(FuncPathOf("SESSION"), "CREATE OR ALTER FUNCTION \"SESSION\" (\"ORDER\" INTEGER)\nRETURNS INTEGER\nAS\nBEGIN END", Phase.Routine),
             In(FuncPathOf("SESSION"), "COMMENT ON FUNCTION \"SESSION\" IS 'a keyword for both'", Phase.Comment),
+            In(FuncPathOf("SESSION"), "COMMENT ON PARAMETER \"SESSION\".\"ORDER\" IS 'the order'", Phase.Comment),
         ], Routines.Function(function, Context()));
     }
 

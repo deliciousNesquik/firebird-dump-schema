@@ -28,8 +28,10 @@ namespace FbDump;
 /// where the record says so (mechanism 1) — never <c>TYPE OF DOMAIN</c>: the grammar's <c>domain_type</c>
 /// has no such production, DOMAIN being a non-reserved word it would read as the name; else the type
 /// spelled out (<see cref="TypeSpeller"/>). COLLATE is asked of the types that take one, by the rule every
-/// type goes by: a parameter declared on a collated domain carries the domain's number (live) and writes
-/// it after the domain name, where <c>collate_clause</c> takes it. The default is the catalog's stripped
+/// type goes by, of the parameter's own number — which, like a column's, is set by a COLLATE of its own
+/// and by nothing else: live, a parameter declared on a collated domain carries none, though the
+/// domain's row, which is the parameter's type, carries the domain's. Where one was declared it follows
+/// the domain name or the type, where <c>collate_clause</c> takes it. The default is the catalog's stripped
 /// source (<see cref="CatalogText.Default"/>): <c>= 3</c> and <c>DEFAULT NULL</c> arrive as <c>3</c> and
 /// <c>NULL</c>, and one keyword is written for them all. An output parameter and a returned value take no
 /// default (<c>output_proc_parameter</c>; a return type).</item>
@@ -41,33 +43,39 @@ namespace FbDump;
 /// and a function's source carry none — <c>makeParseStr</c> starts at the first token of the body,
 /// <c>BEGIN</c> or a <c>DECLARE</c> — while a trigger's begins with its own; the strip is for a source that
 /// has one, and for one only: the keyword ends at a word boundary, so a body may begin with a comment
-/// whose first letters are AS. PSQL text, not a literal: nothing in it is escaped or spelled again. A PSQL
-/// routine without a source fails — the body is the one thing only the catalog has, and a bare header is
+/// whose first letters are AS. PSQL text, not a literal: nothing in it is escaped or spelled again — but
+/// its line breaks are made ours (<see cref="LineFeeds"/>): no <c>\r</c> is written. A PSQL routine
+/// without a source fails — the body is the one thing only the catalog has, and a bare header is
 /// refused.</item>
 /// <item><b>An external-engine routine</b> (<see cref="ProcedureRecord.IsExternal"/>, a UDR's) has a header
 /// and no PSQL body: <c>…\nEXTERNAL NAME 'entry'\nENGINE engine[ AS 'body']</c> —
 /// <c>external_procedure_clause: procedure_clause_start external_clause external_body_clause_opt</c>. The
-/// entry point is a literal and the engine a bare name (<c>valid_symbol_name</c>); <c>EXTERNAL ENGINE engine</c>
-/// where no entry point is stored — an empty name would be another declaration; and the body string — what
-/// an engine that needs one is given, a UDR routine's NULL — a literal after the engine. Its clause takes
+/// entry point is a literal and the engine a bare name (<c>valid_symbol_name</c>) — a name of blanks
+/// fails, for the clause would end in ENGINE with nothing after it; <c>EXTERNAL ENGINE engine</c> where
+/// no entry point is stored — an empty name would be another declaration; and the body string — what an
+/// engine that needs one is given, a UDR routine's NULL — a literal after the engine, its line breaks
+/// made ours as a body's are. Its clause takes
 /// no SQL SECURITY, and it is never stubbed: its create is a header already, so it is written once, in
 /// <see cref="Phase.RoutineStub"/> — where a view or a routine written later already finds it.</item>
 /// <item><b>Stubs.</b> Where <see cref="DdlContext.Stubs"/> is on, every PSQL routine gets its header once
 /// more first, with <c>BEGIN END</c> for a body (<see cref="Phase.RoutineStub"/>): a CHECK, a view or a
 /// routine's body may call it, and the real body follows in <see cref="Phase.Routine"/> — the same CREATE
 /// OR ALTER said again, with the source in it.</item>
-/// <item><b>Comments</b> come after the definitions (<see cref="Phase.Comment"/>): the procedure's own,
-/// then <c>COMMENT ON PARAMETER p.a</c> per described parameter, the inputs before the outputs; and the
-/// function's own — a function argument takes no COMMENT ON in Firebird 5 (live), so a description on an
-/// argument row is not written.</item>
+/// <item><b>Comments</b> come after the definitions (<see cref="Phase.Comment"/>): the routine's own, then
+/// <c>COMMENT ON PARAMETER r.a</c> per described parameter — a procedure's inputs before its outputs, a
+/// function's arguments in their order. <c>COMMENT ON PARAMETER</c> is the engine's way for a function's
+/// argument as much as for a procedure's parameter: <c>CommentOnNode::checkPermission</c>
+/// (<c>DdlNodes.epp</c>, 5.0.3) looks the function up in <c>RDB$FUNCTION_ARGUMENTS</c> before the
+/// procedure, and the text lands in that row's description.</item>
 /// <item>Every create is a PSQL statement (<see cref="Artifact.Psql"/>): the renderer wraps it in a SET TERM
 /// block, with a body or without — the stub and the external header have no semicolon of their own, and
 /// share one block with the bodies around them either way. The owner is not written: the grants layer has
 /// it.</item>
 /// </list>
 /// What cannot be spelled — a type or a collation the snapshot cannot resolve, a parameter whose
-/// declaration the record does not name, a return argument the catalog has no row for, a field no
-/// declaration makes — fails with the routine's name and the parameter's, as every generator's does.
+/// declaration the record does not name, a return argument the catalog has no row for, an external
+/// routine that names no engine, a field no declaration makes — fails with the routine's name and the
+/// parameter's, as every generator's does.
 /// </summary>
 public static class Routines
 {
@@ -184,6 +192,19 @@ public static class Routines
         var artifacts = new List<Artifact>();
         AppendCreate(artifacts, path, header.ToString(), r.IsExternal, r.Source, r.Entrypoint, r.EngineName, ctx, owner);
         Comments.Append(artifacts, path, "FUNCTION", name, r.Description);
+        // COMMENT ON PARAMETER names a function's argument as it does a procedure's parameter: the engine
+        // looks the function up in RDB$FUNCTION_ARGUMENTS before the procedure (CommentOnNode::
+        // checkPermission, DdlNodes.epp) and stores the text in that row. The returned value is found by
+        // its position, whatever its row's name: it is no parameter to name in a comment, and a
+        // description on its row is not written.
+        foreach (var argument in r.Arguments)
+        {
+            // Every argument at 1 or more was named above, or the routine failed; the returned value is at 0.
+            if (argument.Position >= 1 && argument.Name is { } parameterName)
+            {
+                Comments.Append(artifacts, path, "PARAMETER", $"{name}.{Ident.Quote(parameterName, ctx.IsKeyword)}", argument.Description);
+            }
+        }
         return artifacts;
     }
 
@@ -236,11 +257,18 @@ public static class Routines
         }
         if (external)
         {
-            var create = new StringBuilder(header).Append('\n').Append(External(entrypoint, engine ?? ""));
-            // external_body_clause_opt: AS string — what an engine that needs a body text is given.
+            // The engine is a bare symbol after ENGINE (valid_symbol_name): a name of blanks — a routine is
+            // external when its engine name is not empty — would end the clause with nothing after it.
+            if (Named(engine) is not { } named)
+            {
+                throw new InvalidOperationException($"{owner} is an external routine whose engine the catalog does not name");
+            }
+            var create = new StringBuilder(header).Append('\n').Append(External(entrypoint, named));
+            // external_body_clause_opt: AS string — what an engine that needs a body text is given. It is
+            // the same catalog column as a PSQL body, and its line breaks are made ours the same way.
             if (Named(source) is { } text)
             {
-                create.Append($" {AsKeyword} ").Append(Literal.Quote(text));
+                create.Append($" {AsKeyword} ").Append(Literal.Quote(LineFeeds(text)));
             }
             artifacts.Add(new Artifact(path, create.ToString(), Psql: true, Phase: Phase.RoutineStub));
             return;
@@ -256,8 +284,8 @@ public static class Routines
             ? $"EXTERNAL NAME {Literal.Quote(named)}\nENGINE {engine}"
             : $"EXTERNAL ENGINE {engine}";
 
-    // The body of a PSQL routine: the source as stored, trimmed, without one leading AS keyword and the
-    // blanks after it; null where nothing is left.
+    // The body of a PSQL routine: the source as stored, trimmed, its line breaks made ours, without one
+    // leading AS keyword and the blanks after it; null where nothing is left.
     static string? Body(string? source)
     {
         var text = source?.Trim();
@@ -265,12 +293,22 @@ public static class Routines
         {
             return null;
         }
+        text = LineFeeds(text);
         if (SaysAs(text))
         {
             text = text[AsKeyword.Length..].TrimStart();
         }
         return text is { Length: > 0 } body ? body : null;
     }
+
+    /// <summary>
+    /// The text with its line breaks made ours: a CRLF and a lone CR become LF, and no <c>\r</c> is written
+    /// whatever editor the script the engine stored was written in. The breaks belong to the author's
+    /// platform, not to the text: made one here, two dumps of one database compare equal at the artifact,
+    /// which is where the round-trip is judged — a normalization at the writer would let a CR-sourced dump
+    /// and an LF-sourced one differ with nothing to see it.
+    /// </summary>
+    static string LineFeeds(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
 
     // Whether the text begins with the keyword AS, whatever its case — and not another letter of a word.
     static bool SaysAs(string text) =>
