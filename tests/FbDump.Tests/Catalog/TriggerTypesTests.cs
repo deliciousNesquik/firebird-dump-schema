@@ -58,6 +58,40 @@ public class TriggerTypesTests
         Assert.Throws<InvalidOperationException>(() => TriggerTypes.Decode(type));
     }
 
+    // -- the phrase a trigger header is written with --
+
+    [Theory]
+    [InlineData(1, "BEFORE INSERT")]
+    [InlineData(4, "AFTER UPDATE")]
+    [InlineData(17, "BEFORE INSERT OR UPDATE")]
+    [InlineData(11, "BEFORE UPDATE OR INSERT")]
+    [InlineData(12, "AFTER UPDATE OR INSERT")]
+    [InlineData(13, "BEFORE DELETE OR INSERT")]
+    [InlineData(21, "BEFORE DELETE OR UPDATE")]
+    [InlineData(53, "BEFORE DELETE OR UPDATE OR INSERT")]
+    [InlineData(77, "BEFORE DELETE OR INSERT OR UPDATE")]
+    [InlineData(114, "AFTER INSERT OR UPDATE OR DELETE")]
+    public void A_table_trigger_s_header_is_spelled_in_the_order_the_slots_keep(long type, string text)
+    {
+        // The slots hold the events as they were declared, and the engine stores the same value again for
+        // a header written in that order (live, 5.0.3: each of these declarations stored this number).
+        // Text has one fixed order — the same for 17 and for 11 — and a header in it would make another
+        // stored type of an UPDATE OR INSERT trigger: the same events, another catalog value.
+        Assert.Equal(text, TriggerTypes.DeclaredText(type));
+    }
+
+    [Fact]
+    public void A_database_or_ddl_trigger_s_header_is_the_decoded_text()
+    {
+        // Not slotted: one order only.
+        Assert.Equal("ON TRANSACTION START", TriggerTypes.DeclaredText(8194));
+        Assert.Equal("BEFORE CREATE TABLE OR ALTER TABLE", TriggerTypes.DeclaredText(16384 | (1 << 1) | (1 << 2)));
+        Assert.Equal("AFTER ANY DDL STATEMENT", TriggerTypes.DeclaredText(16384 | 1 | (long)TriggerTypes.AnyDdl));
+        // An event this tool does not know is named as the decode names it — never dropped — for the
+        // caller to refuse the header.
+        Assert.Equal("ON <unknown database event 7>", TriggerTypes.DeclaredText(8192 | 7));
+    }
+
     // -- database triggers --
 
     [Theory]

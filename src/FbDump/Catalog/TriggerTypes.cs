@@ -88,16 +88,18 @@ public enum DdlEvents : long
 /// <summary>
 /// What a trigger fires on, decoded from its <c>RDB$TRIGGER_TYPE</c>: the kind (<see cref="Kind"/>), the
 /// time (<see cref="After"/> — before or after the event; a database trigger has none), the events as
-/// flags, and <see cref="Text"/>, the phrase a trigger header is written with: <c>BEFORE INSERT OR
-/// UPDATE</c>, <c>ON CONNECT</c>, <c>AFTER CREATE TABLE OR DROP VIEW</c>. An event this tool does not
-/// know — a newer engine's — is carried and named <c>&lt;unknown … event N&gt;</c>, never dropped.
+/// flags, and <see cref="Text"/>, a phrase for the trigger header: <c>BEFORE INSERT OR UPDATE</c>,
+/// <c>ON CONNECT</c>, <c>AFTER CREATE TABLE OR DROP VIEW</c> — a table trigger's events always in the one
+/// order, INSERT, UPDATE, DELETE, whatever order the slots keep them in; the order they were declared in
+/// is <see cref="TriggerTypes.DeclaredText"/>'s, and is the one a header is written with. An event this
+/// tool does not know — a newer engine's — is carried and named <c>&lt;unknown … event N&gt;</c>, never dropped.
 /// </summary>
 /// <param name="Kind">Whether the trigger is on a table, the database, or DDL.</param>
 /// <param name="After">After the event rather than before; false for a database trigger.</param>
 /// <param name="Dml">The events of a table trigger.</param>
 /// <param name="Database">The event of a database trigger; null for another kind, or for one this tool does not know.</param>
 /// <param name="Ddl">The DDL statements of a DDL trigger, one flag each, in the catalog's own bits.</param>
-/// <param name="Text">The phrase of the trigger header.</param>
+/// <param name="Text">The phrase of the trigger header, a table trigger's events in the order INSERT, UPDATE, DELETE.</param>
 public sealed record TriggerEvents(TriggerKind Kind, bool After, DmlEvents Dml, DatabaseTriggerEvent? Database, DdlEvents Ddl, string Text);
 
 /// <summary>
@@ -177,6 +179,37 @@ public static class TriggerTypes
         _ => throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"RDB$TRIGGER_TYPE {type} names no kind of trigger")),
     };
 
+    /// <summary>
+    /// The phrase a trigger header is written with — a table trigger's events in the order they were
+    /// declared in, which is the order the slots of <paramref name="type"/> keep and the one the engine
+    /// stores again for a header written in it. <see cref="Decode"/>'s <see cref="TriggerEvents.Text"/>
+    /// has the events always INSERT, UPDATE, DELETE — <c>BEFORE INSERT OR UPDATE</c> for 17 and for 11
+    /// alike — and a header in that order would store 17 for a trigger declared <c>UPDATE OR INSERT</c>
+    /// (11): the same events, another catalog value. A database or DDL trigger has one order only, and is
+    /// spelled as the decoded text.
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><paramref name="type"/> is not a trigger type the engine could have stored.</exception>
+    public static string DeclaredText(long type)
+    {
+        var decoded = Decode(type);
+        if (decoded.Kind != TriggerKind.Dml)
+        {
+            return decoded.Text;
+        }
+        // The stored value is the slots minus one: adding one gives them back, the first at bit 1.
+        var slots = type + 1;
+        var names = new List<string>(3);
+        for (var slot = 1; slot <= 3; slot++)
+        {
+            var code = Event((slots >> (slot * 2 - 1)) & 3);
+            if (code != DmlEvents.None)
+            {
+                names.Add(Name(code));
+            }
+        }
+        return $"{Time(decoded.After)} {string.Join(" OR ", names)}";
+    }
+
     static TriggerEvents Table(long type)
     {
         var after = (type & 1) == 0;
@@ -198,24 +231,33 @@ public static class TriggerTypes
         _ => DmlEvents.None,
     };
 
-    // The events in the order they are written, whatever slots they came from.
+    // The events in the order they are written — INSERT, UPDATE, DELETE — whatever slots they came from.
     static string Join(DmlEvents events)
     {
         var names = new List<string>(3);
         if (events.HasFlag(DmlEvents.Insert))
         {
-            names.Add("INSERT");
+            names.Add(Name(DmlEvents.Insert));
         }
         if (events.HasFlag(DmlEvents.Update))
         {
-            names.Add("UPDATE");
+            names.Add(Name(DmlEvents.Update));
         }
         if (events.HasFlag(DmlEvents.Delete))
         {
-            names.Add("DELETE");
+            names.Add(Name(DmlEvents.Delete));
         }
         return string.Join(" OR ", names);
     }
+
+    // An event as the header writes it.
+    static string Name(DmlEvents @event) => @event switch
+    {
+        DmlEvents.Insert => "INSERT",
+        DmlEvents.Update => "UPDATE",
+        DmlEvents.Delete => "DELETE",
+        _ => throw new ArgumentOutOfRangeException(nameof(@event)),
+    };
 
     static TriggerEvents Database(long type)
     {

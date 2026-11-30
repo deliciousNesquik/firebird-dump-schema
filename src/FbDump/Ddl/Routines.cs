@@ -44,7 +44,7 @@ namespace FbDump;
 /// <c>BEGIN</c> or a <c>DECLARE</c> — while a trigger's begins with its own; the strip is for a source that
 /// has one, and for one only: the keyword ends at a word boundary, so a body may begin with a comment
 /// whose first letters are AS. PSQL text, not a literal: nothing in it is escaped or spelled again — but
-/// its line breaks are made ours (<see cref="LineFeeds"/>): no <c>\r</c> is written. A PSQL routine
+/// its line breaks are made ours (<see cref="Source.LineFeeds"/>): no <c>\r</c> is written. A PSQL routine
 /// without a source fails — the body is the one thing only the catalog has, and a bare header is
 /// refused.</item>
 /// <item><b>An external-engine routine</b> (<see cref="ProcedureRecord.IsExternal"/>, a UDR's) has a header
@@ -79,9 +79,6 @@ namespace FbDump;
 /// </summary>
 public static class Routines
 {
-    /// <summary>The keyword a stored body may begin with.</summary>
-    const string AsKeyword = "AS";
-
     /// <summary>What a stub says where the body goes: a block with nothing in it.</summary>
     const string EmptyBody = "BEGIN END";
 
@@ -156,7 +153,7 @@ public static class Routines
             }
             else if (argument.Position >= 1)
             {
-                if (Named(argument.Name) is null)
+                if (Source.Named(argument.Name) is null)
                 {
                     // A PSQL function's arguments are named; an unnamed row is a legacy UDF's.
                     throw new InvalidOperationException(
@@ -247,76 +244,36 @@ public static class Routines
 
     // The stub where the run writes stubs and the routine has a body of its own, then the create: for an
     // external routine the header and the external clause — that is all of it, and its phase is the
-    // stubs'; for a PSQL routine the header, AS and the stored body.
+    // stubs'; for a PSQL routine the header, AS and the stored body. The source spelling — the body, the
+    // external clause, the line breaks — is <see cref="Source"/>'s, shared with every generator.
     static void AppendCreate(List<Artifact> artifacts, string path, string header, bool external, string? source, string? entrypoint,
         string? engine, DdlContext ctx, string owner)
     {
         if (!external && ctx.Stubs)
         {
-            artifacts.Add(new Artifact(path, $"{header}\n{AsKeyword}\n{EmptyBody}", Psql: true, Phase: Phase.RoutineStub));
+            artifacts.Add(new Artifact(path, $"{header}\n{Source.AsKeyword}\n{EmptyBody}", Psql: true, Phase: Phase.RoutineStub));
         }
         if (external)
         {
             // The engine is a bare symbol after ENGINE (valid_symbol_name): a name of blanks — a routine is
             // external when its engine name is not empty — would end the clause with nothing after it.
-            if (Named(engine) is not { } named)
+            if (Source.Named(engine) is not { } named)
             {
                 throw new InvalidOperationException($"{owner} is an external routine whose engine the catalog does not name");
             }
-            var create = new StringBuilder(header).Append('\n').Append(External(entrypoint, named));
+            var create = new StringBuilder(header).Append('\n').Append(Source.External(entrypoint, named));
             // external_body_clause_opt: AS string — what an engine that needs a body text is given. It is
             // the same catalog column as a PSQL body, and its line breaks are made ours the same way.
-            if (Named(source) is { } text)
+            if (Source.Named(source) is { } text)
             {
-                create.Append($" {AsKeyword} ").Append(Literal.Quote(LineFeeds(text)));
+                create.Append($" {Source.AsKeyword} ").Append(Literal.Quote(Source.LineFeeds(text)));
             }
             artifacts.Add(new Artifact(path, create.ToString(), Psql: true, Phase: Phase.RoutineStub));
             return;
         }
-        var body = Body(source) ?? throw new InvalidOperationException($"{owner} has no source in the catalog");
-        artifacts.Add(new Artifact(path, $"{header}\n{AsKeyword}\n{body}", Psql: true, Phase: Phase.Routine));
+        var body = Source.Body(source) ?? throw new InvalidOperationException($"{owner} has no source in the catalog");
+        artifacts.Add(new Artifact(path, $"{header}\n{Source.AsKeyword}\n{body}", Psql: true, Phase: Phase.Routine));
     }
-
-    // external_clause: "EXTERNAL NAME 'entry'\nENGINE engine" — or "EXTERNAL ENGINE engine" where nothing
-    // names an entry point. The name is a string, the engine a bare symbol: quoted, it would not parse.
-    static string External(string? entrypoint, string engine) =>
-        Named(entrypoint) is { } named
-            ? $"EXTERNAL NAME {Literal.Quote(named)}\nENGINE {engine}"
-            : $"EXTERNAL ENGINE {engine}";
-
-    // The body of a PSQL routine: the source as stored, trimmed, its line breaks made ours, without one
-    // leading AS keyword and the blanks after it; null where nothing is left.
-    static string? Body(string? source)
-    {
-        var text = source?.Trim();
-        if (text is not { Length: > 0 })
-        {
-            return null;
-        }
-        text = LineFeeds(text);
-        if (SaysAs(text))
-        {
-            text = text[AsKeyword.Length..].TrimStart();
-        }
-        return text is { Length: > 0 } body ? body : null;
-    }
-
-    /// <summary>
-    /// The text with its line breaks made ours: a CRLF and a lone CR become LF, and no <c>\r</c> is written
-    /// whatever editor the script the engine stored was written in. The breaks belong to the author's
-    /// platform, not to the text: made one here, two dumps of one database compare equal at the artifact,
-    /// which is where the round-trip is judged — a normalization at the writer would let a CR-sourced dump
-    /// and an LF-sourced one differ with nothing to see it.
-    /// </summary>
-    static string LineFeeds(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
-
-    // Whether the text begins with the keyword AS, whatever its case — and not another letter of a word.
-    static bool SaysAs(string text) =>
-        text.StartsWith(AsKeyword, StringComparison.OrdinalIgnoreCase)
-        && (text.Length == AsKeyword.Length || !(char.IsLetterOrDigit(text[AsKeyword.Length]) || text[AsKeyword.Length] is '_' or '$'));
-
-    // The text where it names something — blanks name nothing — trimmed; null otherwise.
-    static string? Named(string? text) => text?.Trim() is { Length: > 0 } named ? named : null;
 
     /// <summary>
     /// What a parameter, an argument or a returned value was declared as and what the engine keeps with
@@ -384,16 +341,16 @@ public static class Routines
                     throw new InvalidOperationException($"{who} has mechanism {TypeSpeller.Num(mechanism)}, which no declaration spells");
                 }
                 // TYPE OF — and never TYPE OF DOMAIN: domain_type of the grammar is `TYPE OF name`.
-                if (Named(TypeOfRelationName) is { } relation)
+                if (Source.Named(TypeOfRelationName) is { } relation)
                 {
-                    if (Named(TypeOfColumnName) is not { } column)
+                    if (Source.Named(TypeOfColumnName) is not { } column)
                     {
                         throw new InvalidOperationException($"{who} is TYPE OF COLUMN without a column");
                     }
                     sb.Append("TYPE OF COLUMN ").Append(Ident.Quote(relation, ctx.IsKeyword)).Append('.').Append(Ident.Quote(column, ctx.IsKeyword));
                     return;
                 }
-                if (Named(DomainName) is { } typeOf)
+                if (Source.Named(DomainName) is { } typeOf)
                 {
                     sb.Append("TYPE OF ").Append(Ident.Quote(typeOf, ctx.IsKeyword));
                     return;
@@ -402,7 +359,7 @@ public static class Routines
             }
             if (DomainUserDefined)
             {
-                if (Named(DomainName) is not { } domain)
+                if (Source.Named(DomainName) is not { } domain)
                 {
                     throw new InvalidOperationException($"{who} was declared with a domain the catalog does not name");
                 }

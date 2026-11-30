@@ -42,7 +42,7 @@ public static class SimpleCategories
         var name = Ident.Quote(r.Name, ctx.IsKeyword);
         var artifacts = new List<Artifact> { new(path, $"CREATE ROLE {name}", Phase: Phase.Role) };
         Comments.Append(artifacts, path, "ROLE", name, r.Description);
-        AppendGrants(artifacts, path, ctx, GrantNamespace.Role, r.Name, r.OwnerName);
+        Grants.Append(artifacts, path, ctx, GrantNamespace.Role, r.Name, r.OwnerName);
         return artifacts;
     }
 
@@ -68,7 +68,7 @@ public static class SimpleCategories
         }
         var artifacts = new List<Artifact> { new(path, sb.ToString(), Phase: Phase.Generator) };
         Comments.Append(artifacts, path, "SEQUENCE", name, r.Description);
-        AppendGrants(artifacts, path, ctx, GrantNamespace.Generator, r.Name, r.OwnerName);
+        Grants.Append(artifacts, path, ctx, GrantNamespace.Generator, r.Name, r.OwnerName);
         return artifacts;
     }
 
@@ -87,7 +87,7 @@ public static class SimpleCategories
             new(path, $"CREATE OR ALTER EXCEPTION {name} {Literal.Quote(r.Message)}", Phase: Phase.Exception),
         };
         Comments.Append(artifacts, path, "EXCEPTION", name, r.Description);
-        AppendGrants(artifacts, path, ctx, GrantNamespace.Exception, r.Name, r.OwnerName);
+        Grants.Append(artifacts, path, ctx, GrantNamespace.Exception, r.Name, r.OwnerName);
         return artifacts;
     }
 
@@ -226,21 +226,11 @@ public static class SimpleCategories
 
         var artifacts = new List<Artifact> { new(path, string.Join(" ", parts), Phase: Phase.Udf) };
         Comments.Append(artifacts, path, "FUNCTION", name, r.Description);
-        AppendGrants(artifacts, path, ctx, GrantNamespace.Function, r.Name, r.OwnerName);
+        Grants.Append(artifacts, path, ctx, GrantNamespace.Function, r.Name, r.OwnerName);
         return artifacts;
     }
 
     // ---- what the generators share ----
-
-    // Every GRANT the grants layer writes for the object, in its order.
-    static void AppendGrants(List<Artifact> artifacts, string path, DdlContext ctx, string ns, string name, string? owner)
-    {
-        var statements = GrantRenderer.RenderGrants(ctx.Grants().ForObject(ns, name), ns, Ident.Quote(name, ctx.IsKeyword), owner, ctx.IsKeyword);
-        foreach (var statement in statements)
-        {
-            artifacts.Add(new Artifact(path, statement, Phase: Phase.Grant));
-        }
-    }
 
     // One collation attribute: the keyword for the value the collation has, when the base has the other.
     static void AppendAttribute(StringBuilder sb, int attributes, int inherited, int bit, string set, string cleared)
