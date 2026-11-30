@@ -6,7 +6,8 @@ namespace FbDump;
 /// <summary>
 /// A user table's DDL from its <see cref="TableRecord"/> and its <see cref="ColumnRecord"/>s: one multi-line
 /// <c>CREATE [GLOBAL TEMPORARY] TABLE</c> — a column per line, the closing parenthesis alone on its line, no
-/// terminator (the renderer adds it) — then the statements the engine keeps elsewhere, then the comments:
+/// terminator (the renderer adds it) — then the statements the engine keeps elsewhere, then the comments,
+/// then the grants:
 /// <list type="bullet">
 /// <item>A column's line is its name, then what it is: a computed column is
 /// <c>COMPUTED BY</c> the catalog's own expression — <see cref="CatalogText.Computed"/>'s balanced text,
@@ -45,6 +46,8 @@ namespace FbDump;
 /// <c>EXTERNAL [FILE]</c> — the path a literal with its quotes doubled.</item>
 /// <item>The table's comment, then one per described column in column order (<see cref="Phase.Comment"/>),
 /// after every definition: a comment before a definition would leave it unterminated.</item>
+/// <item>The table's grants last (<see cref="Phase.Grant"/>, through <see cref="Grants"/>): its privileges
+/// in the relations' namespace, the owner's own row left out by the grants layer.</item>
 /// </list>
 /// What cannot be spelled — a type or a collation the snapshot cannot resolve, a default on an identity
 /// column — fails with the table's and the column's name, as every generator's does.
@@ -61,7 +64,7 @@ public static class Tables
 
     static readonly Layout Numbered = Layout.Preset(Layout.DefaultPreset);
 
-    /// <summary>The artifacts of one table: its definition, the identity and security alters, its comments.</summary>
+    /// <summary>The artifacts of one table: its definition, the identity and security alters, its comments, then its grants.</summary>
     /// <exception cref="InvalidOperationException">
     /// A column's type or its collation cannot be spelled, or an identity column has a default.
     /// </exception>
@@ -103,6 +106,7 @@ public static class Tables
         {
             Comments.Append(artifacts, path, "COLUMN", $"{name}.{columnName}", column.Description);
         }
+        Grants.Append(artifacts, path, ctx, GrantNamespace.Relation, r.Name, r.OwnerName);
         return artifacts;
     }
 

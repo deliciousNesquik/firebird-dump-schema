@@ -9,8 +9,14 @@ namespace FbDump.Tests;
 /// These strings are the canonical output of the product (ADR-0002); the seed database's routines are the
 /// data where they have them, so the round-trip of Task 24 meets exactly these.
 /// </summary>
-public class RoutinesTests
+public class RoutinesTests : IDisposable
 {
+    // A routine's grants go through the grants layer, which reaches the Log with a warning; the scope
+    // puts the Log back.
+    readonly LogScope log = new();
+
+    public void Dispose() => log.Dispose();
+
     // -- inputs --
 
     // UTF8 is the database's default in the seed; the id is the engine's own.
@@ -19,8 +25,12 @@ public class RoutinesTests
     // UNICODE_CI_AI is collation 4 of UTF8 (live).
     static readonly CollationRecord UnicodeCiAi = new("UNICODE_CI_AI", 4, 4, "UNICODE", 7, null, "SYSDBA", null, 1);
 
-    static DdlContext Context(bool stubs = false, Func<string, bool>? isKeyword = null) =>
-        new([], isKeyword ?? Keywords.IsKeyword, "SYSDBA", [Utf8], [UnicodeCiAi], "UTF8", stubs);
+    static DdlContext Context(bool stubs = false, Func<string, bool>? isKeyword = null, IReadOnlyList<PrivilegeRow>? privileges = null) =>
+        new(privileges ?? [], isKeyword ?? Keywords.IsKeyword, "SYSDBA", [Utf8], [UnicodeCiAi], "UTF8", stubs);
+
+    // An EXECUTE privilege on the routine, granted by the database's owner.
+    static PrivilegeRow Granted(string routine, int subjectType, string grantee = "U1", int userType = 8) =>
+        new(grantee, 'X', routine, subjectType, userType, null, false, "SYSDBA");
 
     // A type as RDB$FIELDS stores it, by the columns a declaration reads.
     static DataTypeInfo Type(int fieldType, int subType = 0, int length = 0, int scale = 0, int? precision = null,
@@ -486,6 +496,49 @@ public class RoutinesTests
             In(ProcPath, "COMMENT ON PARAMETER P.A IS 'the count'", Phase.Comment),
             In(ProcPath, "COMMENT ON PARAMETER P.R IS 'it''s\nfound'", Phase.Comment),
         ], Routines.Procedure(procedure, Context()));
+    }
+
+    // ---- the grants ----
+
+    [Fact]
+    public void A_procedure_s_execute_grants_follow_its_comments_and_its_owner_s_own_are_left_out()
+    {
+        // GRANT EXECUTE ON PROCEDURE — the procedure's namespace, RDB$OBJECT_TYPE 5 — is the last
+        // statement of its file, after every comment, through the grants layer with the procedure's owner
+        // handed to it: the owner's own row is implicit and is left out. The seed's LC_PROC_SEL grant
+        // (live). An external routine's file ends the same way.
+        var procedure = Proc(description: "p", inputs: [Param("A", description: "d")]);
+        var ctx = Context(privileges: [Granted("P", 5), Granted("P", 5, grantee: "SYSDBA")]);
+        Assert.Equal(
+        [
+            Psql(ProcPath, "CREATE OR ALTER PROCEDURE P (A INTEGER)\nAS\nBEGIN END", Phase.Routine),
+            In(ProcPath, "COMMENT ON PROCEDURE P IS 'p'", Phase.Comment),
+            In(ProcPath, "COMMENT ON PARAMETER P.A IS 'd'", Phase.Comment),
+            In(ProcPath, "GRANT EXECUTE ON PROCEDURE P TO USER U1", Phase.Grant),
+        ], Routines.Procedure(procedure, ctx));
+        var external = Proc(source: null, engine: "UDR", entrypoint: "e!p");
+        Assert.Equal(
+        [
+            Psql(ProcPath, "CREATE OR ALTER PROCEDURE P\nEXTERNAL NAME 'e!p'\nENGINE UDR", Phase.RoutineStub),
+            In(ProcPath, "GRANT EXECUTE ON PROCEDURE P TO USER U1", Phase.Grant),
+        ], Routines.Procedure(external, ctx));
+    }
+
+    [Fact]
+    public void A_function_s_execute_grants_follow_its_comments()
+    {
+        // GRANT EXECUTE ON FUNCTION — RDB$OBJECT_TYPE 15 — after the comments; a role is written with its
+        // keyword, as the grants layer spells a grantee of every kind, and the owner's own row is left
+        // out. The seed's LC_FN_DOUBLE grant (live).
+        var function = Function(arguments: [Ret(Integer()), Arg("A", 1, description: "d")], description: "f");
+        var ctx = Context(privileges: [Granted("F", 15, grantee: "LC_ROLE1", userType: 13), Granted("F", 15, grantee: "SYSDBA")]);
+        Assert.Equal(
+        [
+            Psql(FuncPath, "CREATE OR ALTER FUNCTION F (A INTEGER)\nRETURNS INTEGER\nAS\nBEGIN END", Phase.Routine),
+            In(FuncPath, "COMMENT ON FUNCTION F IS 'f'", Phase.Comment),
+            In(FuncPath, "COMMENT ON PARAMETER F.A IS 'd'", Phase.Comment),
+            In(FuncPath, "GRANT EXECUTE ON FUNCTION F TO ROLE LC_ROLE1", Phase.Grant),
+        ], Routines.Function(function, ctx));
     }
 
     // ---- names ----

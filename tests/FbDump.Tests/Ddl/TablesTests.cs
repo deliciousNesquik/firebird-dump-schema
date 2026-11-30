@@ -10,8 +10,14 @@ namespace FbDump.Tests;
 /// These strings are the canonical output of the product (ADR-0002); the seed database's tables are the
 /// data where they have them, so the round-trip of Task 24 meets exactly these.
 /// </summary>
-public class TablesTests
+public class TablesTests : IDisposable
 {
+    // A table's grants go through the grants layer, which reaches the Log with a warning; the scope puts
+    // the Log back.
+    readonly LogScope log = new();
+
+    public void Dispose() => log.Dispose();
+
     // -- inputs --
 
     // UTF8 is the database's default here; WIN1251 is the set the collation test's WIN1251 column is of.
@@ -24,8 +30,13 @@ public class TablesTests
     static readonly CollationRecord UnicodeCiAi = new("UNICODE_CI_AI", 4, 4, "UNICODE", 7, null, "SYSDBA", null, 1);
     static readonly CollationRecord PxwCyrl = new("PXW_CYRL", 1, 52, "PXW_CYRL", 1, null, "SYSDBA", null, 1);
 
-    static DdlContext Context(IReadOnlyList<CollationRecord>? collations = null, Func<string, bool>? isKeyword = null) =>
-        new([], isKeyword ?? Keywords.IsKeyword, "SYSDBA", [Utf8, Win1251], collations ?? [UnicodeCiAi, PxwCyrl], "UTF8");
+    static DdlContext Context(IReadOnlyList<CollationRecord>? collations = null, Func<string, bool>? isKeyword = null,
+        IReadOnlyList<PrivilegeRow>? privileges = null) =>
+        new(privileges ?? [], isKeyword ?? Keywords.IsKeyword, "SYSDBA", [Utf8, Win1251], collations ?? [UnicodeCiAi, PxwCyrl], "UTF8");
+
+    // A privilege of a user on the table, granted by the database's owner.
+    static PrivilegeRow Granted(char code, string table, string grantee = "U1", string? column = null) =>
+        new(grantee, code, table, 0, 8, column, false, "SYSDBA");
 
     // A type as RDB$FIELDS stores it, by the columns a domain reads.
     static DataTypeInfo Type(int fieldType, int subType = 0, int length = 0, int scale = 0, int? precision = null,
@@ -401,6 +412,25 @@ public class TablesTests
         var table = Table(Col("CITY", Type(37, 0, 160, 0, characters: 40, charset: 4), collation: 99));
         var error = Assert.Throws<InvalidOperationException>(() => Tables.Table(table, table.Columns, Context()));
         Assert.Equal("table T column CITY names collation 99 of character set 4, which the snapshot does not have", error.Message);
+    }
+
+    // ---- the grants ----
+
+    [Fact]
+    public void A_table_s_grants_follow_its_comments_and_its_owner_s_own_are_left_out()
+    {
+        // The privileges of a table are the last statements of its file — definition, comments, grants —
+        // through the grants layer with the table's owner handed to it: the owner's own row is implicit
+        // and is left out, and a privilege on a column names it. The shape of the seed's LC_PARENT grants
+        // (live).
+        var table = Table_("T", [Col("ID", description: "d"), Col("NOTE")]);
+        var ctx = Context(privileges: [Granted('S', "T"), Granted('U', "T", column: "NOTE"), Granted('S', "T", grantee: "SYSDBA")]);
+        Assert.Equal(
+        [
+            In(Path, "CREATE TABLE T (\n  ID INTEGER,\n  NOTE INTEGER\n)", Phase.Table),
+            In(Path, "COMMENT ON COLUMN T.ID IS 'd'", Phase.Comment),
+            In(Path, "GRANT SELECT, UPDATE (NOTE) ON T TO USER U1", Phase.Grant),
+        ], Tables.Table(table, table.Columns, ctx));
     }
 
     // ---- what every generator promises ----

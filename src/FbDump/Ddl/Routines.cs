@@ -69,8 +69,10 @@ namespace FbDump;
 /// procedure, and the text lands in that row's description.</item>
 /// <item>Every create is a PSQL statement (<see cref="Artifact.Psql"/>): the renderer wraps it in a SET TERM
 /// block, with a body or without — the stub and the external header have no semicolon of their own, and
-/// share one block with the bodies around them either way. The owner is not written: the grants layer has
-/// it.</item>
+/// share one block with the bodies around them either way.</item>
+/// <item><b>Grants</b> come last (<see cref="Phase.Grant"/>, through <see cref="Grants"/>):
+/// <c>GRANT EXECUTE ON PROCEDURE|FUNCTION</c>, the owner's own row left out by the grants layer, which is
+/// handed the routine's owner. The owner is written nowhere else.</item>
 /// </list>
 /// What cannot be spelled — a type or a collation the snapshot cannot resolve, a parameter whose
 /// declaration the record does not name, a return argument the catalog has no row for, an external
@@ -92,7 +94,7 @@ public static class Routines
 
     /// <summary>
     /// The artifacts of one procedure: its stub where the run writes stubs, its create — the stored body,
-    /// or the external clause of an external-engine routine — then its comments.
+    /// or the external clause of an external-engine routine — then its comments, then its grants.
     /// </summary>
     /// <exception cref="InvalidOperationException">
     /// A parameter's declaration cannot be spelled, the routine has no source to write, or the record
@@ -116,12 +118,13 @@ public static class Routines
         {
             Comments.Append(artifacts, path, "PARAMETER", $"{name}.{Ident.Quote(parameter.Name, ctx.IsKeyword)}", parameter.Description);
         }
+        Grants.Append(artifacts, path, ctx, GrantNamespace.Procedure, r.Name, r.OwnerName);
         return artifacts;
     }
 
     /// <summary>
     /// The artifacts of one function: its stub where the run writes stubs, its create — the stored body,
-    /// or the external clause of an external-engine routine — then its comment.
+    /// or the external clause of an external-engine routine — then its comment, then its grants.
     /// </summary>
     /// <exception cref="InvalidOperationException">
     /// An argument's declaration cannot be spelled, the return argument is not where the record says or
@@ -202,6 +205,7 @@ public static class Routines
                 Comments.Append(artifacts, path, "PARAMETER", $"{name}.{Ident.Quote(parameterName, ctx.IsKeyword)}", argument.Description);
             }
         }
+        Grants.Append(artifacts, path, ctx, GrantNamespace.Function, r.Name, r.OwnerName);
         return artifacts;
     }
 
