@@ -222,7 +222,7 @@ public static class ViewsPackagesTriggers
         // trigger's is NULL, and nothing is written for it.
         if (Source.Named(r.Source) is { } text)
         {
-            create.Append($" {Source.AsKeyword} ").Append(Literal.Quote(Source.LineFeeds(text)));
+            create.Append($" {Source.AsKeyword} ").Append(Literal.Quote(text));
         }
         return create.ToString();
     }

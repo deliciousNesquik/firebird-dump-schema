@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace FbDump.Tests;
 
 /// <summary>
@@ -729,13 +731,33 @@ public class ViewsPackagesTriggersTests : IDisposable
         Assert.Equal("trigger T has position -1, which no declaration spells", error.Message);
     }
 
+    [Fact]
+    public void The_negative_position_s_message_does_not_depend_on_the_culture()
+    {
+        // The position in the failure is TypeSpeller.Num's, invariant digits: under a culture whose
+        // negative numbers carry another sign — sv-SE spells -1 with U+2212 — a bare ToString() would
+        // spell the message differently, and this is the test that kills that spelling.
+        var original = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("sv-SE");
+            Assert.NotEqual("-1", (-1).ToString(CultureInfo.CurrentCulture));
+            var error = Assert.Throws<InvalidOperationException>(() => ViewsPackagesTriggers.Trigger(Trigger(sequence: -1), Context()));
+            Assert.Equal("trigger T has position -1, which no declaration spells", error.Message);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+    }
+
     // ---- the seed database, as its catalog keeps it ----
 
     [Fact]
     public void The_seed_database_s_triggers_are_written_as_these_artifacts()
     {
-        // Every trigger of tools/live-check/seed.sql: the types are what the engine wrote for them —
-        // LC_TRG_UIOU was declared BEFORE UPDATE OR INSERT, stored 11 — the sources are the catalog's
+        // Every trigger of tools/live-check/seed.sql, LC_TRG_VIEW (a trigger on a view) among them: the
+        // types are what the engine wrote for them — LC_TRG_UIOU was declared BEFORE UPDATE OR INSERT, stored 11 — the sources are the catalog's
         // bytes (sources-cs), and the engine took this very list back and stored what the seed's own
         // statements stored, trigger for trigger (a catalog built from the seed beside one built from
         // this output, compared in the engine, 5.0.3).
@@ -747,6 +769,7 @@ public class ViewsPackagesTriggersTests : IDisposable
             Trigger("LC_TRG_UIOU", BeforeUpdateOrInsert, "LC_PARENT", nothing),
             Trigger("LC_TRG_AIOUD", AfterInsertOrUpdateOrDelete, "LC_PARENT", nothing, security: false),
             Trigger("LC_TRG_INACTIVE", BeforeDelete, "LC_CHILD", nothing, active: false),
+            Trigger("LC_TRG_VIEW", BeforeInsert, "LC_V_PARENT", nothing),
             Trigger("LC_TRG_UDR", BeforeInsert, "LC_UDR_TABLE", null, engine: "UDR", entrypoint: "udrcpp_example!replicate_persons"),
             Trigger("LC_TRG_CONN", OnConnect, null, "AS BEGIN END"),
             Trigger("LC_TRG_DISC", OnDisconnect, null, "AS BEGIN END"),
@@ -763,6 +786,7 @@ public class ViewsPackagesTriggersTests : IDisposable
             Psql(PathOf("LC_TRG_UIOU"), "CREATE OR ALTER TRIGGER LC_TRG_UIOU ACTIVE BEFORE UPDATE OR INSERT ON LC_PARENT\nAS\nBEGIN\n    /* nothing */\nEND", Phase.Trigger),
             Psql(PathOf("LC_TRG_AIOUD"), "CREATE OR ALTER TRIGGER LC_TRG_AIOUD ACTIVE AFTER INSERT OR UPDATE OR DELETE ON LC_PARENT SQL SECURITY INVOKER\nAS\nBEGIN\n    /* nothing */\nEND", Phase.Trigger),
             Psql(PathOf("LC_TRG_INACTIVE"), "CREATE OR ALTER TRIGGER LC_TRG_INACTIVE INACTIVE BEFORE DELETE ON LC_CHILD\nAS\nBEGIN\n    /* nothing */\nEND", Phase.Trigger),
+            Psql(PathOf("LC_TRG_VIEW"), "CREATE OR ALTER TRIGGER LC_TRG_VIEW ACTIVE BEFORE INSERT ON LC_V_PARENT\nAS\nBEGIN\n    /* nothing */\nEND", Phase.Trigger),
             Psql(PathOf("LC_TRG_UDR"), "CREATE OR ALTER TRIGGER LC_TRG_UDR ACTIVE BEFORE INSERT ON LC_UDR_TABLE\nEXTERNAL NAME 'udrcpp_example!replicate_persons'\nENGINE UDR", Phase.Trigger),
             Psql(PathOf("LC_TRG_CONN"), "CREATE OR ALTER TRIGGER LC_TRG_CONN ACTIVE ON CONNECT\nAS\nBEGIN END", Phase.TriggerDdl),
             Psql(PathOf("LC_TRG_DISC"), "CREATE OR ALTER TRIGGER LC_TRG_DISC ACTIVE ON DISCONNECT\nAS\nBEGIN END", Phase.TriggerDdl),

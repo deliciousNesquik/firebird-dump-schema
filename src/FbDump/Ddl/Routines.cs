@@ -267,10 +267,10 @@ public static class Routines
             }
             var create = new StringBuilder(header).Append('\n').Append(Source.External(entrypoint, named));
             // external_body_clause_opt: AS string — what an engine that needs a body text is given. It is
-            // the same catalog column as a PSQL body, and its line breaks are made ours the same way.
+            // the same catalog column as a PSQL body, quoted as a literal is.
             if (Source.Named(source) is { } text)
             {
-                create.Append($" {Source.AsKeyword} ").Append(Literal.Quote(Source.LineFeeds(text)));
+                create.Append($" {Source.AsKeyword} ").Append(Literal.Quote(text));
             }
             artifacts.Add(new Artifact(path, create.ToString(), Psql: true, Phase: Phase.RoutineStub));
             return;
