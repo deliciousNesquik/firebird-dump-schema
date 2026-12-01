@@ -1,0 +1,46 @@
+
+LINE
+====================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================
+IDENTICAL database       live-check
+IDENTICAL function       LC_FN_DOM
+IDENTICAL function       LC_FN_DOUBLE
+IDENTICAL function       LC_FN_SQLSEC
+both null  function       LC_FN_UDR
+both null  function       LC_UDF_ABS
+both null  function       LC_UDF_ADD
+both null  function       LC_UDF_LOWER
+IDENTICAL package body   LC_PKG
+IDENTICAL package body   LC_PKG_DEF
+IDENTICAL package body   LC_PKG_INV
+IDENTICAL package header LC_PKG
+IDENTICAL package header LC_PKG_DEF
+IDENTICAL package header LC_PKG_HEADER_ONLY
+IDENTICAL package header LC_PKG_INV
+IDENTICAL procedure      LC_PROC_DEF
+IDENTICAL procedure      LC_PROC_EXEC
+IDENTICAL procedure      LC_PROC_LONG
+IDENTICAL procedure      LC_PROC_SEL
+both null  procedure      LC_PROC_UDR
+
+LINE
+====================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================
+IDENTICAL procedure      LC_USER2_PROC
+IDENTICAL trigger        LC_TRG_AIOUD
+IDENTICAL trigger        LC_TRG_ANY_DDL
+IDENTICAL trigger        LC_TRG_AU
+IDENTICAL trigger        LC_TRG_BI
+DIFF       trigger        LC_TRG_CONN  len 12 vs 12  head a [AS BEGIN END] head b [AS
+BEGIN END]
+IDENTICAL trigger        LC_TRG_DDL
+DIFF       trigger        LC_TRG_DISC  len 12 vs 12  head a [AS BEGIN END] head b [AS
+BEGIN END]
+IDENTICAL trigger        LC_TRG_INACTIVE
+DIFF       trigger        LC_TRG_TSTART  len 12 vs 12  head a [AS BEGIN END] head b [AS
+BEGIN END]
+both null  trigger        LC_TRG_UDR
+IDENTICAL trigger        LC_TRG_UIOU
+IDENTICAL trigger        LC_TRG_VIEW
+IDENTICAL view           LC_V_ARR
+IDENTICAL view           LC_V_INV
+IDENTICAL view           LC_V_PARENT
+

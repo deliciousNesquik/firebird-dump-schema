@@ -7,7 +7,22 @@
     <RootNamespace>LiveCheck</RootNamespace>
     <!-- Nothing here is published; the product's AOT analyzers stay with the product. -->
     <IsAotCompatible>false</IsAotCompatible>
+    <!--
+      But `dotnet publish -p:PublishAot=true` runs, for the cross-check (tools/live-check/cross-check.sql):
+      the script the round-trip applies is produced by a NativeAOT binary, the same shape the Phase 4
+      writer will ship. The provider's assembly-level diagnostics and the ILCompiler vulnerability gate
+      are handled the way the product's csproj does — see FbDump.csproj for the full story.
+    -->
+    <NoWarn>$(NoWarn);IL2104;IL3053;IL3000</NoWarn>
   </PropertyGroup>
+
+  <!--
+    NativeAOT compiler pack, pinned past the NU1903 vulnerability gate exactly as FbDump.csproj pins it
+    (10.0.9 fails restore with TreatWarningsAsErrors; 10.0.15 is the patched one the SDK ships).
+  -->
+  <ItemGroup>
+    <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler" ILCompilerPackVersion="10.0.15" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\FbDump\FbDump.csproj" />

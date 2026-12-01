@@ -23,3 +23,12 @@ A filter that matches nothing exits 8. Run the whole suite before a commit, neve
 - **Tests run serially** because `Log` is static state. Every test class that touches it, itself or through `Cli.Run`, holds a `LogScope` per test (`tests/FbDump.Tests/Support/LogScope.cs`): a field initializer opens it, `Dispose` restores the writer and the level.
 - **`tests/Fixtures/` holds 1.x manifests**: parsing input, never byte fixtures. They carry `-text` in `.gitattributes`, so git never touches their bytes.
 - **Commits carry no AI mentions** — no `Co-Authored-By`, no "generated with". Conventional commit, subject states what changed (descriptive is fine — "feat: argument parsing and validation" is the house style), body says why.
+
+## Known restore limits
+
+- **DDL triggers fire on the script's own tail.** `Phase.TriggerDdl` (19) precedes Comment (20) and
+  Grant (21), so an `ANY DDL STATEMENT` trigger the script creates fires on the script's own
+  COMMENT/GRANT statements that follow. When restoring into a live system, keep dumped DDL triggers
+  INACTIVE — fb-dump writes them as the catalog keeps them, so edit the script. A full reorder is a
+  Phase 4 writer decision (the naive one puts a DDL trigger's own comment ahead of its definition;
+  ADR to follow).

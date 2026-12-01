@@ -21,6 +21,7 @@ with fb-dump's own `ResilientCatalog` and prints a count per collection.
   | `spike_charset` | `<tmp>/opencode/spike-charset.fdb` | the Phase 0 charset spike (a WIN1251 database with a `★` in a comment) |
   | `livecheck` | `root/db/livecheck.fdb` | `seed.sql` |
   | `livecheck_d1` | `root/db/livecheck-dialect1.fdb` | `seed-dialect1.sql` |
+  | `livecheck_xcheck` | `root/db/t24-crosscheck.fdb` | the cross-check (the script of the AOT binary, applied) |
 
 ## Recreate the root
 
@@ -148,6 +149,45 @@ without a name (`ALTER TABLE T ADD PRIMARY KEY (ID)`), and only a declared name 
 Of the seed's six S0 gaps five are pinned in the goldens (`GoldensTests`); the sixth — the
 strict-decode fallback's live repro — is intentionally not closable by SQL on 5.0.3 and is carried
 (see phase2-live-facts.md, finding 6).
+
+### The cross-check (the dump's catalog, compared in the engine)
+
+The round-trip's diffs prove the script re-dumps equal; the cross-check proves the *database* it
+built keeps the same texts in its catalog rows. The script is produced by the NativeAOT binary
+(`dotnet publish tools/live-check -r osx-arm64 -p:PublishAot=true` — the same output as `dotnet
+run`'s, byte for byte, `cmp` says so), applied to a fresh database (the recipe above with the
+`livecheck_xcheck` alias in the target's place), and then `cross-check.sql` — run from isql attached
+to the seed — compares every PSQL source the dump re-stores through `EXECUTE STATEMENT` on an
+external data source, 8000 characters at a time, the same engine reading both sides:
+
+```bash
+# the script: the AOT binary's dump of the seed (byte-equal to the dotnet-run one)
+ISC_PASSWORD=masterkey tools/live-check/bin/Release/net10.0/osx-arm64/publish/live-check \
+  'localhost/30550:livecheck' --user SYSDBA --script $T/crosscheck.sql --artifacts $T/crosscheck.artifacts
+cmp $T/crosscheck.sql $T/dump1.sql                   # no output: byte-identical
+
+# applied to a fresh database (rm -f first, -b on; the alias lives in the root's databases.conf)
+rm -f "$ROOT/db/t24-crosscheck.fdb"
+printf "CREATE DATABASE 'localhost/30550:%s' USER SYSDBA PASSWORD 'masterkey' DEFAULT CHARACTER SET UTF8;\nquit;\n" \
+  "$ROOT/db/t24-crosscheck.fdb" > $T/create-xcheck.sql
+$FB/bin/isql -b -user SYSDBA -password masterkey -q -i $T/create-xcheck.sql
+$FB/bin/isql -b -user SYSDBA -password masterkey -ch UTF8 'localhost/30550:livecheck_xcheck' \
+  -i $T/crosscheck.sql > $T/xapply.log 2>&1; echo "apply exit: $?"     # and grep -c SQLSTATE $T/xapply.log
+
+# the comparison, from isql attached to the seed; the output is the committed evidence file
+$FB/bin/isql -b -user SYSDBA -password masterkey -ch UTF8 'localhost/30550:livecheck' \
+  -i tools/live-check/cross-check.sql | sed 's/[[:space:]]*$//' > tools/live-check/cross-check-2026-12-01.txt
+```
+
+At the last run (2026-12-01, HEAD 1aacc0b's engine): **36 rows compared — 27 byte-identical, 6
+`both null`, 3 DIFF**. The `both null` rows are the sources nobody stores: the three external-engine
+routines (LC_FN_UDR, LC_PROC_UDR, LC_TRG_UDR) and the three legacy UDFs. The DIFFs are exactly the
+predicted three — the one-line database triggers, whose `AS BEGIN END` re-stores as `AS\nBEGIN END`,
+the AS and the body on their own lines (same length, 12 characters: the space became the line feed;
+the chunk comparison is what sees it). The prior run's framing counts the PSQL sources and the
+database description without the legacy UDFs and the package texts — 26 rows, 23 of them equal (20
+byte-identical + 3 `both null`) and the same 3 layout-only diffs. Everything else — the 323 389-byte
+LC_PROC_LONG among it, the Cyrillic-and-emoji database comment — re-stores byte-for-byte.
 
 
 `live-check` takes what fb-dump takes — `--user`, `--role`, `--charset`, `--fallback-charset`,
