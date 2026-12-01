@@ -120,6 +120,21 @@ public class CollectorTests : IDisposable
 
     // ---- the walk ----
 
+    // The single script: the run's other view — the artifacts sorted by phase, the stubs of the
+    // script's own context on — rendered as one document. It is what the harness's --script writes
+    // and what the writer of Phase 4 will.
+    [Fact]
+    public void The_script_is_the_walk_sorted_by_phase_as_one_document()
+    {
+        var snapshot = Snapshot(roles: [Role("R")]);
+        Assert.Equal("SET SQL DIALECT 3;\n\n-- Default character set: UTF8\n\nCREATE ROLE R;\n",
+            Collector.Script(snapshot, DdlContext.For(snapshot, Keywords.IsKeyword, stubs: true)));
+        // The same string over the list walked once: the script is a view of the walk's artifacts,
+        // and the harness --script --artifacts pair walks them a single time.
+        var all = Collector.All(snapshot, DdlContext.For(snapshot, Keywords.IsKeyword, stubs: true));
+        Assert.Equal(Collector.Script(snapshot, DdlContext.For(snapshot, Keywords.IsKeyword, stubs: true)), Collector.Script(all));
+    }
+
     [Fact]
     public void The_snapshot_is_walked_in_canonical_category_order_and_the_preamble_leads()
     {

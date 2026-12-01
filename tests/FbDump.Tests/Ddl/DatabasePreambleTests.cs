@@ -158,6 +158,21 @@ public class DatabasePreambleTests : IDisposable
     }
 
     [Fact]
+    public void The_system_roles_memberships_are_sorted_ordinal_like_every_walk()
+    {
+        // The engine's roles are walked as no objects of their own, and their memberships are written
+        // in the walk's own order: names ordinal, whatever order the catalog came in — the order the
+        // snapshot's rows are read in is not the script's to keep.
+        var snapshot = Snapshot(roles: [SystemRole("RDB$BACKUP"), SystemRole()],
+            privileges: [Member("RDB$BACKUP", "LC_USER1"), Member("RDB$ADMIN", "LC_USER3")]);
+        Assert.Equal(
+        [
+            In("GRANT RDB$ADMIN TO USER LC_USER3", Phase.Grant),
+            In("GRANT RDB$BACKUP TO USER LC_USER1", Phase.Grant),
+        ], DatabasePreamble.Database(snapshot, Context(snapshot)).Where(a => a.Phase == Phase.Grant && a.Sql.StartsWith("GRANT RDB$", StringComparison.Ordinal)).ToList());
+    }
+
+    [Fact]
     public void Unreadable_database_privileges_are_counted_in_one_warning()
     {
         // A SELECT stored on a DDL subject is no grant these tables can write: counted, warned of once,

@@ -142,21 +142,22 @@ static class Program
     // so a diff between two runs is a diff of what the dump says, not of how a platform wrote it.
     static void WriteDdl(CatalogSnapshot snapshot, string? script, string? artifacts, string? tree)
     {
+        // One walk for every view asked for: --script and --artifacts are two views over the same
+        // artifact list — the script its sorted-by-phase rendering (<see cref="Collector.Script"/>),
+        // the artifacts one line each — so the list is walked once however the flags combine. The
+        // tree's stubs are off, so it walks with its own context.
+        IReadOnlyList<Artifact>? all = null;
         if (script is { } scriptPath)
         {
-            // The single-script output: every artifact sorted by phase — stable, so the objects keep the
-            // walk's order within a phase — and the stubs on, which break the routines' call cycles.
-            var statements = Collector.All(snapshot, Context(snapshot, stubs: true))
-                .OrderBy(artifact => artifact.Phase)
-                .Select(artifact => new Statement(artifact.Sql, artifact.Psql));
-            Write(scriptPath, Renderer.Render(statements));
+            all ??= Collector.All(snapshot, Context(snapshot, stubs: true));
+            Write(scriptPath, Collector.Script(all));
         }
         if (artifacts is { } artifactsPath)
         {
+            all ??= Collector.All(snapshot, Context(snapshot, stubs: true));
             // One line per artifact, the statement's line breaks escaped: a diff of two of these files is
             // a diff of the artifact lists as wholes — path, terminator, phase, text.
-            var lines = Collector.All(snapshot, Context(snapshot, stubs: true))
-                .Select(artifact => $"{artifact.Path}\t{(artifact.Psql ? "psql" : "-")}\t{(int)artifact.Phase}\t{Escape(artifact.Sql)}");
+            var lines = all.Select(artifact => $"{artifact.Path}\t{(artifact.Psql ? "psql" : "-")}\t{(int)artifact.Phase}\t{Escape(artifact.Sql)}");
             Write(artifactsPath, string.Join("\n", lines) + "\n");
         }
         if (tree is { } treePath)

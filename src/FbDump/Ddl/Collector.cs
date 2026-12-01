@@ -139,6 +139,19 @@ public static class Collector
     public static IReadOnlyList<Artifact> All(CatalogSnapshot snapshot, DdlContext ctx) =>
         Walk(snapshot, ctx).SelectMany(bunch => bunch.Artifacts).ToList();
 
+    /// <summary>
+    /// The run as the single script: the artifacts of one <see cref="All"/> walk sorted by phase —
+    /// stable, so the objects keep the walk's order within a phase — and rendered as one document, in
+    /// the apply order. The stubs are the caller's: the script's run makes them on, which breaks the
+    /// routines' call cycles (<see cref="DdlContext.For"/> takes the switch).
+    /// </summary>
+    public static string Script(CatalogSnapshot snapshot, DdlContext ctx) => Script(All(snapshot, ctx));
+
+    /// <summary>The same script over an artifact list already walked: one walk for every view of it.</summary>
+    public static string Script(IReadOnlyList<Artifact> artifacts) =>
+        Renderer.Render(artifacts.OrderBy(artifact => artifact.Phase)
+            .Select(artifact => new Statement(artifact.Sql, artifact.Psql)));
+
     /// <summary>Every file of the tree, in walk order, as its path and its rendered content.</summary>
     /// <exception cref="CollectorException">Two objects' file paths differ in case only.</exception>
     public static IReadOnlyList<(string Path, string Content)> Collect(CatalogSnapshot snapshot, DdlContext ctx)

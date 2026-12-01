@@ -20,4 +20,15 @@ internal static class Comments
             artifacts.Add(new Artifact(path, $"COMMENT ON {kind} {name} IS {Literal.Quote(description)}", Phase: Phase.Comment));
         }
     }
+
+    /// <summary>
+    /// The same for the database itself, whose comment names no object after <c>COMMENT ON</c>.
+    /// </summary>
+    public static void Append(List<Artifact> artifacts, string path, string kind, string? description)
+    {
+        if (description is not null)
+        {
+            artifacts.Add(new Artifact(path, $"COMMENT ON {kind} IS {Literal.Quote(description)}", Phase: Phase.Comment));
+        }
+    }
 }

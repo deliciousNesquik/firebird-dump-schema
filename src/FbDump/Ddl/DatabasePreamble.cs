@@ -35,8 +35,8 @@ public static class DatabasePreamble
         if (db.Description is not null)
         {
             // A comment in front of a statement would leave it unterminated: the description is an
-            // artifact of its own, like every object's.
-            artifacts.Add(new Artifact(path, $"COMMENT ON DATABASE IS {Literal.Quote(db.Description)}", Phase: Phase.Comment));
+            // artifact of its own, like every object's — the database's naming no object after COMMENT ON.
+            Comments.Append(artifacts, path, "DATABASE", db.Description);
         }
         foreach (var set in snapshot.CharacterSets)
         {
@@ -54,7 +54,9 @@ public static class DatabasePreamble
             Log.Warning($"{skipped.ToString(CultureInfo.InvariantCulture)} database-level privilege(s) of an unknown kind were not dumped");
         }
 
-        foreach (var role in snapshot.Roles.Where(role => role.IsSystem))
+        // Who holds an engine role is configuration, and the memberships are written the walk's way —
+        // names ordinal — whatever order the catalog's rows came in.
+        foreach (var role in snapshot.Roles.Where(role => role.IsSystem).OrderBy(role => role.Name, StringComparer.Ordinal))
         {
             Grants.Append(artifacts, path, ctx, GrantNamespace.Role, role.Name, role.OwnerName);
         }

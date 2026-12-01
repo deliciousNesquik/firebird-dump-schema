@@ -101,15 +101,21 @@ public class GoldensTests
     public void The_script_carries_every_object_the_tree_has()
     {
         // One view of the dump must name everything the other names: the script is the tree's
-        // statements in the apply order, the tree the script's files in the walk order.
+        // statements in the apply order, the tree the script's files in the walk order. What is matched
+        // is the file's own create — its first line that begins one. (A PSQL file's first statement is
+        // the renderer's SET TERM block, which the script carries of its own and would match vacuously;
+        // the database file opens with the dialect line instead.)
         foreach (var (path, content) in new[] { (FirstPath, Files[0].Content) }.Concat(Files.Skip(1)))
         {
-            var statement = path == DatabaseFile
-                ? "SET SQL DIALECT"
-                : content.Split('\n').First(line => line.Length > 0 && !line.StartsWith("--", StringComparison.Ordinal));
-            var at = statement.IndexOf('\n');
-            var firstLine = at < 0 ? statement : statement[..at];
-            Assert.Contains(firstLine, Script);
+            if (path == DatabaseFile)
+            {
+                Assert.Contains("SET SQL DIALECT", Script);
+                continue;
+            }
+            var create = content.Split('\n').First(line => line.StartsWith("CREATE", StringComparison.Ordinal)
+                || line.StartsWith("RECREATE", StringComparison.Ordinal) || line.StartsWith("DECLARE", StringComparison.Ordinal));
+            Assert.Contains(Path.GetFileNameWithoutExtension(path), create);
+            Assert.Contains(create, Script);
         }
     }
 

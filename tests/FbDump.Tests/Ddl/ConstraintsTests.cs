@@ -65,6 +65,11 @@ public class ConstraintsTests
             Constraints.Constraint(Constraint("INTEG_", segments: ["ID"]), Context()));
         Assert.Equal([In(Path, "ALTER TABLE T ADD CONSTRAINT INTEG_X1 PRIMARY KEY (ID)", Phase.Key)],
             Constraints.Constraint(Constraint("INTEG_X1", segments: ["ID"]), Context()));
+        // The comparison is Ordinal: the engine's prefix spelled in another case — a declared
+        // "integ_17", quoted for its small letters — is no engine naming, where an IgnoreCase test
+        // would take it for the numbering and drop the name.
+        Assert.Equal([In(Path, "ALTER TABLE T ADD CONSTRAINT \"integ_17\" PRIMARY KEY (ID)", Phase.Key)],
+            Constraints.Constraint(Constraint("integ_17", segments: ["ID"]), Context()));
     }
 
     [Fact]
