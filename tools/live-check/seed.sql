@@ -28,6 +28,11 @@ COMMIT;
 COMMENT ON DATABASE IS 'live-check seed database — комментарий 😀';
 COMMENT ON CHARACTER SET UTF8 IS 'the default character set';
 
+-- The default collation of a character set altered: the TypeSpeller omission rule's live case. After
+-- this alter a WIN1251 declaration without a COLLATE gets PXW_CYRL on apply, so the dump spells no
+-- COLLATE for it (LC_WIN_TABLE below) — and the alter itself is what the dump's database file carries.
+ALTER CHARACTER SET WIN1251 SET DEFAULT COLLATION PXW_CYRL;
+
 -- ---- roles ----
 
 CREATE ROLE LC_ROLE1;
@@ -175,6 +180,14 @@ CREATE TABLE LC_COLL_TABLE (
     V VARCHAR(20) COLLATE LC_COLL
 );
 COMMENT ON TABLE LC_COLL_TABLE IS 'a column on the user collation';
+
+-- A WIN1251 column with no COLLATE of its own, under the alter at the top: the engine gives it
+-- PXW_CYRL, the dump spells no COLLATE, and the alter in the dumped script gives the applied
+-- column the same — the round-trip converges through the altered default.
+CREATE TABLE LC_WIN_TABLE (
+    CYR VARCHAR(10) CHARACTER SET WIN1251
+);
+COMMENT ON TABLE LC_WIN_TABLE IS 'a WIN1251 column under the altered default';
 
 -- SQL SECURITY is a table's and a routine's clause in 5.0, not a view's.
 CREATE TABLE LC_PLAIN (A INTEGER, B VARCHAR(3)) SQL SECURITY DEFINER;

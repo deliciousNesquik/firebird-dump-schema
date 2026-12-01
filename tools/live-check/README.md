@@ -109,14 +109,23 @@ round-trip drives:
 ```bash
 T=<tmp>/opencode/spike-fb/t24; ROOT=<tmp>/opencode/spike-fb/root
 ISC_PASSWORD=masterkey dotnet run --project tools/live-check -- 'localhost/30550:livecheck' --user SYSDBA \
-  --script $T/dump1.sql --artifacts $T/dump1.artifacts
+  --script $T/dump1.sql --artifacts $T/dump1.artifacts --tree $T/dump1.tree
 
-# a fresh empty database, the script applied — -ch UTF8 or the Cyrillic comments go in as '?'
+# The byte guard: what the engine writes today is what the committed goldens keep. Diff them BEFORE
+# regenerating tests/Fixtures/goldens/ — a difference is a reviewed change, and its summary goes
+# into the report of whatever changed the dump:
+diff tests/Fixtures/goldens/livecheck.script.sql $T/dump1.sql    # no output: byte-identical
+diff tests/Fixtures/goldens/livecheck.tree.txt  $T/dump1.tree    # no output: byte-identical
+
+# a fresh empty database, the script applied. The target is removed first — CREATE DATABASE refuses
+# an existing file — and -ch UTF8 or the Cyrillic comments go in as '?'
+rm -f "$ROOT/db/t24-roundtrip.fdb"
 printf "CREATE DATABASE 'localhost/30550:%s' USER SYSDBA PASSWORD 'masterkey' DEFAULT CHARACTER SET UTF8;\nquit;\n" \
   "$ROOT/db/t24-roundtrip.fdb" > $T/create-fresh.sql
-$FB/bin/isql -user SYSDBA -password masterkey -q -i $T/create-fresh.sql
-$FB/bin/isql -user SYSDBA -password masterkey -ch UTF8 "localhost/30550:$ROOT/db/t24-roundtrip.fdb" -i $T/dump1.sql
-#   the apply is judged by its output having no "SQLSTATE" line
+$FB/bin/isql -b -user SYSDBA -password masterkey -q -i $T/create-fresh.sql
+$FB/bin/isql -b -user SYSDBA -password masterkey -ch UTF8 "localhost/30550:$ROOT/db/t24-roundtrip.fdb" \
+  -i $T/dump1.sql > $T/apply.log 2>&1; echo "apply exit: $?"     # -b: exit 0 says every statement applied
+grep -c SQLSTATE $T/apply.log                                    # the fallback check on the log: 0
 
 ISC_PASSWORD=masterkey dotnet run --project tools/live-check -- "localhost/30550:$ROOT/db/t24-roundtrip.fdb" --user SYSDBA \
   --artifacts $T/dump2.artifacts --script $T/dump2.sql
@@ -124,11 +133,21 @@ diff $T/dump1.artifacts $T/dump2.artifacts      # no output: the artifact lists 
 diff $T/dump1.sql $T/dump2.sql                  # no output: so are the scripts
 ```
 
-At the last run (Task 24): apply 0 SQLSTATE lines; artifact lists byte-for-byte equal; scripts
-equal. The one defect the gate caught lives in the canonical format now: a constraint the
-declaration left unnamed carries the engine's `INTEG_<n>`, which a fresh database's own generated
-rows (a NOT NULL column's among them) take first — so those constraints are written without a name
-(`ALTER TABLE T ADD PRIMARY KEY (ID)`), and only a declared name is written after `ADD CONSTRAINT`.
+At the last run (Task 24 fix round): apply exit 0, **0 SQLSTATE lines** (`-b` on, so the exit code
+carries it; the log grep stays as the fallback); artifact lists byte-for-byte equal; scripts equal;
+`dump1.sql` and `dump1.tree` byte-identical to the committed goldens, whose previous regeneration's
+diff was the altered-default gate case — `ALTER CHARACTER SET WIN1251 SET DEFAULT COLLATION
+PXW_CYRL` gained, the seed's `LC_WIN_TABLE` (a WIN1251 column with no COLLATE) and its comment
+gained, and `LC_DOM_WIN`'s `COLLATE PXW_CYRL` dropped, the declared collation being the altered
+default's own name. The one defect the gate had caught lives in the canonical format now: a
+constraint the declaration left unnamed carries the engine's `INTEG_<n>`, which a fresh database's
+own generated rows (a NOT NULL column's among them) take first — so those constraints are written
+without a name (`ALTER TABLE T ADD PRIMARY KEY (ID)`), and only a declared name is written after
+`ADD CONSTRAINT`.
+
+Of the seed's six S0 gaps five are pinned in the goldens (`GoldensTests`); the sixth — the
+strict-decode fallback's live repro — is intentionally not closable by SQL on 5.0.3 and is carried
+(see phase2-live-facts.md, finding 6).
 
 
 `live-check` takes what fb-dump takes — `--user`, `--role`, `--charset`, `--fallback-charset`,

@@ -8,6 +8,9 @@ namespace FbDump.Tests;
 /// fixtures once — any later byte change is a reviewed change (ADR-0002). A fixture is text, so the
 /// tests here hold it to the house rules: UTF-8, no BOM, LF endings, one closing newline, and the two
 /// views of one dump in agreement — every file the tree has, the script carries, and vice versa.
+/// Of the seed's six S0 gaps the first five are pinned in these fixtures; the sixth — the strict-decode
+/// fallback's live repro — is intentionally not closable by SQL on 5.0.3 and is carried
+/// (tools/live-check/phase2-live-facts.md, finding 6).
 /// </summary>
 public class GoldensTests
 {
@@ -123,7 +126,10 @@ public class GoldensTests
     public void The_seed_gaps_the_round_trip_exercises_are_in_the_goldens()
     {
         // The S0 gaps the seed was extended for: a trigger on a view, self-referencing and circular
-        // foreign keys, a user's blob subtype, the user collation on a column, the engine's role held.
+        // foreign keys, a user's blob subtype, the user collation on a column, the engine's role held —
+        // and the character set's altered default, which nothing else would exercise (the gate's gap:
+        // without the alter the Phase.CharacterSet statements apply nowhere and an unaltered database
+        // never fires the collate-omission rule).
         Assert.Contains("CREATE OR ALTER TRIGGER LC_TRG_VIEW ACTIVE BEFORE INSERT ON LC_V_PARENT", Tree);
         Assert.Contains("ALTER TABLE LC_SELF ADD CONSTRAINT LC_FK_SELF FOREIGN KEY (PARENT_ID) REFERENCES LC_SELF (ID) ON DELETE SET NULL ON UPDATE NO ACTION", Tree);
         Assert.Contains("ALTER TABLE LC_CIRC_A ADD CONSTRAINT LC_FK_A FOREIGN KEY (B_ID) REFERENCES LC_CIRC_B (ID) ON DELETE NO ACTION ON UPDATE SET DEFAULT", Tree);
@@ -131,6 +137,14 @@ public class GoldensTests
         Assert.Contains("BLOB SUB_TYPE -5", Tree);
         Assert.Contains("COLLATE LC_COLL", Tree);
         Assert.Contains("GRANT RDB$ADMIN TO USER LC_USER3", Tree);
+        // The altered default: the alter is the database file's, the column without a COLLATE spells
+        // none (the alter gives the applied column PXW_CYRL), and the declared one, now the default's
+        // own name, spells none either — the round-trip converges through it, live.
+        Assert.Contains("ALTER CHARACTER SET WIN1251 SET DEFAULT COLLATION PXW_CYRL", Script);
+        Assert.Contains("CREATE TABLE LC_WIN_TABLE (\n  CYR VARCHAR(10) CHARACTER SET WIN1251\n)", Tree);
+        // The semicolon directly after WIN1251 is the pin: a COLLATE PXW_CYRL written back would stand
+        // between them.
+        Assert.Contains("CREATE DOMAIN LC_DOM_WIN AS VARCHAR(10) CHARACTER SET WIN1251;", Script);
         // And the round-trip's own discovery: no engine-named constraint is written with its name.
         Assert.DoesNotContain("ADD CONSTRAINT INTEG_", Tree);
         Assert.DoesNotContain("ADD CONSTRAINT INTEG_", Script);

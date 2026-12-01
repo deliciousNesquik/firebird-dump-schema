@@ -31,8 +31,8 @@ public class TablesTests : IDisposable
     static readonly CollationRecord PxwCyrl = new("PXW_CYRL", 1, 52, "PXW_CYRL", 1, null, "SYSDBA", null, 1);
 
     static DdlContext Context(IReadOnlyList<CollationRecord>? collations = null, Func<string, bool>? isKeyword = null,
-        IReadOnlyList<PrivilegeRow>? privileges = null) =>
-        new(privileges ?? [], isKeyword ?? Keywords.IsKeyword, "SYSDBA", [Utf8, Win1251], collations ?? [UnicodeCiAi, PxwCyrl], "UTF8");
+        IReadOnlyList<PrivilegeRow>? privileges = null, CharacterSetRecord? win1251 = null) =>
+        new(privileges ?? [], isKeyword ?? Keywords.IsKeyword, "SYSDBA", [Utf8, win1251 ?? Win1251], collations ?? [UnicodeCiAi, PxwCyrl], "UTF8");
 
     // A privilege of a user on the table, granted by the database's owner.
     static PrivilegeRow Granted(char code, string table, string grantee = "U1", string? column = null) =>
@@ -321,6 +321,27 @@ public class TablesTests : IDisposable
         var table = Table(Col("CYR", Type(37, 0, 20, 0, characters: 10, charset: 52), collation: 1));
         Assert.Equal([In(Path, "CREATE TABLE T (\n  CYR VARCHAR(10) CHARACTER SET WIN1251 COLLATE PXW_CYRL\n)", Phase.Table)],
             Tables.Table(table, table.Columns, Context()));
+    }
+
+    [Fact]
+    public void A_win1251_column_says_no_collate_under_the_altered_default()
+    {
+        // The seed's gate case (tools/live-check/seed.sql): ALTER CHARACTER SET WIN1251 SET DEFAULT
+        // COLLATION PXW_CYRL stands before any type of the set, so a column its declaration left
+        // without a COLLATE — the catalog keeps none in the column's RDB$COLLATION_ID — spells none:
+        // the alter is what gives the applied column PXW_CYRL, the same statement the seed made. A
+        // declared PXW_CYRL is then the default's own name and says nothing either; the binary one
+        // (number 0, spelled by the set's name) is no longer the default and must say so.
+        var altered = new CharacterSetRecord("WIN1251", 52, "PXW_CYRL", 1, "SYSDBA", null, 1);
+        var bare = Table(Col("CYR", Type(37, 0, 20, 0, characters: 10, charset: 52)));
+        Assert.Equal([In(Path, "CREATE TABLE T (\n  CYR VARCHAR(10) CHARACTER SET WIN1251\n)", Phase.Table)],
+            Tables.Table(bare, bare.Columns, Context(win1251: altered)));
+        var declared = Table(Col("CYR", Type(37, 0, 20, 0, characters: 10, charset: 52), collation: 1));
+        Assert.Equal([In(Path, "CREATE TABLE T (\n  CYR VARCHAR(10) CHARACTER SET WIN1251\n)", Phase.Table)],
+            Tables.Table(declared, declared.Columns, Context(win1251: altered)));
+        Assert.Equal([In(Path, "CREATE TABLE T (\n  CYR VARCHAR(10) CHARACTER SET WIN1251 COLLATE WIN1251\n)", Phase.Table)],
+            Tables.Table(Table(Col("CYR", Type(37, 0, 20, 0, characters: 10, charset: 52), collation: 0)),
+                [Col("CYR", Type(37, 0, 20, 0, characters: 10, charset: 52), collation: 0)], Context(win1251: altered)));
     }
 
     [Fact]
