@@ -1,0 +1,65 @@
+using System.Globalization;
+
+namespace FbDump;
+
+/// <summary>
+/// The database's own file — <see cref="LayoutDefaults.DatabaseFile"/> of the numbered layout, the one file
+/// every dump has: <c>SET SQL DIALECT</c> and the default character set as a comment line, the database's
+/// own comment, then every character set's default-collation alter and comment (<see
+/// cref="SimpleCategories.CharacterSet"/> over all of the snapshot's sets — an alter is what makes a
+/// column's <c>COLLATE</c> resolvable again on a fresh database), and last the privileges that belong to no
+/// object: the DDL ones and the database's own, through <see cref="GrantRenderer.RenderDatabaseGrants"/>
+/// (a privilege these tables cannot write costs one row in a single warning), and the memberships of the
+/// engine's roles, which are dumped as no objects of their own — who holds them is configuration. The
+/// artifacts come back sorted by phase, stably, so like stays with like in the order it was generated: the
+/// one order a file of mixed phases applies in — the dialect first, a character set's default collation
+/// before anything sorts by one, every comment after the definitions, the grants last.
+/// </summary>
+public static class DatabasePreamble
+{
+    static readonly Layout Numbered = Layout.Preset(Layout.DefaultPreset);
+
+    /// <summary>The artifacts of the database's file.</summary>
+    public static IReadOnlyList<Artifact> Database(CatalogSnapshot snapshot, DdlContext ctx)
+    {
+        var path = Numbered.DatabaseFile;
+        var db = snapshot.DatabaseInfo;
+        var artifacts = new List<Artifact>
+        {
+            new(path, $"SET SQL DIALECT {db.Dialect.ToString(CultureInfo.InvariantCulture)}", Phase: Phase.Dialect),
+        };
+        if (db.DefaultCharsetName is { Length: > 0 } charset)
+        {
+            artifacts.Add(new Artifact(path, $"-- Default character set: {charset}", Phase: Phase.Dialect));
+        }
+        if (db.Description is not null)
+        {
+            // A comment in front of a statement would leave it unterminated: the description is an
+            // artifact of its own, like every object's.
+            artifacts.Add(new Artifact(path, $"COMMENT ON DATABASE IS {Literal.Quote(db.Description)}", Phase: Phase.Comment));
+        }
+        foreach (var set in snapshot.CharacterSets)
+        {
+            artifacts.AddRange(SimpleCategories.CharacterSet(set, ctx));
+        }
+
+        var (statements, skipped) = GrantRenderer.RenderDatabaseGrants(ctx.Grants().Database, ctx.DatabaseOwner, ctx.IsKeyword);
+        foreach (var statement in statements)
+        {
+            artifacts.Add(new Artifact(path, statement, Phase: Phase.Grant));
+        }
+        if (skipped > 0)
+        {
+            // Invariant digits: the count is a number, and this line is written like any other.
+            Log.Warning($"{skipped.ToString(CultureInfo.InvariantCulture)} database-level privilege(s) of an unknown kind were not dumped");
+        }
+
+        foreach (var role in snapshot.Roles.Where(role => role.IsSystem))
+        {
+            Grants.Append(artifacts, path, ctx, GrantNamespace.Role, role.Name, role.OwnerName);
+        }
+
+        // OrderBy is stable: within a phase, the order the sections were generated in.
+        return artifacts.OrderBy(artifact => artifact.Phase).ToList();
+    }
+}

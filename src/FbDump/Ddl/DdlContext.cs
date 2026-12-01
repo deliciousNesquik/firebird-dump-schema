@@ -98,9 +98,10 @@ public sealed class DdlContext(
 
     /// <summary>
     /// The context of a whole snapshot: its privileges, character sets and collations, the database's
-    /// owner and default character set.
+    /// owner and default character set — and, for the single-script run, whether the routines are stubbed
+    /// (<see cref="stubs"/>).
     /// </summary>
-    public static DdlContext For(CatalogSnapshot snapshot, Func<string, bool>? isKeyword) =>
+    public static DdlContext For(CatalogSnapshot snapshot, Func<string, bool>? isKeyword, bool stubs = false) =>
         new(snapshot.Privileges, isKeyword, snapshot.DatabaseInfo.OwnerName, snapshot.CharacterSets, snapshot.Collations,
-            snapshot.DatabaseInfo.DefaultCharsetName);
+            snapshot.DatabaseInfo.DefaultCharsetName, stubs);
 }
