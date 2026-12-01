@@ -1,0 +1,132 @@
+using System.Text;
+
+namespace FbDump.Tests;
+
+/// <summary>
+/// The self-goldens of the live fixture database (tools/live-check, the plan's Task 24): the dump of
+/// <c>livecheck</c> as one apply-order script and as the tree the layout keeps, pinned as committed
+/// fixtures once — any later byte change is a reviewed change (ADR-0002). A fixture is text, so the
+/// tests here hold it to the house rules: UTF-8, no BOM, LF endings, one closing newline, and the two
+/// views of one dump in agreement — every file the tree has, the script carries, and vice versa.
+/// </summary>
+public class GoldensTests
+{
+    static readonly string Tree = File.ReadAllText(FixturePath("livecheck.tree.txt"));
+    static readonly string Script = File.ReadAllText(FixturePath("livecheck.script.sql"));
+
+    // The fixtures sit at the repo root (tests/Fixtures); the test assembly runs from its bin/ tree.
+    static string FixturePath(string name)
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var path = Path.Combine(dir.FullName, "FbDump.sln");
+            if (File.Exists(path))
+            {
+                return Path.Combine(dir.FullName, "tests", "Fixtures", "goldens", name);
+            }
+        }
+        throw new DirectoryNotFoundException($"The repository root (FbDump.sln) was not found above {AppContext.BaseDirectory}");
+    }
+
+    static readonly (string Path, string Content)[] Files = Tree
+        .Split("\n-- ===== ", StringSplitOptions.RemoveEmptyEntries)
+        .Skip(1)
+        .Select(block =>
+        {
+            var end = block.IndexOf(" =====\n", StringComparison.Ordinal);
+            return (block[..end], block[(end + " =====\n".Length)..]);
+        })
+        .ToArray();
+
+    // The header line the first file is named by: the split above dropped its leading "-- ===== ".
+    static readonly string FirstPath = Tree["-- ===== ".Length..]
+        .Split(" =====\n", StringSplitOptions.RemoveEmptyEntries)[0];
+
+    // The statements of the script, in its order: consecutive PSQL statements share one SET TERM block,
+    // which the renderer opened and closed; what a statement is, the phase order alone cannot say — so
+    // the script is held only to the statements the tree names, as a whole.
+    const string DatabaseFile = "DATABASE.sql";
+
+    [Fact]
+    public void The_fixtures_are_text_under_the_house_rules()
+    {
+        foreach (var (name, text) in new[] { ("livecheck.tree.txt", Tree), ("livecheck.script.sql", Script) })
+        {
+            Assert.False(text.Contains('\r'), $"{name} carries a carriage return");
+            Assert.True(text.EndsWith('\n'), $"{name} does not end in a line feed");
+            Assert.False(text.EndsWith("\n\n"), $"{name} ends in a blank line");
+            Assert.True(text.Length > 1000, $"{name} is suspiciously small");
+            // Read as bytes, the text is the UTF-8 of itself: no BOM, nothing a strict decoder refuses.
+            var bytes = File.ReadAllBytes(FixturePath(name));
+            Assert.DoesNotContain((byte)0xEF, bytes[..3]); // a UTF-8 BOM begins with EF BB BF
+            Assert.Equal(text, Encoding.UTF8.GetString(bytes));
+        }
+    }
+
+    [Fact]
+    public void The_tree_carries_every_category_in_canonical_order()
+    {
+        var paths = new[] { FirstPath }.Concat(Files.Select(file => file.Path)).ToList();
+        Assert.Equal("DATABASE.sql", paths[0]);
+        Assert.Equal(
+        [
+            "DATABASE.sql",
+            "01_ROLES", "02_COLLATIONS", "03_EXTERNAL_FUNCTIONS", "04_GENERATORS", "05_EXCEPTIONS",
+            "06_DOMAINS", "07_TABLES", "08_INDICES", "09_FUNCTIONS", "10_VIEWS", "11_PROCEDURES",
+            "12_PACKAGES", "13_TRIGGERS",
+        ], paths.Select(path => path.Split('/')[0]).Distinct().ToList());
+        Assert.Contains("07_TABLES/LC_SELF.sql", paths);
+        Assert.Contains("07_TABLES/LC_CIRC_A.sql", paths);
+        Assert.Contains("07_TABLES/LC_BLOB_SUB.sql", paths);
+        Assert.Contains("07_TABLES/LC_COLL_TABLE.sql", paths);
+        Assert.Contains("13_TRIGGERS/LC_TRG_VIEW.sql", paths);
+    }
+
+    [Fact]
+    public void The_tree_files_are_each_one_rendered_document()
+    {
+        // Every file's content is what Renderer.Render wrote: statements terminated, blanks between
+        // them, the SET TERM blocks of the PSQL ones closed before the next header.
+        foreach (var (path, content) in new[] { (FirstPath, Files[0].Content) }.Concat(Files.Skip(1)))
+        {
+            Assert.True(content.EndsWith('\n'), $"{path} does not end in a line feed");
+            Assert.False(content.Contains('\r'), $"{path} carries a carriage return");
+            var opens = content.Split("SET TERM ", StringSplitOptions.RemoveEmptyEntries).Length - 1;
+            var closes = content.Split("SET TERM ;", StringSplitOptions.RemoveEmptyEntries).Length - 1;
+            Assert.True(opens == closes, $"{path} leaves a SET TERM block open");
+        }
+    }
+
+    [Fact]
+    public void The_script_carries_every_object_the_tree_has()
+    {
+        // One view of the dump must name everything the other names: the script is the tree's
+        // statements in the apply order, the tree the script's files in the walk order.
+        foreach (var (path, content) in new[] { (FirstPath, Files[0].Content) }.Concat(Files.Skip(1)))
+        {
+            var statement = path == DatabaseFile
+                ? "SET SQL DIALECT"
+                : content.Split('\n').First(line => line.Length > 0 && !line.StartsWith("--", StringComparison.Ordinal));
+            var at = statement.IndexOf('\n');
+            var firstLine = at < 0 ? statement : statement[..at];
+            Assert.Contains(firstLine, Script);
+        }
+    }
+
+    [Fact]
+    public void The_seed_gaps_the_round_trip_exercises_are_in_the_goldens()
+    {
+        // The S0 gaps the seed was extended for: a trigger on a view, self-referencing and circular
+        // foreign keys, a user's blob subtype, the user collation on a column, the engine's role held.
+        Assert.Contains("CREATE OR ALTER TRIGGER LC_TRG_VIEW ACTIVE BEFORE INSERT ON LC_V_PARENT", Tree);
+        Assert.Contains("ALTER TABLE LC_SELF ADD CONSTRAINT LC_FK_SELF FOREIGN KEY (PARENT_ID) REFERENCES LC_SELF (ID) ON DELETE SET NULL ON UPDATE NO ACTION", Tree);
+        Assert.Contains("ALTER TABLE LC_CIRC_A ADD CONSTRAINT LC_FK_A FOREIGN KEY (B_ID) REFERENCES LC_CIRC_B (ID) ON DELETE NO ACTION ON UPDATE SET DEFAULT", Tree);
+        Assert.Contains("ALTER TABLE LC_CIRC_B ADD CONSTRAINT LC_FK_B FOREIGN KEY (A_ID) REFERENCES LC_CIRC_A (ID) ON DELETE CASCADE ON UPDATE NO ACTION", Tree);
+        Assert.Contains("BLOB SUB_TYPE -5", Tree);
+        Assert.Contains("COLLATE LC_COLL", Tree);
+        Assert.Contains("GRANT RDB$ADMIN TO USER LC_USER3", Tree);
+        // And the round-trip's own discovery: no engine-named constraint is written with its name.
+        Assert.DoesNotContain("ADD CONSTRAINT INTEG_", Tree);
+        Assert.DoesNotContain("ADD CONSTRAINT INTEG_", Script);
+    }
+}

@@ -77,8 +77,8 @@ public class DatabasePreambleTests : IDisposable
     [Fact]
     public void A_database_whose_character_set_was_not_read_says_nothing_of_one()
     {
-        var snapshot = Snapshot(db: new DatabaseInfo(3, null, null, "SYSDBA"));
-        Assert.Equal([In("SET SQL DIALECT 3", Phase.Dialect)], DatabasePreamble.Database(snapshot, Context(snapshot)));
+        var snapshot = Snapshot(db: new DatabaseInfo(1, null, null, "SYSDBA"));
+        Assert.Equal([In("SET SQL DIALECT 1", Phase.Dialect)], DatabasePreamble.Database(snapshot, Context(snapshot)));
     }
 
     // ---- the database's own comment ----

@@ -279,6 +279,22 @@ public class CollectorTests : IDisposable
         ], Collect(snapshot, stubs: true).ToList());
     }
 
+    [Fact]
+    public void The_artifacts_of_the_run_are_the_preambles_then_the_walks()
+    {
+        // The flat list the single script sorts by phase (and the tree groups per file): the database
+        // file's artifacts first, then every category in canonical order.
+        var snapshot = Snapshot(roles: [Role("R")], tables: [Table("T", Col("ID"))]);
+        var artifacts = Collector.All(snapshot, DdlContext.For(snapshot, Keywords.IsKeyword));
+        Assert.Equal(
+        [
+            new Artifact("DATABASE.sql", "SET SQL DIALECT 3", false, Phase.Dialect),
+            new Artifact("DATABASE.sql", "-- Default character set: UTF8", false, Phase.Dialect),
+            new Artifact("01_ROLES/R.sql", "CREATE ROLE R", false, Phase.Role),
+            new Artifact("07_TABLES/T.sql", "CREATE TABLE T (\n  ID INTEGER\n)", false, Phase.Table),
+        ], artifacts.ToList());
+    }
+
     // ---- the one failure ----
 
     [Fact]

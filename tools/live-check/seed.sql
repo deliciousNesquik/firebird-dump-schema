@@ -146,6 +146,36 @@ COMMENT ON TABLE LC_ARR IS 'array columns: two through a domain, one declared in
 COMMENT ON COLUMN LC_ARR.C IS 'an array with no domain of its own';
 CREATE VIEW LC_V_ARR AS SELECT ID, A FROM LC_ARR;
 
+-- A self-referencing foreign key: the column points at its own table's key.
+CREATE TABLE LC_SELF (
+    ID INTEGER NOT NULL PRIMARY KEY,
+    PARENT_ID INTEGER,
+    CONSTRAINT LC_FK_SELF FOREIGN KEY (PARENT_ID) REFERENCES LC_SELF (ID) ON DELETE SET NULL
+);
+COMMENT ON TABLE LC_SELF IS 'a self-referencing foreign key';
+
+-- A circular pair: neither table can carry its foreign key at creation, for its partner does not
+-- exist yet — both are alters, the way the dump writes every constraint.
+CREATE TABLE LC_CIRC_A (ID INTEGER NOT NULL PRIMARY KEY, B_ID INTEGER);
+CREATE TABLE LC_CIRC_B (ID INTEGER NOT NULL PRIMARY KEY, A_ID INTEGER);
+ALTER TABLE LC_CIRC_A ADD CONSTRAINT LC_FK_A FOREIGN KEY (B_ID) REFERENCES LC_CIRC_B (ID) ON UPDATE SET DEFAULT;
+ALTER TABLE LC_CIRC_B ADD CONSTRAINT LC_FK_B FOREIGN KEY (A_ID) REFERENCES LC_CIRC_A (ID) ON DELETE CASCADE;
+COMMENT ON TABLE LC_CIRC_A IS 'one half of a circular pair of foreign keys';
+
+-- A BLOB subtype of the user's own: nothing the engine names, written back as the number it is.
+-- Firebird 5 refuses subtypes above 1 as "for internal use only"; a negative one is the user's.
+CREATE TABLE LC_BLOB_SUB (
+    ID INTEGER PRIMARY KEY,
+    NOTE BLOB SUB_TYPE -5 SEGMENT SIZE 80
+);
+COMMENT ON TABLE LC_BLOB_SUB IS 'a blob of the user''s own subtype';
+
+-- The user collation on a column: the dump writes COLLATE LC_COLL and the collation itself.
+CREATE TABLE LC_COLL_TABLE (
+    V VARCHAR(20) COLLATE LC_COLL
+);
+COMMENT ON TABLE LC_COLL_TABLE IS 'a column on the user collation';
+
 -- SQL SECURITY is a table's and a routine's clause in 5.0, not a view's.
 CREATE TABLE LC_PLAIN (A INTEGER, B VARCHAR(3)) SQL SECURITY DEFINER;
 CREATE TABLE LC_UDR_TABLE (A INTEGER);
@@ -342,6 +372,13 @@ BEGIN
     /* nothing */
 END^
 
+-- A trigger fires on a view like on a table (symbol_table_name is either).
+CREATE TRIGGER LC_TRG_VIEW FOR LC_V_PARENT BEFORE INSERT
+AS
+BEGIN
+    /* nothing */
+END^
+
 CREATE TRIGGER LC_TRG_UDR FOR LC_UDR_TABLE BEFORE INSERT
     EXTERNAL NAME 'udrcpp_example!replicate_persons' ENGINE UDR^
 
@@ -422,6 +459,8 @@ GRANT LC_ROLE1 TO LC_USER1;
 GRANT LC_ROLE2 TO LC_USER1 WITH ADMIN OPTION;
 GRANT LC_ROLE1 TO LC_ROLE2;
 GRANT DEFAULT LC_ROLE1 TO LC_USER3;
+-- The engine's own role: who holds it is configuration, written to the database file.
+GRANT RDB$ADMIN TO LC_USER3;
 
 -- DDL privileges: a verb list and one object type to a grantee; ALTER and DROP on the database.
 GRANT CREATE TABLE TO LC_USER1;

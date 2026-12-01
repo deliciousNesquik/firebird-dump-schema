@@ -11,19 +11,28 @@ namespace LiveCheck;
 /// The catalog reader against a live server: opens a database the way a dump does (<see cref="ResilientCatalog"/>),
 /// reads every collection and prints one <c>name count</c> line per collection — the lines to diff against
 /// <c>counts.sql</c>, the same counts from isql. <c>--types</c> prints the .NET type of every column of every
-/// query of <see cref="Queries"/> as the provider hands it over; <c>--dump</c> prints every record.
+/// query of <see cref="Queries"/> as the provider hands it over; <c>--dump</c> prints every record. The DDL
+/// engine's own outputs, for the self-goldens and the isql round-trip of the plan's Task 24: <c>--script</c>
+/// writes the whole dump as one apply-order script (the routine stubs on), <c>--artifacts</c> the same dump's
+/// artifacts one line each, to be diffed against the re-dump of what the script built; <c>--tree</c> writes
+/// the tree's files one after another, the stubs off, as the layout keeps them.
 /// </summary>
 static class Program
 {
     const string Usage = """
         live-check <database> [--user name] [--role name] [--charset name] [--fallback-charset name]
                    [--isolation read-committed|read-consistency|snapshot] [--types] [--dump] [--sources dir]
+                   [--script file] [--artifacts file] [--tree file]
 
         Reads the catalog of <database> with fb-dump's reader and prints a count per collection.
         --sources writes every source it read (a procedure's, a trigger's, a package's header and body,
         a view's) to its own file under <dir>, as UTF-8, to be diffed against another reader's.
-        The settings resolve as fb-dump's do: the password from ISC_PASSWORD only, FB_ROLE and
-        FB_CHARSET as the defaults of their flags.
+        --script writes the dump as one script whose statement order can be executed against an empty
+        database; --artifacts writes the dump's artifacts (path, psql, phase, sql) one line each, to be
+        diffed against the re-dump of the database the script built; --tree writes the tree's files one
+        after another with a "-- ===== path =====" line before each, the stubs off. All three are UTF-8
+        without a BOM, LF line endings. The settings resolve as fb-dump's do: the password from
+        ISC_PASSWORD only, FB_ROLE and FB_CHARSET as the defaults of their flags.
         """;
 
     static int Main(string[] args)
@@ -32,6 +41,7 @@ static class Program
         var types = false;
         var dump = false;
         string? sources = null;
+        string? script = null, artifacts = null, tree = null;
         for (var i = 0; i < args.Length; i++)
         {
             var arg = args[i];
@@ -47,6 +57,9 @@ static class Program
                 case "--charset": value = charset = Option(args, ++i, arg); break;
                 case "--fallback-charset": value = fallback = Option(args, ++i, arg); break;
                 case "--isolation": value = isolation = Option(args, ++i, arg); break;
+                case "--script": value = script = Option(args, ++i, arg); break;
+                case "--artifacts": value = artifacts = Option(args, ++i, arg); break;
+                case "--tree": value = tree = Option(args, ++i, arg); break;
                 default:
                     if (database is null && !arg.StartsWith('-'))
                     {
@@ -118,8 +131,51 @@ static class Program
         {
             WriteSources(snapshot, directory);
         }
+        if (script is not null || artifacts is not null || tree is not null)
+        {
+            WriteDdl(snapshot, script, artifacts, tree);
+        }
         return 0;
     }
+
+    // The DDL engine's outputs, written as bytes — UTF-8 without a BOM, LF endings, one closing newline —
+    // so a diff between two runs is a diff of what the dump says, not of how a platform wrote it.
+    static void WriteDdl(CatalogSnapshot snapshot, string? script, string? artifacts, string? tree)
+    {
+        if (script is { } scriptPath)
+        {
+            // The single-script output: every artifact sorted by phase — stable, so the objects keep the
+            // walk's order within a phase — and the stubs on, which break the routines' call cycles.
+            var statements = Collector.All(snapshot, Context(snapshot, stubs: true))
+                .OrderBy(artifact => artifact.Phase)
+                .Select(artifact => new Statement(artifact.Sql, artifact.Psql));
+            Write(scriptPath, Renderer.Render(statements));
+        }
+        if (artifacts is { } artifactsPath)
+        {
+            // One line per artifact, the statement's line breaks escaped: a diff of two of these files is
+            // a diff of the artifact lists as wholes — path, terminator, phase, text.
+            var lines = Collector.All(snapshot, Context(snapshot, stubs: true))
+                .Select(artifact => $"{artifact.Path}\t{(artifact.Psql ? "psql" : "-")}\t{(int)artifact.Phase}\t{Escape(artifact.Sql)}");
+            Write(artifactsPath, string.Join("\n", lines) + "\n");
+        }
+        if (tree is { } treePath)
+        {
+            // The tree: the collector's files, one after another, a header line before each — what the
+            // writer of Phase 4 lays out, pinned here for the self-goldens.
+            var parts = Collector.Collect(snapshot, Context(snapshot, stubs: false))
+                .Select(file => $"-- ===== {file.Path} =====\n{file.Content}");
+            Write(treePath, string.Join("\n", parts));
+        }
+    }
+
+    static DdlContext Context(CatalogSnapshot snapshot, bool stubs) => DdlContext.For(snapshot, Keywords.IsKeyword, stubs);
+
+    // The one text form of a statement for the artifacts file: the backslash, then the line break and the
+    // tab, escaped — nothing else, so a diff shows the statement, not the escaping.
+    static string Escape(string sql) => sql.Replace("\\", "\\\\").Replace("\n", "\\n").Replace("\t", "\\t");
+
+    static void Write(string path, string text) => File.WriteAllBytes(path, Encoding.UTF8.GetBytes(text));
 
     // The value of the option at <paramref name="i"/>; a missing one is reported, and null comes back.
     static string? Option(string[] args, int i, string name)

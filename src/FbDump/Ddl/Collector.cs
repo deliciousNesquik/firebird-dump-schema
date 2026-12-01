@@ -119,17 +119,26 @@ internal static class Categories
 }
 
 /// <summary>
-/// The snapshot as the tree of files the layout names: the database's file first (<see
-/// cref="DatabasePreamble"/>), then the walk (<see cref="Categories.Of"/>) bunch by bunch — one object's
-/// artifacts, grouped by the file path they name. A bunch claims its paths before any of it is grouped, so
-/// two objects whose paths differ in case only stop the collection with a <see cref="CollectorException"/>
-/// and nothing grouped; one object's bunch claims its file once, however many of its statements share it —
-/// a table's and its constraints' do. A file's content is its statements as <see cref="Renderer.Render"/>
-/// writes them — one document, terminators and SET TERM blocks in, LF endings — in the file's own order:
-/// the tree keeps each object's order; only the single script sorts by phase, and that is no file's.
+/// The snapshot as the engine's output, in walk order — the database's file first (<see
+/// cref="DatabasePreamble"/>), then the walk (<see cref="Categories.Of"/>) bunch by bunch, one object's
+/// artifacts after another's. Everything the run writes is one of two views over it: the single script is
+/// this list sorted by phase (<see cref="All"/>), the tree is it grouped per file (<see cref="Collect"/>).
+/// A bunch claims its paths before any of it is grouped, so two objects whose paths differ in case only
+/// stop the collection with a <see cref="CollectorException"/> and nothing grouped; one object's bunch
+/// claims its file once, however many of its statements share it — a table's and its constraints' do. A
+/// file's content is its statements as <see cref="Renderer.Render"/> writes them — one document,
+/// terminators and SET TERM blocks in, LF endings — in the file's own order: the tree keeps each object's
+/// order; only the single script sorts by phase, and that is no file's.
 /// </summary>
 public static class Collector
 {
+    /// <summary>
+    /// Every artifact of the run, in walk order: the whole engine's output, canonical, so the list
+    /// compares equal as a whole between one dump and the re-dump of what it built.
+    /// </summary>
+    public static IReadOnlyList<Artifact> All(CatalogSnapshot snapshot, DdlContext ctx) =>
+        Walk(snapshot, ctx).SelectMany(bunch => bunch.Artifacts).ToList();
+
     /// <summary>Every file of the tree, in walk order, as its path and its rendered content.</summary>
     /// <exception cref="CollectorException">Two objects' file paths differ in case only.</exception>
     public static IReadOnlyList<(string Path, string Content)> Collect(CatalogSnapshot snapshot, DdlContext ctx)
@@ -138,7 +147,7 @@ public static class Collector
         var at = new Dictionary<string, int>(StringComparer.Ordinal);
         var claims = new Dictionary<string, (string Path, string Owner)>(StringComparer.Ordinal);
 
-        void Add(string owner, IReadOnlyList<Artifact> artifacts)
+        foreach (var (owner, artifacts) in Walk(snapshot, ctx))
         {
             var paths = artifacts.Select(a => a.Path).Distinct(StringComparer.Ordinal).ToList();
             foreach (var path in paths)
@@ -165,12 +174,17 @@ public static class Collector
                 files[index].Statements.Add(new Statement(artifact.Sql, artifact.Psql));
             }
         }
+        return files.Select(file => (file.Path, Renderer.Render(file.Statements))).ToList();
+    }
 
-        Add("database", DatabasePreamble.Database(snapshot, ctx));
+    // The run's output, one object's artifacts at a time, each with the name it fails by: the database
+    // file's first, then every category in canonical order.
+    static IEnumerable<(string Owner, IReadOnlyList<Artifact> Artifacts)> Walk(CatalogSnapshot snapshot, DdlContext ctx)
+    {
+        yield return ("database", DatabasePreamble.Database(snapshot, ctx));
         foreach (var entry in Categories.Of(snapshot))
         {
-            Add($"{Layout.CategoryKeys[(int)entry.Key]} {entry.Name}", entry.Generate(ctx));
+            yield return ($"{Layout.CategoryKeys[(int)entry.Key]} {entry.Name}", entry.Generate(ctx));
         }
-        return files.Select(file => (file.Path, Renderer.Render(file.Statements))).ToList();
     }
 }

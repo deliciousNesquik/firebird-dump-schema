@@ -12,6 +12,10 @@ namespace FbDump;
 /// <item>the columns of a key or of a foreign key are the segments of the index behind it, quoted, in
 /// segment order; a foreign key writes its partner's table and the partner constraint's columns the
 /// same way;</item>
+/// <item>a constraint the declaration named is written <c>ADD CONSTRAINT name</c>; one the engine named
+/// itself (<c>INTEG_&lt;n&gt;</c>, what an unnamed inline constraint gets) is written without a name —
+/// the engine's numbering is what a fresh database's own generated rows (a NOT NULL column's among
+/// them) take first, and a written name of that shape collides with them on apply;</item>
 /// <item>a foreign key's <c>ON DELETE</c> and <c>ON UPDATE</c> rules are written always, in canonical
 /// spelling. A rule the declaration left out the engine keeps as RESTRICT (live) — the same action as
 /// NO ACTION — and NULL keeps nothing: both are written NO ACTION, so the statement says what a fresh
@@ -50,7 +54,19 @@ public static class Constraints
         var table = Ident.Quote(r.RelationName, ctx.IsKeyword);
         var name = Ident.Quote(r.Name, ctx.IsKeyword);
         var owner = $"constraint {name} of table {table}";
-        var sb = new StringBuilder("ALTER TABLE ").Append(table).Append(" ADD CONSTRAINT ").Append(name);
+        var sb = new StringBuilder("ALTER TABLE ").Append(table).Append(' ');
+        if (IsEngineNamed(r.Name))
+        {
+            // No declaration named the constraint: the name is the engine's own numbering, which a
+            // fresh database hands out to its own generated rows first (a NOT NULL column's among
+            // them), so writing it collides on apply. The alter says no name — the engine names the
+            // applied constraint as it likes, and the next dump spells it the same way.
+            sb.Append("ADD");
+        }
+        else
+        {
+            sb.Append("ADD CONSTRAINT ").Append(name);
+        }
         var phase = r.Kind switch
         {
             ConstraintKind.PrimaryKey => Key(sb, "PRIMARY KEY", r.Segments, ctx, owner),
@@ -62,6 +78,16 @@ public static class Constraints
         };
         return [new Artifact(path, sb.ToString(), Phase: phase)];
     }
+
+    const string EnginePrefix = "INTEG_";
+
+    // Whether the constraint's name is the engine's own numbering: INTEG_ and nothing but digits after it.
+    // A declaration may legally give a constraint such a name; writing none then loses it, and the loss
+    // is one no dump could see anyway — the name never reaches the script.
+    static bool IsEngineNamed(string name) =>
+        name.StartsWith(EnginePrefix, StringComparison.Ordinal)
+        && name.Length > EnginePrefix.Length
+        && name[EnginePrefix.Length..].AsSpan().IndexOfAnyExceptInRange('0', '9') < 0;
 
     // A key's statement: the kind, then the quoted columns of the index behind it. The phase is where
     // the script applies it — with the other keys.

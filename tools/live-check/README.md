@@ -33,6 +33,19 @@ from the framework into the root and writes the two config files. It does not wr
 `livecheck` aliases — add them by hand from the table above.) The security database is then
 incomplete until `CREATE USER SYSDBA PASSWORD 'masterkey'` is run against it.
 
+Files macOS may clean out of the root while it stands (they were all missing at the Task 24
+session, and each absence had its own symptom): `firebird.conf` (the server exits silently without
+it), `intl/fbintl.conf` ("CHARACTER SET WIN1251 is not installed" — the conf is what maps the
+names onto libfbintl.dylib), `plugins.conf` ("External engine UDR not found" — the `Plugin = UDR`
+registration lives in this one file, at the root, next to firebird.conf), `plugins/udr/`
+(the UDR modules), `plugins/udr_engine.conf`. All of them come back with a straight copy from the
+framework (`cp -R $FB/plugins/* root/plugins/`, `cp $FB/{plugins.conf,firebird.msg,fbtrace.conf}
+root/`, `cp $FB/intl/fbintl.conf root/intl/`); firebird.conf is the framework's own plus these
+overrides: `RemotePort = 30550`, `SecurityDatabase = $(this)/security5.fdb`, `DatabaseAccess =
+Full`, `ExternalFileAccess = Full`, `ExternalFunctionAccess = Full`, `UdfAccess = Full`,
+`TempDirectories = $(this)/tmp`. The server reads `databases.conf` and the plugins only at start:
+restart it after touching any of them.
+
 ## Start / stop the server
 
 ```bash
@@ -77,6 +90,46 @@ diff counts.isql counts.reader      # no output: the counts agree
 # 4. every source the reader got, as files, to hash against another reader's
 ISC_PASSWORD=masterkey dotnet run --project tools/live-check -- 'localhost/30550:livecheck' --user SYSDBA --sources <dir>
 ```
+
+## The DDL engine's own outputs (Task 24)
+
+Three flags write the DDL the engine makes of the snapshot, UTF-8 without a BOM, LF endings —
+they are what the self-goldens (`tests/Fixtures/goldens/`) were pinned from, and what the isql
+round-trip drives:
+
+- `--script <file>` — the whole dump as one script whose statement order applies against an empty
+  database (artifacts sorted by phase, the routine stubs on).
+- `--artifacts <file>` — the same dump's artifacts one line each (`path`, `-`/`psql`, phase number,
+  statement with line breaks escaped), to be diffed against the re-dump of what the script built.
+- `--tree <file>` — the tree's files one after another, each with a `-- ===== path =====` line before
+  it (the routine stubs off — a tree keeps one definition per routine).
+
+### The isql round-trip (the Phase 3 exit gate)
+
+```bash
+T=<tmp>/opencode/spike-fb/t24; ROOT=<tmp>/opencode/spike-fb/root
+ISC_PASSWORD=masterkey dotnet run --project tools/live-check -- 'localhost/30550:livecheck' --user SYSDBA \
+  --script $T/dump1.sql --artifacts $T/dump1.artifacts
+
+# a fresh empty database, the script applied — -ch UTF8 or the Cyrillic comments go in as '?'
+printf "CREATE DATABASE 'localhost/30550:%s' USER SYSDBA PASSWORD 'masterkey' DEFAULT CHARACTER SET UTF8;\nquit;\n" \
+  "$ROOT/db/t24-roundtrip.fdb" > $T/create-fresh.sql
+$FB/bin/isql -user SYSDBA -password masterkey -q -i $T/create-fresh.sql
+$FB/bin/isql -user SYSDBA -password masterkey -ch UTF8 "localhost/30550:$ROOT/db/t24-roundtrip.fdb" -i $T/dump1.sql
+#   the apply is judged by its output having no "SQLSTATE" line
+
+ISC_PASSWORD=masterkey dotnet run --project tools/live-check -- "localhost/30550:$ROOT/db/t24-roundtrip.fdb" --user SYSDBA \
+  --artifacts $T/dump2.artifacts --script $T/dump2.sql
+diff $T/dump1.artifacts $T/dump2.artifacts      # no output: the artifact lists are equal
+diff $T/dump1.sql $T/dump2.sql                  # no output: so are the scripts
+```
+
+At the last run (Task 24): apply 0 SQLSTATE lines; artifact lists byte-for-byte equal; scripts
+equal. The one defect the gate caught lives in the canonical format now: a constraint the
+declaration left unnamed carries the engine's `INTEG_<n>`, which a fresh database's own generated
+rows (a NOT NULL column's among them) take first — so those constraints are written without a name
+(`ALTER TABLE T ADD PRIMARY KEY (ID)`), and only a declared name is written after `ADD CONSTRAINT`.
+
 
 `live-check` takes what fb-dump takes — `--user`, `--role`, `--charset`, `--fallback-charset`,
 `--isolation`; the password from `ISC_PASSWORD` only — and three probes: `--types` (the .NET type and

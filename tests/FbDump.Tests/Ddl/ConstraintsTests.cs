@@ -38,6 +38,36 @@ public class ConstraintsTests
     }
 
     [Fact]
+    public void An_engine_named_constraint_is_written_unnamed()
+    {
+        // A constraint the declaration left unnamed carries the engine's INTEG_<n> — the numbering the
+        // fresh database's own generated rows (a NOT NULL column's among them) will take first, so
+        // writing the name collides on apply. No declaration named it, and the alter writes none: the
+        // engine names the applied constraint as it likes, which the next dump spells the same way.
+        Assert.Equal([In(Path, "ALTER TABLE T ADD PRIMARY KEY (ID)", Phase.Key)],
+            Constraints.Constraint(Constraint("INTEG_1", segments: ["ID"]), Context()));
+        Assert.Equal([In(Path, "ALTER TABLE T ADD UNIQUE (CODE)", Phase.Key)],
+            Constraints.Constraint(Constraint("INTEG_17", kind: ConstraintKind.Unique, segments: ["CODE"]), Context()));
+        Assert.Equal([In(Path, "ALTER TABLE T ADD CHECK (VALUE > 0)", Phase.Check)],
+            Constraints.Constraint(Constraint("INTEG_4", kind: ConstraintKind.Check, checkSource: "CHECK (VALUE > 0)"), Context()));
+        Assert.Equal([In(Path, "ALTER TABLE T ADD FOREIGN KEY (V) REFERENCES P (ID) ON DELETE CASCADE ON UPDATE NO ACTION", Phase.ForeignKey)],
+            Constraints.Constraint(Constraint("INTEG_9", kind: ConstraintKind.ForeignKey, segments: ["V"], partnerTable: "P",
+                partnerConstraint: "PK_P", partnerSegments: ["ID"], deleteRule: "CASCADE"), Context()));
+    }
+
+    [Fact]
+    public void A_declared_name_the_engine_s_pattern_shares_is_still_written()
+    {
+        // A name that does not match the engine's INTEG_<n> is a declaration's, whatever else it says.
+        Assert.Equal([In(Path, "ALTER TABLE T ADD CONSTRAINT INTEGRAL PRIMARY KEY (ID)", Phase.Key)],
+            Constraints.Constraint(Constraint("INTEGRAL", segments: ["ID"]), Context()));
+        Assert.Equal([In(Path, "ALTER TABLE T ADD CONSTRAINT INTEG_ PRIMARY KEY (ID)", Phase.Key)],
+            Constraints.Constraint(Constraint("INTEG_", segments: ["ID"]), Context()));
+        Assert.Equal([In(Path, "ALTER TABLE T ADD CONSTRAINT INTEG_X1 PRIMARY KEY (ID)", Phase.Key)],
+            Constraints.Constraint(Constraint("INTEG_X1", segments: ["ID"]), Context()));
+    }
+
+    [Fact]
     public void A_unique_constraint_is_one_alter_at_the_key_phase_too()
     {
         Assert.Equal([In(Path, "ALTER TABLE T ADD CONSTRAINT UQ_T UNIQUE (CODE, PARENT_NAME)", Phase.Key)],
