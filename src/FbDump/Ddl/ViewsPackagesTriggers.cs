@@ -28,7 +28,9 @@ namespace FbDump;
 /// <c>RECREATE PACKAGE BODY name AS\nbody</c> in <see cref="Phase.Routine"/> where the record has one —
 /// RECREATE, for there is no CREATE OR ALTER PACKAGE BODY (<c>replace_clause</c> has PACKAGE and not
 /// PACKAGE BODY) — and none for a package without a body (a NULL or a blank
-/// <c>RDB$PACKAGE_BODY_SOURCE</c>); the body takes no SQL SECURITY of its own. Both are PSQL statements.
+/// <c>RDB$PACKAGE_BODY_SOURCE</c>); a body whose <c>RDB$VALID_BODY_FLAG</c> is false — the header was
+/// altered without it — is skipped with a warning naming the package, for the engine refuses the
+/// statement at apply. The body takes no SQL SECURITY of its own. Both are PSQL statements.
 /// Then the comment, then <c>GRANT EXECUTE ON PACKAGE</c> (<see cref="GrantNamespace.Package"/>).</item>
 /// <item><b>Trigger.</b>
 /// <c>CREATE OR ALTER TRIGGER name {ACTIVE|INACTIVE} {events}[ POSITION n][ ON relation][ SQL SECURITY …]</c>,
@@ -122,9 +124,20 @@ public static class ViewsPackagesTriggers
 
         var artifacts = new List<Artifact> { new(path, header.ToString(), Psql: true, Phase: Phase.RoutineStub) };
         // RDB$PACKAGE_BODY_SOURCE is NULL for a package without a body: there is nothing to recreate.
+        // A body the catalog keeps but whose RDB$VALID_BODY_FLAG is false — the header was altered
+        // without it — is refused at apply ("is not valid"), for the engine checks the body against the
+        // header it loads: the statement would be doomed, so none is written, and the skip is one
+        // warning naming the package, like the database's unknown privileges (DatabasePreamble).
         if (Source.Stored(r.BodySource) is { } body)
         {
-            artifacts.Add(new Artifact(path, $"RECREATE PACKAGE BODY {name} {Source.AsKeyword}\n{body}", Psql: true, Phase: Phase.Routine));
+            if (r.HasValidBody == false)
+            {
+                Log.Warning($"package {Layout.Quote(name)}'s body no longer matches its header; the RECREATE PACKAGE BODY was not dumped");
+            }
+            else
+            {
+                artifacts.Add(new Artifact(path, $"RECREATE PACKAGE BODY {name} {Source.AsKeyword}\n{body}", Psql: true, Phase: Phase.Routine));
+            }
         }
         Comments.Append(artifacts, path, "PACKAGE", name, r.Description);
         Grants.Append(artifacts, path, ctx, GrantNamespace.Package, r.Name, r.OwnerName);

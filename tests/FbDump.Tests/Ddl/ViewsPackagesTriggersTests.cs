@@ -12,8 +12,16 @@ namespace FbDump.Tests;
 /// </summary>
 public class ViewsPackagesTriggersTests : IDisposable
 {
-    // A generator reaches the Log only through the grants layer's warnings; the scope puts the Log back.
+    // A generator reaches the Log through the grants layer's warnings and the package-body skip; the
+    // scope puts the Log back, the writer captures.
     readonly LogScope log = new();
+    readonly StringWriter stderr = new();
+
+    public ViewsPackagesTriggersTests()
+    {
+        Log.SetWriter(stderr);
+        Log.SetLevel(Level.Normal);
+    }
 
     public void Dispose() => log.Dispose();
 
@@ -34,8 +42,8 @@ public class ViewsPackagesTriggersTests : IDisposable
     const string Body = "BEGIN\n    PROCEDURE P1(A INTEGER) RETURNS (B INTEGER)\n    AS\n    BEGIN\n        B = A;\n    END\nEND";
 
     static PackageRecord Package(string name = "PKG", string? header = Header, string? body = Body, bool? security = null,
-        string? description = null, string owner = "SYSDBA") =>
-        new(name, header, body, security, true, owner, description, 0);
+        string? description = null, string owner = "SYSDBA", bool? hasValidBody = true) =>
+        new(name, header, body, security, hasValidBody, owner, description, 0);
 
     // A trigger as the reader builds it: the stored RDB$TRIGGER_TYPE, decoded into its events (CatalogMapping.Trigger).
     static TriggerRecord Trigger(string name = "T", long type = BeforeInsert, string? relation = "TBL", string? source = "AS\nBEGIN END",
@@ -271,6 +279,30 @@ public class ViewsPackagesTriggersTests : IDisposable
             ViewsPackagesTriggers.Package(Package(body: null), Context()));
         Assert.Equal([Psql(PkgPath, header, Phase.RoutineStub)],
             ViewsPackagesTriggers.Package(Package(body: " \n"), Context()));
+    }
+
+    [Fact]
+    public void A_package_whose_body_no_longer_matches_its_header_skips_the_body_with_a_warning()
+    {
+        // RDB$VALID_BODY_FLAG is false when the header was altered without its body (Firebird 4 and
+        // later keeps the flag): the engine refuses a RECREATE PACKAGE BODY whose body no longer
+        // matches its header, so the statement would be dead on apply — none is written, and the skip
+        // is one warning naming the package, like the database's unknown privileges.
+        stderr.GetStringBuilder().Clear();
+        var package = Package(hasValidBody: false);
+        Assert.Equal(
+            [Psql(PkgPath, "CREATE OR ALTER PACKAGE PKG\nAS\nBEGIN\n    PROCEDURE P1(A INTEGER) RETURNS (B INTEGER);\nEND", Phase.RoutineStub)],
+            ViewsPackagesTriggers.Package(package, Context()));
+        Assert.Equal("[WARNING] package \"PKG\"'s body no longer matches its header; the RECREATE PACKAGE BODY was not dumped\n",
+            stderr.ToString());
+        // A null flag — a Firebird 3 catalog, or a body that matches — is the body's, as before.
+        stderr.GetStringBuilder().Clear();
+        Assert.Equal(
+        [
+            Psql(PkgPath, "CREATE OR ALTER PACKAGE PKG\nAS\nBEGIN\n    PROCEDURE P1(A INTEGER) RETURNS (B INTEGER);\nEND", Phase.RoutineStub),
+            Psql(PkgPath, $"RECREATE PACKAGE BODY PKG AS\n{Body}", Phase.Routine),
+        ], ViewsPackagesTriggers.Package(Package(hasValidBody: null), Context()));
+        Assert.Equal("", stderr.ToString());
     }
 
     [Fact]
