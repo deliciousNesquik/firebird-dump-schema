@@ -803,6 +803,30 @@ public class WriterTests : IDisposable
     }
 
     [Fact]
+    public void A_dangling_link_as_the_target_is_refused_as_not_a_directory()
+    {
+        // Nothing resolves to: Resolve leaves the link itself, and Path.Exists is true for it on
+        // Unix — so CheckTarget's refusal names the link, before anything is touched. Without it
+        // the link would reach the renames and fail there as a bare rename error.
+        var missing = parent.File("never-was");
+        var link = parent.File("schema");
+        SymLink(link, missing);
+        if (!Path.Exists(link))
+        {
+            Assert.Skip("this platform's Path.Exists does not report a dangling link; the refusal's premise does not hold");
+        }
+
+        var error = Assert.Throws<WriterException>(() =>
+            Writer.ReplaceTree([("DATABASE.sql", "x\n")], link, Numbered.ToToml(), layout: Numbered));
+
+        Assert.Equal($"{link} exists and is not a directory", error.Message);
+        Assert.True(Path.Exists(link)); // the link left in place
+        Assert.False(Directory.Exists(link)); // still nothing behind it
+        Assert.Equal(["schema"], Listing(parent.Path)); // nothing created, no staging beside the link
+        Assert.Equal("", stderr.ToString());
+    }
+
+    [Fact]
     public void Remove_unlinks_a_link_and_never_its_target()
     {
         var file = parent.Write("target.txt", "data\n");
