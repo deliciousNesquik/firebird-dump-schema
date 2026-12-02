@@ -263,25 +263,35 @@ def test_normalize_collapses_whitespace():
     )
 
 
-def test_normalize_canonicalizes_comma_spacing():
+def test_normalize_canonicalizes_comma_spacing_outside_string_literals():
     # 1.x joins segment lists with `,` (firebird-lib's ','.join, _quote_segments untouched when
     # no quoting is needed), 2.0 with `, ` (Ddl/Constraints.cs Columns) — spelling, not semantics.
     assert normalize("CREATE INDEX LC_IX ON LC_T (A,B)") == normalize("CREATE INDEX LC_IX ON LC_T (A, B)")
     assert normalize("FOREIGN KEY (PARENT_CODE,PARENT_NAME) REFERENCES T (CODE,NAME)") == (
         "FOREIGN KEY (PARENT_CODE, PARENT_NAME) REFERENCES T (CODE, NAME)"
     )
+    # A literal's contents are values: never re-spaced.
+    assert normalize("COMMENT ON TABLE LC_T IS 'a,b'") == "COMMENT ON TABLE LC_T IS 'A,B'"
+    assert normalize("COMMENT ON TABLE LC_T IS 'it''s,a',1") == "COMMENT ON TABLE LC_T IS 'IT''S,A', 1"
+
+
+def test_normalize_folds_the_no_action_rules_from_both_sides():
+    # 2.0 writes both referential rules always, spelling the catalog's RESTRICT as
+    # NO ACTION (Ddl/Constraints.cs ForeignKey/Rule); 1.x writes a rule only when
+    # it is not RESTRICT (firebird-lib Constraint._get_create_sql). The NO ACTION
+    # spellings fold from BOTH sides, leaving every legitimate rule pair equal.
+    py = normalize("ALTER TABLE LC_CHILD ADD CONSTRAINT LC_FK_PARENT FOREIGN KEY (PARENT_ID) "
+                   "REFERENCES LC_PARENT (ID) ON DELETE CASCADE")
+    cs = normalize("ALTER TABLE LC_CHILD ADD CONSTRAINT LC_FK_PARENT FOREIGN KEY (PARENT_ID) "
+                   "REFERENCES LC_PARENT (ID) ON DELETE CASCADE ON UPDATE NO ACTION")
+    assert py == cs
+    assert normalize("ALTER TABLE T ADD FOREIGN KEY (A) REFERENCES P (B) "
+                     "ON DELETE NO ACTION ON UPDATE CASCADE") == (
+        "ALTER TABLE T ADD FOREIGN KEY (A) REFERENCES P (B) ON UPDATE CASCADE"
+    )
 
 
 # ------------------------------------------------------------------ classify
-
-class DeltaRow:
-    """Stand-in for Task 36's loaded deltas.toml row (python/csharp regexes + kind template)."""
-
-    def __init__(self, python: str, csharp: str, kind: str):
-        self.python = python
-        self.csharp = csharp
-        self.kind = kind
-
 
 # The frozen kind table — one row per kind, both tools' real shapes side by side.
 # 2.0's shape comes from the committed golden; 1.x's from fb_dump/render.py's
@@ -330,11 +340,12 @@ KIND_ROWS = [
         'ALTER TABLE "LC_PLAIN" ALTER SQL SECURITY INVOKER',
     ]),
     ("table", "constraint-pk", [
-        # 1.x writes the engine's INTEG_<n>; 2.0 writes the constraint unnamed —
-        # tools/live-check/README.md, ADR-0002. The mapping lives in the default
-        # rules; deltas.toml (Task 36) records the citations.
-        "ALTER TABLE T ADD CONSTRAINT INTEG_2 PRIMARY KEY (ID)",
+        # An unnamed constraint: 1.x omits any INTEG_-prefixed name outright
+        # (firebird-lib Constraint._get_create_sql) and 2.0 writes it unnamed
+        # (Constraints.cs IsEngineNamed) — the spellings are one, the mapping
+        # lives in the default rules; deltas.toml records the citations.
         "ALTER TABLE LC_CHILD ADD PRIMARY KEY (CHILD_ID)",
+        'ALTER TABLE "LC_T" ADD PRIMARY KEY ("ID")',
     ]),
     ("table", "constraint-unique", [
         'ALTER TABLE "LC_PARENT" ADD CONSTRAINT "LC_UQ_CODE_NAME"\n  UNIQUE ("CODE", "NAME")',
@@ -345,10 +356,13 @@ KIND_ROWS = [
         'ALTER TABLE "T" ADD CONSTRAINT "LC_CK_AMOUNT"\n  CHECK (AMOUNT >= 0)',
     ]),
     ("table", "constraint-fk", [
+        # 2.0 writes both referential rules always, RESTRICT spelled NO ACTION
+        # (Constraints.cs); 1.x omits a RESTRICT-equal rule (firebird-lib) —
+        # normalize() folds NO ACTION from both sides, deltas.toml cites it.
         "ALTER TABLE LC_CHILD ADD CONSTRAINT LC_FK_PARENT FOREIGN KEY (PARENT_ID) "
         "REFERENCES LC_PARENT (ID) ON DELETE CASCADE ON UPDATE NO ACTION",
-        'ALTER TABLE "T" ADD CONSTRAINT "INTEG_5"\n  FOREIGN KEY (B_ID)\n  '
-        'REFERENCES "LC_PARENT" (ID)\n  ON DELETE CASCADE',
+        "ALTER TABLE LC_CHILD ADD FOREIGN KEY (PARENT_ID) REFERENCES LC_PARENT (ID) "
+        "ON DELETE CASCADE",
     ]),
     ("index", "create-index", [
         "CREATE INDEX LC_IX_COMP ON LC_CHILD (PARENT_ID, QTY)",
@@ -456,21 +470,6 @@ def test_create_package_body_spelling_is_not_a_package_header():
     # not count that spelling as a header — the closed table refuses it loudly instead.
     with pytest.raises(ValueError, match="unclassifiable"):
         classify("package", "CREATE PACKAGE BODY LC_PKG AS\nBEGIN END")
-
-
-def test_classify_delta_row_maps_both_spellings_to_the_shared_kind():
-    row = DeltaRow(
-        r"^ALTER TABLE (\S+) ADD CONSTRAINT INTEG_\d+ PRIMARY KEY",
-        r"^ALTER TABLE (\S+) ADD PRIMARY KEY",
-        "constraint-{1}",
-    )
-    assert classify("table", 'ALTER TABLE "T" ADD CONSTRAINT INTEG_2 PRIMARY KEY (ID)', [row]) == "constraint-T"
-    assert classify("table", "ALTER TABLE T ADD PRIMARY KEY (ID)", [row]) == "constraint-T"
-
-
-def test_classify_falls_through_to_default_rules():
-    row = DeltaRow(r"^NOMATCH", r"^NOMATCH-EITHER", "never-{1}")
-    assert classify("table", "CREATE TABLE LC_PLAIN (A INTEGER)", [row]) == "create-table"
 
 
 # ----------------------------------------------------------------- parse_tree

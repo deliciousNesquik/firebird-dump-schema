@@ -2,55 +2,113 @@
 #
 # A row excuses a PAIR of differing spellings — both sides' statements exist, spelled
 # differently; it never excuses an absence: a kind present on one side only is UNEXPECTED,
-# always (R3). The loader refuses a row without a reason, without both patterns, with a kind
-# template outside the frozen table's namespaces, or whose reason names no existing document
-# (R4: the citation rule is enforced, not hoped for).
+# always (R3). The loader refuses a row without a reason, without both patterns, with a
+# pattern not anchored ^…$ at both ends (a free tail would let a row excuse text it never
+# pins), with a kind outside the frozen table (a literal kind — templates are never
+# half-validated), or whose reason names no existing document (R4: the citation rule is
+# enforced, not hoped for).
 #
 # Patterns match the pair's NORMALIZED spellings — normalize(): identifiers unquoted and
-# uppercased, whitespace and comma spacing canonicalized, trigger events sorted + deduped,
-# POSITION n and START WITH 0 dropped. {n} in `kind` = capture groups: both sides must fill
-# the same kind token AND every capture group must agree, so a row mapping PK to CHECK is a
-# hole, not a mapping.
+# uppercased, whitespace and comma spacing canonicalized (outside string literals), trigger
+# events sorted + deduped, POSITION n and START WITH 0 dropped, and a referential rule
+# NO ACTION folded from both sides (2.0 writes the rules always, spelling the catalog's
+# RESTRICT as NO ACTION — src/FbDump/Ddl/Constraints.cs; 1.x omits a RESTRICT-equal rule —
+# firebird-lib schema.py Constraint._get_create_sql). EVERY capture group must agree on
+# both sides, so a row mapping PK to CHECK is a hole, not a mapping; where one side writes
+# text the other omits, the difference rides a CONSTRAINED non-capturing group, never a
+# free tail.
 #
 # Seeded from code reading (fb_dump/categories.py, firebird-lib schema.py,
 # src/FbDump/Ddl/*.cs); Task 37 grows the table only from observed live diffs — a row for a
 # diff nobody documented is a canonical decision, not harness tuning.
 
-[[delta]]
-id = "unnamed-engine-constraint"
-python = '^ALTER TABLE (\S+) ADD CONSTRAINT \S+ (PRIMARY KEY|UNIQUE|CHECK|FOREIGN KEY)'
-csharp = '^ALTER TABLE (\S+) ADD (PRIMARY KEY|UNIQUE|CHECK|FOREIGN KEY)'
-kind = "constraint-{1}"     # the shared token; {n} = capture groups, both sides' captures must agree
-reason = """a constraint the declaration left unnamed carries the engine's INTEG_<n>: 2.0 writes
-it unnamed (ALTER TABLE T ADD PRIMARY KEY (ID)) because a fresh database's own generated rows
-take those names first — 'the one defect the gate had caught', tools/live-check/README.md; the
-canonical rule is docs/adr/0002-no-parity-canonical-csharp.md. Code reading: 1.x (firebird-lib
-Constraint._get_create_sql) omits the name for ANY INTEG_-prefixed constraint, 2.0
-(src/FbDump/Ddl/Constraints.cs) only for INTEG_<digits> — the row pins the plan's predicted
-pair shape, and Task 37 re-checks it against the observed pairs (R4)."""
+# ---- the unnamed engine constraints: identical spellings, pinned as documentation ----
+# 1.x omits any INTEG_-prefixed constraint name outright (firebird-lib 2.0.1
+# Constraint._get_create_sql), so 1.x's unnamed-constraint spelling EQUALS 2.0's after
+# normalization; the three rows pin that shared spelling per constraint kind — table,
+# action and column list captured, so a reordered column list or a kind mix can neither
+# match nor agree. (A foreign key never ends at its column list — the REFERENCES tail
+# keeps the $-anchored shape from matching — so its pair rides fk-referential-rules.)
 
-# Seeded with the rows code reading predicts; Task 37 grows it only from observed diffs.
+[[delta]]
+id = "unnamed-constraint-pk"
+python = '^ALTER TABLE (\S+) ADD (PRIMARY KEY) \((.+)\)$'
+csharp = '^ALTER TABLE (\S+) ADD (PRIMARY KEY) \((.+)\)$'
+kind = "constraint-pk"
+reason = """a primary key the declaration left unnamed: both tools spell it identically and this row
+pins that spelling — it can excuse nothing but a differing table or column list, which the
+captures refuse. 2.0 writes the constraint unnamed (ALTER TABLE T ADD PRIMARY KEY (ID))
+because a fresh database's own generated rows take the INTEG_ names first, 'the one defect
+the gate had caught', tools/live-check/README.md; 1.x (firebird-lib Constraint._get_create_sql)
+omits the name for ANY INTEG_-prefixed constraint. Canonical rule:
+docs/adr/0002-no-parity-canonical-csharp.md."""
+
+[[delta]]
+id = "unnamed-constraint-unique"
+python = '^ALTER TABLE (\S+) ADD (UNIQUE) \((.+)\)$'
+csharp = '^ALTER TABLE (\S+) ADD (UNIQUE) \((.+)\)$'
+kind = "constraint-unique"
+reason = """a unique key the declaration left unnamed: both tools spell it identically and this row
+pins that spelling — the captures refuse a differing table or column list. 2.0 writes the
+constraint unnamed (src/FbDump/Ddl/Constraints.cs IsEngineNamed: only INTEG_<digits> is the
+engine's own numbering); 1.x (firebird-lib Constraint._get_create_sql) omits the name for ANY
+INTEG_-prefixed constraint. Canonical rule: docs/adr/0002-no-parity-canonical-csharp.md."""
+
+[[delta]]
+id = "unnamed-constraint-check"
+python = '^ALTER TABLE (\S+) ADD (CHECK) \((.+)\)$'
+csharp = '^ALTER TABLE (\S+) ADD (CHECK) \((.+)\)$'
+kind = "constraint-check"
+reason = """a check the declaration left unnamed: both tools spell it identically — the constraint
+trigger's source verbatim — and this row pins that spelling, the captures refusing a differing
+table or clause. 2.0 writes the constraint unnamed (src/FbDump/Ddl/Constraints.cs
+IsEngineNamed); 1.x (firebird-lib Constraint._get_create_sql) omits the name for ANY
+INTEG_-prefixed constraint. Canonical rule: docs/adr/0002-no-parity-canonical-csharp.md."""
+
+# ---- the DML trigger headers: the relation clause sits on opposite sides ----
+# 1.x spells `CREATE OR ALTER TRIGGER {name} FOR {relation} {ACTIVE|INACTIVE}` then
+# `{events} POSITION {n or 0}` then the stored source (fb_dump/categories.py _trigger via
+# firebird-lib Trigger._get_create_sql / get_type_as_string); 2.0 spells
+# `CREATE OR ALTER TRIGGER {name} {ACTIVE|INACTIVE} {events}[ POSITION n] ON {relation}
+# [SQL SECURITY x]` then AS and the body (src/FbDump/Ddl/ViewsPackagesTriggers.cs). The rows
+# capture name, state, relation, events and body in MATCHING ordinal slots — the relation is
+# pulled to the third slot by a lookahead on each side, because the clauses sit on opposite
+# sides of the header — so a pair may differ only where the tools really differ. Database and
+# DDL triggers have no relation clause and normalize to one spelling; no row needs them.
 
 [[delta]]
 id = "trigger-event-order"
-python = '^CREATE (?:OR ALTER )?TRIGGER (\S+) ACTIVE (BEFORE|AFTER) (.+?) (?:ON (\S+) )?AS (.*)$'
-csharp = '^CREATE (?:OR ALTER )?TRIGGER (\S+) ACTIVE (BEFORE|AFTER) (.+?) (?:ON (\S+) )?AS (.*)$'
-kind = "create-trigger-{1}"
-reason = """trigger events: 1.x spells them in the decode's bit order and always writes POSITION
-{n or 0} (fb_dump/categories.py _trigger and _ddl_trigger_event, firebird-lib
+python = '^CREATE (?:OR ALTER )?TRIGGER (\S+) (?=FOR \S+ (ACTIVE|INACTIVE) )FOR (\S+) \2 ((?:BEFORE|AFTER) .+?) (AS .*|EXTERNAL NAME .+ ENGINE \S+)$'
+csharp = '^CREATE (?:OR ALTER )?TRIGGER (\S+) (ACTIVE|INACTIVE) (?=.{0,150}? ON (\S+) (?:AS .+|EXTERNAL NAME .+ ENGINE \S+)$)((?:BEFORE|AFTER) .+?) ON \3 (AS .+|EXTERNAL NAME .+ ENGINE \S+)$'
+kind = "create-trigger"
+reason = """trigger events and positions: 1.x spells the events in the decode's bit order and always
+writes POSITION {n or 0} (fb_dump/categories.py _trigger and _ddl_trigger_event, firebird-lib
 Trigger.get_type_as_string), 2.0 spells the declared order and POSITION only when nonzero
 (src/FbDump/Ddl/ViewsPackagesTriggers.cs, TriggerTypes.cs). normalize() folds both spellings to
-one — events sorted and deduped, POSITION dropped, the identical rule for both tools — which is
-why the mask is sound: neither side loses a fact the other keeps. This row is the citation of
-record for that mask and excuses nothing: its captures pin the name, the time, the events, the
-relation and the body, so if the fold ever breaks, the pair surfaces UNEXPECTED instead of being
+one — events sorted and deduped, POSITION dropped — which is why the mask is sound: neither
+side loses a fact the other keeps. This row is the citation of record for that mask; its
+captures pin the name, the state, the relation, the events and the body-or-external tail, so
+if the fold ever breaks, or a body disagrees, the pair surfaces UNEXPECTED instead of being
 waved through. Canonical format: docs/adr/0002-no-parity-canonical-csharp.md."""
+
+[[delta]]
+id = "trigger-sql-security"
+python = '^CREATE (?:OR ALTER )?TRIGGER (\S+) (?=FOR \S+ (ACTIVE|INACTIVE) )FOR (\S+) \2 ((?:BEFORE|AFTER) .+?) (AS .+)$'
+csharp = '^CREATE (?:OR ALTER )?TRIGGER (\S+) (ACTIVE|INACTIVE) (?=.{0,180}? ON (\S+) SQL SECURITY (?:DEFINER|INVOKER) AS .+$)((?:BEFORE|AFTER) .+?) ON \3 SQL SECURITY (?:DEFINER|INVOKER) (AS .+)$'
+kind = "create-trigger"
+reason = """SQL SECURITY on a trigger: 2.0 spells the clause a declaration made (true DEFINER, false
+INVOKER, nothing when null) between the relation and AS (src/FbDump/Ddl/ViewsPackagesTriggers.cs);
+1.x (firebird-lib Trigger._get_create_sql) never writes it. The same catalog, one spelling
+carrying the clause — and the clause rides the CONSTRAINED DEFINER|INVOKER group on the csharp
+side, never a free tail; the captures pin the name, the state, the relation, the events and
+the body in matching slots. A DML pair without the clause is trigger-event-order's. Canonical
+format: docs/adr/0002-no-parity-canonical-csharp.md."""
 
 [[delta]]
 id = "index-deactivate-spelling"
 python = '^ALTER INDEX (\S+) INACTIVE$'
 csharp = '^ALTER INDEX (\S+) INACTIVE$'
-kind = "alter-index-{1}"
+kind = "alter-index-inactive"
 reason = """an inactive index's alter: 1.x always quotes the name (firebird-lib
 Index._get_deactivate_sql: ALTER INDEX "NAME" INACTIVE), 2.0 quotes only when needed
 (src/FbDump/Ddl/Indices.cs). normalize() unquotes identifiers on both sides, so the pair folds
@@ -59,41 +117,31 @@ excuses nothing else. Canonical quoting rule: docs/adr/0002-no-parity-canonical-
 
 [[delta]]
 id = "generator-start-with"
-python = '^CREATE SEQUENCE (\S+) START WITH 1(?: |$)'
-csharp = '^CREATE SEQUENCE (\S+)(?: INCREMENT BY \d+)?$'
-kind = "create-sequence-{1}"
-reason = """the initial value of a generator: 1.x emits START WITH under truthiness
-(fb_dump/categories.py _generator `if start:`, firebird-lib Generator._get_create_sql
-`if value`) — 0 is omitted, 1 is written; 2.0 omits the clause when the value is the engine's
-default 1 and writes START WITH 0 (src/FbDump/Ddl/SimpleCategories.cs, `start != 1`).
-normalize() drops START WITH 0 from both sides; the value-1 pair — 1.x writing it, 2.0 omitting
-it — is what this row excuses, the generator's name pinned by the capture. Canonical format:
+python = '^CREATE SEQUENCE (\S+) START WITH 1(?: INCREMENT BY (\d+))?$'
+csharp = '^CREATE SEQUENCE (\S+)(?: INCREMENT BY (\d+))?$'
+kind = "create-sequence"
+reason = """the initial value of a generator: 1.x emits START WITH under truthiness and INCREMENT BY
+whenever the increment is not 0/1 (fb_dump/categories.py _generator, firebird-lib
+Sequence._get_create_sql `if value` / `if inc`); 2.0 omits either clause when it equals the
+engine's default (src/FbDump/Ddl/SimpleCategories.cs). normalize() drops START WITH 0 from both
+sides; the value-1 pair — 1.x writing it, 2.0 omitting it — is what this row excuses, with the
+name and the increment pinned by the captures on both sides, and the START WITH 1 literal
+anchoring the python side so a 1.x START WITH 10 can never pair with a dropped clause. A pair
+whose INCREMENT BY disagrees can neither match nor agree and is UNEXPECTED. Canonical format:
 docs/adr/0002-no-parity-canonical-csharp.md."""
-
-# Added beyond the plan's predicted three: both deltas follow from the same code reading of the
-# constraint and trigger renderers, and the fixture's seed declares both shapes (its FK rules
-# and LC_TRG_AIOUD's SQL SECURITY), so Task 37's first run would bite on them without a row.
 
 [[delta]]
 id = "fk-referential-rules"
-python = '^ALTER TABLE (\S+) ADD (?:CONSTRAINT (\S+) )?FOREIGN KEY \(.+?\) REFERENCES (\S+) \(.+?\)'
-csharp = '^ALTER TABLE (\S+) ADD (?:CONSTRAINT (\S+) )?FOREIGN KEY \(.+?\) REFERENCES (\S+) \(.+?\)'
-kind = "constraint-{2}"
-reason = """a foreign key's referential rules: 1.x (firebird-lib Constraint._get_create_sql)
-writes ON DELETE / ON UPDATE only when the catalog's action is not RESTRICT, 2.0
-(src/FbDump/Ddl/Constraints.cs) writes both rules always, spelling the engine's RESTRICT kept
-for no rule as NO ACTION so the statement says what a fresh catalog reads back. The captures
-pin the table, the constraint's name (none when the engine named it) and the partner's table;
-the column lists and the rules themselves stay free — the same catalog, spelled per each
-tool's rule. Canonical format: docs/adr/0002-no-parity-canonical-csharp.md."""
-
-[[delta]]
-id = "trigger-sql-security"
-python = '^CREATE (?:OR ALTER )?TRIGGER (\S+) ACTIVE (.+?) ON (\S+) AS (.*)$'
-csharp = '^CREATE (?:OR ALTER )?TRIGGER (\S+) ACTIVE (.+?) ON (\S+) SQL SECURITY (?:DEFINER|INVOKER) AS (.*)$'
-kind = "create-trigger-{1}"
-reason = """SQL SECURITY on a trigger: 2.0 spells the clause a declaration made (true DEFINER,
-false INVOKER, nothing when null) at the header's end (src/FbDump/Ddl/ViewsPackagesTriggers.cs);
-1.x (firebird-lib) never writes it. The same catalog, one spelling carrying the clause. The
-captures pin the name, the time and events, the relation and the body, so the clause is the
-only free text. Canonical format: docs/adr/0002-no-parity-canonical-csharp.md."""
+python = '^ALTER TABLE (\S+) ADD (?:CONSTRAINT (\S+) )?FOREIGN KEY \(([^)]+)\) REFERENCES (\S+) \(([^)]+)\)(?: ON DELETE (CASCADE|SET NULL|SET DEFAULT))?(?: ON UPDATE (CASCADE|SET NULL|SET DEFAULT))?$'
+csharp = '^ALTER TABLE (\S+) ADD (?:CONSTRAINT (\S+) )?FOREIGN KEY \(([^)]+)\) REFERENCES (\S+) \(([^)]+)\)(?: ON DELETE (CASCADE|SET NULL|SET DEFAULT))?(?: ON UPDATE (CASCADE|SET NULL|SET DEFAULT))?$'
+kind = "constraint-fk"
+reason = """a foreign key's referential rules: 1.x (firebird-lib Constraint._get_create_sql) writes
+ON DELETE / ON UPDATE only when the catalog's action is not RESTRICT; 2.0
+(src/FbDump/Ddl/Constraints.cs ForeignKey/Rule) writes both rules always, spelling the
+engine's RESTRICT — what a declaration without a rule leaves — as NO ACTION so the statement
+says what a fresh catalog reads back. normalize() folds the NO ACTION spellings from BOTH
+sides, which leaves every legitimate pair equal and makes this row the citation of record for
+that fold: the identical anchored patterns pin the table, the constraint's name, both column
+lists and the rules that survive the fold (CASCADE / SET NULL / SET DEFAULT, each captured),
+so a pair whose action genuinely differs — CASCADE against SET NULL — can neither match nor
+agree and surfaces UNEXPECTED. Canonical format: docs/adr/0002-no-parity-canonical-csharp.md."""
