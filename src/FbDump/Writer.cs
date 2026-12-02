@@ -217,6 +217,26 @@ public static class Writer
     /// </summary>
     internal static bool NeedsInPlace(string outDir, string cwd)
     {
+        // The cwd arrives canonical — the kernel spells it through the symlinks (/private/var/…
+        // on macOS) — while outDir arrives as it was spelled: GetFullPath is lexical. A target
+        // named through a link shares no prefix with such a cwd, the comparison below answers
+        // "outside", and the swap strands the shell standing in the tree. So the link is resolved
+        // first and its final target is what the comparison sees; a broken chain leaves the path
+        // as it stands.
+        if (LinkTarget(outDir) is not null)
+        {
+            try
+            {
+                if (Directory.ResolveLinkTarget(outDir, returnFinalTarget: true) is { } final)
+                {
+                    outDir = final.FullName;
+                }
+            }
+            catch (IOException)
+            {
+                // A broken link chain: the path stands as it is.
+            }
+        }
         var relative = Path.GetRelativePath(outDir, cwd);
         return relative == ""
             || (!Path.IsPathFullyQualified(relative) && !relative.StartsWith("..", StringComparison.Ordinal));

@@ -458,9 +458,26 @@ public class WriterTests : IDisposable
         Assert.False(Writer.NeedsInPlace(tree, parent.Path));
         Assert.False(Writer.NeedsInPlace(tree, "/"));
 
-        // A prefix look-alike is not "inside": a culture- or prefix-based check would answer wrong.
-        Assert.False(Writer.NeedsInPlace(parent.File("tree2"), tree));
-        Assert.False(Writer.NeedsInPlace(parent.File("tree-long"), tree));
+        // A prefix look-alike is not "inside": a culture- or prefix-based check would answer wrong —
+        // here the cwd is the look-alike, the target the real thing.
+        Assert.False(Writer.NeedsInPlace(tree, parent.File("tree2")));
+        Assert.False(Writer.NeedsInPlace(tree, parent.File("tree-long")));
+    }
+
+    [Fact]
+    public void NeedsInPlace_resolves_the_target_link_before_the_comparison()
+    {
+        // The spelling gap: the process spells its cwd canonically — the kernel resolves the links
+        // (/private/var/… on macOS) — while the target keeps the spelling it was given (/tmp/…
+        // through the link): GetFullPath is lexical, so the two share no prefix, the comparison
+        // answers "outside", and the swap strands the shell standing in the tree. The link's final
+        // target is what must stand in the comparison.
+        var real = parent.File("real");
+        Directory.CreateDirectory(real);
+        var link = parent.File("link");
+        SymLink(link, real);
+
+        Assert.True(Writer.NeedsInPlace(link, real));
     }
 
     [Fact]
