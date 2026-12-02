@@ -21,6 +21,7 @@ from parity_check import (
     REPO_ROOT,
     RunResult,
     _gather_facts,
+    base_normalize,
     classify,
     delta_excuses,
     diff_trees,
@@ -657,6 +658,46 @@ ONE_TABLE = {"07_TABLES/LC_T.sql": "CREATE TABLE LC_T (A INTEGER);\n"}
 ONE_TABLE_PLUS_GRANT = {
     "07_TABLES/LC_T.sql": "CREATE TABLE LC_T (A INTEGER);\nGRANT SELECT ON LC_T TO USER LC_USER1;\n"
 }
+
+
+# ------------------------------------------------------------- the FOLDED pairs
+# The report accounts for every raw pair the way rows do: a pair equal only
+# under a live-run fold stands in the report as FOLDED(<ids>) — the folds no
+# longer equalize silently. The proof pair is the array-bounds shape of
+# LC_DOM_ARR: equal under normalize(), UNEXPECTED-spelled without the folds.
+
+def test_a_pair_equal_only_under_a_fold_stands_in_the_report_as_folded(tmp_path):
+    py_raw = "CREATE DOMAIN LC_DOM_ARR AS INTEGER[3, 4]"
+    cs_raw = "CREATE DOMAIN LC_DOM_ARR AS INTEGER [1:3, 1:4]"
+    assert normalize(py_raw) == normalize(cs_raw)            # equal under the folds
+    assert base_normalize(py_raw) != base_normalize(cs_raw)  # UNEXPECTED without them
+    tree_py = {"06_DOMAINS/LC_DOM_ARR.sql": f"{py_raw};\n"}
+    tree_cs = {"06_DOMAINS/LC_DOM_ARR.sql": f"{cs_raw};\n"}
+    report = tmp_path / "r.txt"
+    runner = scripted_runner({
+        ("localhost/30550:livecheck", "python"): (0, tree_py),
+        ("localhost/30550:livecheck", "csharp"): (0, tree_cs),
+    })
+    assert main(ARGS + ["--skip-d1", "--report", str(report)],
+                runner=runner, facts=FACTS) == 0
+    text = report.read_text(encoding="utf-8")
+    assert ("FOLDED(array-bounds,array-space) [domain LC_DOM_ARR create-domain] "
+            f"python: {base_normalize(py_raw)} || csharp: {base_normalize(cs_raw)}") in text
+
+
+def test_a_pair_equal_without_the_folds_makes_no_folded_line(tmp_path):
+    # A spelling pair the core normalization already equals (the comma fold is
+    # the harness's own, pre-run) is not a fold's doing: no FOLDED line.
+    tree_py = {"08_INDICES/LC_IX.sql": "CREATE INDEX LC_IX ON LC_T (A,B);\n"}
+    tree_cs = {"08_INDICES/LC_IX.sql": "CREATE INDEX LC_IX ON LC_T (A, B);\n"}
+    report = tmp_path / "r.txt"
+    runner = scripted_runner({
+        ("localhost/30550:livecheck", "python"): (0, tree_py),
+        ("localhost/30550:livecheck", "csharp"): (0, tree_cs),
+    })
+    assert main(ARGS + ["--skip-d1", "--report", str(report)],
+                runner=runner, facts=FACTS) == 0
+    assert "FOLDED" not in report.read_text(encoding="utf-8")
 
 
 def test_exit_zero_when_every_case_is_quiet(tmp_path):

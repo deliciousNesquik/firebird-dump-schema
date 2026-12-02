@@ -2,9 +2,10 @@
 
 Runs the Python 1.x oracle and the C# 2.0 product against the same fixture
 databases (`livecheck`, `livecheck_d1`), splits both dumps with one statement
-splitter, classifies the statements into kinds, and reports every difference —
-each one either excused by a `deltas.toml` row that cites its document, or
-UNEXPECTED with a non-zero exit.
+splitter, classifies the statements into kinds, and accounts for every raw
+pair the trees hold: a difference is either EXPECTED by a cited `deltas.toml`
+row, FOLDED by a cited `normalize()` rule, or UNEXPECTED with a non-zero
+exit.
 
 The core is landed and the fixture has passed it: the live differential run of
 2026-12-02 is committed as `parity-2026-12-02.txt` — 75 objects per side on
@@ -90,6 +91,12 @@ Per case: the object counts on both sides, the file-set diff (`files only in
   reason is that row's citation: the document that decides the difference. A row
   excuses a PAIR — both sides' statements exist, spelled differently — never an
   absence.
+- `FOLDED(<fold-ids>) [category NAME kind] python: … || csharp: …` — a pair whose
+  spellings are equal only because `normalize()`'s live-run folds carried them to
+  one parity spelling. The line shows the fold-free spellings (they differ — the
+  full spellings are equal) and names the folds that fired, each cited at its
+  regex in `parity_check.py`'s fold table. A FOLDED pair never fails a run; it
+  stands in the report so a fold makes no pair equal without a trace.
 - `UNEXPECTED [category NAME kind] …` — a difference no row excuses: a kind on
   one side only, a count mismatch, or a spelling pair no row pins. **Every
   UNEXPECTED stops the run** (exit 1, the case and diffs on stderr) and stops
@@ -107,7 +114,9 @@ cannot ride rows — the differ pairs whole statements — so they are
 `normalize()`'s folds instead: symmetric, string-literal-guarded rewrites that
 carry both tools' spellings to one parity spelling. Every fold cites its sources
 at the regex in `parity_check.py`, is pinned by tests in
-`tests/test_split_classify.py`, and was grown from an observed live pair. The
+`tests/test_split_classify.py`, and was grown from an observed live pair — and
+every pair a fold makes equal is reported as a `FOLDED` line (the ids above),
+so the report accounts for fold-equal pairs the way it accounts for rows'. The
 rows' own rules: anchored `^…$` patterns on the normalized spellings, a literal
 frozen kind, every capture group agreeing on both sides, and a `reason` naming
 an existing document — the loader refuses anything else (R4).

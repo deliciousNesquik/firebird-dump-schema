@@ -302,6 +302,45 @@ def _array_bounds(match: "re.Match[str]") -> str:
     return f"[1:{match.group(1)}" if match.group(1) is not None else f"1:{match.group(2)}"
 
 
+# The live-run folds as one table — (id, pattern, replacement) in normalize()'s
+# application order, each id the report's name for the fold and each pattern
+# carrying its citations in the comments above. The report pass re-runs the
+# normalization with this table disabled and names, per pair, the ids that fired:
+# a pair equal only under these folds stands in the report as FOLDED(<ids>)
+# instead of escaping it without a trace.
+_FOLD_TABLE: tuple[tuple[str, "re.Pattern[str]", object], ...] = (
+    ("paren-padding", _FOLD_PAREN_SPACING, _paren_unpad),
+    ("param-default", _FOLD_PARAM_DEFAULT, " DEFAULT "),
+    ("array-space", _FOLD_ARRAY_SPACE, ""),
+    ("array-bounds", _FOLD_ARRAY_BOUNDS, _array_bounds),
+    ("blob-subtype-text", _FOLD_SUBTYPE_TEXT, "SUB_TYPE 1"),
+    ("blob-subtype-binary", _FOLD_SUBTYPE_BINARY, ""),
+    ("segment-size-default", _FOLD_SEGMENT_DEFAULT, ""),
+    ("charset-default-clause", _FOLD_CHARSET_DEFAULT, ""),
+    ("identity-start-one", _FOLD_IDENTITY_START_ONE, ""),
+    ("identity-not-null", _FOLD_IDENTITY_NOT_NULL, r"\1"),
+)
+
+
+def base_normalize(statement: str) -> str:
+    """normalize() without the live-run folds: identifiers unquoted and uppercased,
+    whitespace collapsed, comma spacing canonicalized outside literals, trigger
+    events sorted and deduped, POSITION and START WITH 0 dropped, the referential
+    NO ACTION folded from both sides — the harness's core understanding, each rule
+    cited in deltas.toml's rows or the default rules and all of it pre-dating the
+    first live run. Two statements equal here are equal whatever the folds do;
+    two equal only after normalize()'s fold table are the report's FOLDED pairs.
+    """
+    text = " ".join(statement.split())
+    text = _QUOTED_IDENTIFIER.sub(r"\1", text).upper()
+    text = _EVENT_LIST.sub(_canon_events, text)
+    text = _POSITION.sub(" ", text)
+    text = _START_WITH_ZERO.sub(" ", text)
+    text = _fold_commas_outside_literals(text)
+    text = _drop_rules_outside_literals(text, _NO_ACTION_RULES)
+    return text
+
+
 def _canon_events(match: re.Match[str]) -> str:
     events = sorted(set(match.group(2).split(" OR ")))
     return f"{match.group(1)} {' '.join(events)}"
@@ -434,24 +473,14 @@ def normalize(statement: str) -> str:
     Deliberately lossy: string-literal contents may be uppercased, and a literal
     containing double quotes or the words POSITION/BEFORE/AFTER could be touched —
     kinds do not read literals, and neither do the documented deltas.
+
+    The body is base_normalize() plus _FOLD_TABLE: the fold table's entries carry
+    the ids the report names, and a pair equal only under them is a FOLDED pair
+    (see folded_diffs), never a silent one.
     """
-    text = " ".join(statement.split())
-    text = _QUOTED_IDENTIFIER.sub(r"\1", text).upper()
-    text = _EVENT_LIST.sub(_canon_events, text)
-    text = _POSITION.sub(" ", text)
-    text = _START_WITH_ZERO.sub(" ", text)
-    text = _fold_commas_outside_literals(text)
-    text = _drop_rules_outside_literals(text, _NO_ACTION_RULES)
-    text = _sub_outside_literals(text, _FOLD_PAREN_SPACING, _paren_unpad)
-    text = _sub_outside_literals(text, _FOLD_PARAM_DEFAULT, " DEFAULT ")
-    text = _sub_outside_literals(text, _FOLD_ARRAY_SPACE, "")
-    text = _sub_outside_literals(text, _FOLD_ARRAY_BOUNDS, _array_bounds)
-    text = _sub_outside_literals(text, _FOLD_SUBTYPE_TEXT, "SUB_TYPE 1")
-    text = _sub_outside_literals(text, _FOLD_SUBTYPE_BINARY, "")
-    text = _sub_outside_literals(text, _FOLD_SEGMENT_DEFAULT, "")
-    text = _sub_outside_literals(text, _FOLD_CHARSET_DEFAULT, "")
-    text = _sub_outside_literals(text, _FOLD_IDENTITY_START_ONE, "")
-    text = _sub_outside_literals(text, _FOLD_IDENTITY_NOT_NULL, r"\1")
+    text = base_normalize(statement)
+    for _fold_id, pattern, replacement in _FOLD_TABLE:
+        text = _sub_outside_literals(text, pattern, replacement)
     return " ".join(text.split())
 
 
@@ -536,12 +565,16 @@ class ObjectRecord:
     """What the differ (Task 36) consumes: one dumped object's statements and
     their kinds. `statements` holds the normalized spellings (normalize()), in
     file order — the differ pairs same-kind statements from it; `kinds` is the
-    multiset derived from them (the multiset the snapshot pins)."""
+    multiset derived from them (the multiset the snapshot pins). `raws` holds
+    the splitter's statements before normalize(), parallel to `statements` —
+    the report pass (folded_diffs) reads them to name the pairs the fold
+    table, not the core rules, makes equal."""
 
     category: str          # "table", "procedure", ... — from the numbered dir name
     name: str              # file stem, uppercased
     kinds: dict[str, int]  # kind -> count (a multiset)
     statements: list[str] = field(default_factory=list)  # normalized, in file order
+    raws: list[str] = field(default_factory=list)        # pre-normalize, parallel
 
 
 def parse_tree(tree_dir: str) -> dict[tuple[str, str], ObjectRecord]:
@@ -584,9 +617,10 @@ def parse_tree(tree_dir: str) -> dict[tuple[str, str], ObjectRecord]:
 
 def _record(path: Path, category: str, name: str) -> ObjectRecord:
     text = path.read_text(encoding="utf-8")
-    statements = [normalize(s) for s in split_statements(text)]
+    raws = split_statements(text)
+    statements = [normalize(s) for s in raws]
     kinds: Counter[str] = Counter(classify(category, s) for s in statements)
-    return ObjectRecord(category, name, dict(kinds), statements)
+    return ObjectRecord(category, name, dict(kinds), statements, raws)
 
 
 # --------------------------------------------------------------- deltas table
@@ -686,6 +720,9 @@ class Diff:
             statements
     row     the excusing delta row's id, None when UNEXPECTED
     reason  that row's citation, whitespace-collapsed for the report line
+    folds   the live-run fold ids a FOLDED pair was made equal by (None when
+            the pair is a row's or an UNEXPECTED one; a folded Diff's row is
+            None and its detail carries the fold-free spellings)
     """
 
     key: tuple[str, str]
@@ -694,13 +731,17 @@ class Diff:
     detail: str | None = None
     row: str | None = None
     reason: str | None = None
+    folds: tuple[str, ...] | None = None
 
     @property
     def unexpected(self) -> bool:
-        return self.row is None
+        return self.row is None and self.folds is None
 
     def line(self) -> str:
-        tag = f"EXPECTED({self.row})" if self.row else "UNEXPECTED"
+        if self.folds is not None:
+            tag = f"FOLDED({','.join(self.folds)})"
+        else:
+            tag = f"EXPECTED({self.row})" if self.row else "UNEXPECTED"
         where = f"[{self.key[0]} {self.key[1]} {self.kind}]"
         body = f"only in {self.side}" if self.side else self.detail
         line = f"{tag} {where} {body}".rstrip()
@@ -812,6 +853,66 @@ def diff_trees(py: dict, cs: dict, deltas) -> list[Diff]:
     return diffs
 
 
+def _raws_by_kind(record: ObjectRecord) -> dict[str, list[str]]:
+    """The record's raw (pre-normalize) statements bucketed by kind — the same
+    classification the differ pairs by, classify() normalizing internally."""
+    buckets: dict[str, list[str]] = {}
+    for raw in record.raws:
+        buckets.setdefault(classify(record.category, raw), []).append(raw)
+    return buckets
+
+
+def _folds_fired(*statements: str) -> tuple[str, ...]:
+    """The live-run fold ids that changed any statement's base spelling — the
+    ids a FOLDED line names, ordinal-sorted."""
+    fired: set[str] = set()
+    for raw in statements:
+        base = base_normalize(raw)
+        for fold_id, pattern, replacement in _FOLD_TABLE:
+            if _sub_outside_literals(base, pattern, replacement) != base:
+                fired.add(fold_id)
+    return tuple(sorted(fired))
+
+
+def folded_diffs(py: dict, cs: dict) -> list[Diff]:
+    """The report pass over pairs normalize()'s fold table made equal: for every
+    object both trees hold, same-kind raw statements whose FULL spellings are
+    equal but whose fold-free spellings differ become one FOLDED Diff each, with
+    the ids of the folds that fired on either side and the fold-free spellings
+    in the detail (they differ — that is the point; the full spellings are equal).
+    Counts and one-sided kinds stay the differ's UNEXPECTED business and are not
+    repeated here; pairs equal without the folds make no line — they are the
+    core rules' work, cited in deltas.toml's rows.
+
+    This is what keeps the folds from escaping the report: every raw pair the
+    trees hold is accounted the way delta rows are — EXPECTED by a row, FOLDED
+    by fold ids, UNEXPECTED loudly.
+    """
+    diffs: list[Diff] = []
+    for key in sorted(set(py) & set(cs)):
+        py_rec, cs_rec = py[key], cs[key]
+        py_buckets = _raws_by_kind(py_rec)
+        cs_buckets = _raws_by_kind(cs_rec)
+        for kind in sorted(set(py_buckets) & set(cs_buckets)):
+            py_stmts, cs_stmts = py_buckets[kind], cs_buckets[kind]
+            if len(py_stmts) != len(cs_stmts):
+                continue  # a count diff — the differ already reports it loudly
+            used: set[int] = set()
+            for py_raw in py_stmts:
+                for j, cs_raw in enumerate(cs_stmts):
+                    if j in used or normalize(py_raw) != normalize(cs_raw):
+                        continue
+                    used.add(j)
+                    py_base, cs_base = base_normalize(py_raw), base_normalize(cs_raw)
+                    if py_base != cs_base:
+                        diffs.append(Diff(
+                            key=key, kind=kind, folds=_folds_fired(py_raw, cs_raw),
+                            detail=f"python: {py_base} || csharp: {cs_base}",
+                        ))
+                    break
+    return diffs
+
+
 # ----------------------------------------------------- the runner and the CLI
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -841,7 +942,9 @@ class RunResult:
 @dataclass
 class CaseResult:
     """One fixture case's outcome: the tools' exit codes resolved, both trees
-    parsed (or not), the file-set diff and the per-object diffs."""
+    parsed (or not), the file-set diff, the per-object diffs, and the FOLDED
+    pairs — the pairs only the fold table makes equal (folded_diffs), reported
+    so no fold escapes the report silently."""
 
     name: str
     comparable: bool
@@ -851,6 +954,7 @@ class CaseResult:
     only_python: list[tuple[str, str]]
     only_csharp: list[tuple[str, str]]
     diffs: list[Diff]
+    folded: list[Diff] = field(default_factory=list)
 
     def unexpected(self) -> list[Diff]:
         return [d for d in self.diffs if d.unexpected]
@@ -884,7 +988,9 @@ def write_report(
     """The evidence file's text: the header (date, the C# commit, $BIN
     --version, the oracle's HEAD and fb-dump --version, whether the C# worktree
     was dirty when the facts were gathered), then per case the object counts,
-    the file-set diff and every Diff line, then the summary `unexpected: N`.
+    the file-set diff, every Diff line and every FOLDED pair (pairs only the
+    fold table makes equal — the folds stand in the report, cited by their ids
+    at parity_check.py's fold table), then the summary `unexpected: N`.
     LF, UTF-8, no BOM — like everything the harness writes."""
     lines = [
         f"fb-dump parity report — {date}",
@@ -903,6 +1009,7 @@ def write_report(
         lines.append(f"files only in python: {_format_keys(case.only_python)}")
         lines.append(f"files only in csharp: {_format_keys(case.only_csharp)}")
         lines.extend(diff.line() for diff in case.diffs)
+        lines.extend(diff.line() for diff in case.folded)
     lines.append(f"unexpected: {unexpected_count(cases)}")
     return "\n".join(lines) + "\n"
 
@@ -982,6 +1089,7 @@ def _run_case(name: str, dsn: str, args: "argparse.Namespace", workdir: Path,
         only_python=sorted(set(py_records) - set(cs_records)),
         only_csharp=sorted(set(cs_records) - set(py_records)),
         diffs=diff_trees(py_records, cs_records, deltas),
+        folded=folded_diffs(py_records, cs_records),
     )
 
 
