@@ -44,6 +44,10 @@ public sealed class DdlContext(
 
     GrantIndex? grants;
 
+    // The rows the run could not write: the grants layer records them as it warns, and the walk copies
+    // them into Dump.RowsSkipped at its end.
+    internal readonly List<Skip> skips = [];
+
     // The numbered layout, the one a run gets when it says none: one copy for both paths that hand it
     // out, so they cannot drift apart.
     static readonly Layout Default = Layout.Preset(Layout.DefaultPreset);
@@ -79,6 +83,12 @@ public sealed class DdlContext(
     /// index ever after: what a generator asks for is recorded once for the whole run.
     /// </summary>
     public GrantIndex Grants() => grants ??= new GrantIndex(privileges);
+
+    /// <summary>
+    /// The rows the run could not write; the grants layer records them, the walk copies them into
+    /// <see cref="Dump.RowsSkipped"/>.
+    /// </summary>
+    public IReadOnlyList<Skip> Skips => skips;
 
     /// <summary>The character set an id names; null when the snapshot has none with it.</summary>
     public CharacterSetRecord? CharacterSet(int? id) =>

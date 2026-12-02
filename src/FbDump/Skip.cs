@@ -1,0 +1,10 @@
+namespace FbDump;
+
+/// <summary>
+/// Something the catalog has and the output lacks — the run's result is incomplete (<see
+/// cref="ExitCode.Incomplete"/>). Two kinds: an object the walk dropped (its generator threw) and a
+/// privilege row the grants layer could not write. Both taint a dump the same way.
+/// </summary>
+/// <param name="What">The owner the output lacks: "table ACCOUNT", "database-level privileges", "privilege on T".</param>
+/// <param name="Why">One line, the warning's own text.</param>
+public sealed record Skip(string What, string Why);

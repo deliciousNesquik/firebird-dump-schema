@@ -81,8 +81,12 @@ public static class GrantRenderer
     /// owner is unknown: nothing is left out, and no <c>GRANTED BY</c> is written.
     /// </param>
     /// <param name="isKeyword">Tells a reserved word; null when every plain name is taken as it is.</param>
+    /// <param name="skips">
+    /// The run's skip channel, when it wants the rows back: one <see cref="Skip"/> per row not dumped,
+    /// the warning's own text as the Why. Null writes the warnings only.
+    /// </param>
     public static IReadOnlyList<string> RenderGrants(IEnumerable<PrivilegeRow> privileges, string ns, string subject,
-        string? owner = null, Func<string, bool>? isKeyword = null)
+        string? owner = null, Func<string, bool>? isKeyword = null, IList<Skip>? skips = null)
     {
         var groups = new Dictionary<GroupKey, List<PrivilegeRow>>();
         foreach (var p in privileges)
@@ -90,6 +94,7 @@ public static class GrantRenderer
             if (p.UserType is not int userType)
             {
                 Log.Warning($"Privilege on {subject} with an unreadable grantee type was not dumped");
+                skips?.Add(new Skip($"privilege on {subject}", "the grantee type could not be read"));
                 continue;
             }
             if (ns == GrantNamespace.Role && string.IsNullOrEmpty(p.Grantor))
@@ -130,6 +135,7 @@ public static class GrantRenderer
                 // Invariant digits: the type is a number, and this line is written like any other.
                 var type = key.UserType.ToString(CultureInfo.InvariantCulture);
                 Log.Warning($"Privilege on {subject} for grantee {Layout.Quote(key.UserName)} of unknown type {type} was not dumped");
+                skips?.Add(new Skip($"privilege on {subject}", $"grantee {Layout.Quote(key.UserName)} of unknown type {type}"));
                 continue;
             }
             var by = GrantedBy(key.Grantor, owner, isKeyword);

@@ -50,8 +50,11 @@ public static class DatabasePreamble
         }
         if (skipped > 0)
         {
-            // Invariant digits: the count is a number, and this line is written like any other.
-            Log.Warning($"{skipped.ToString(CultureInfo.InvariantCulture)} database-level privilege(s) of an unknown kind were not dumped");
+            // Invariant digits: the count is a number, and this line is written like any other. The
+            // count is the run's skip: the rows the catalog has and the output lacks.
+            var count = skipped.ToString(CultureInfo.InvariantCulture);
+            Log.Warning($"{count} database-level privilege(s) of an unknown kind were not dumped");
+            ctx.skips.Add(new Skip("database-level privileges", $"{count} of an unknown kind were not dumped"));
         }
 
         // Who holds an engine role is configuration, and the memberships are written the walk's way —

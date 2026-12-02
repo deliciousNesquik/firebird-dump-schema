@@ -183,6 +183,17 @@ public class DatabasePreambleTests : IDisposable
         Assert.Equal("[WARNING] 1 database-level privilege(s) of an unknown kind were not dumped\n", stderr.ToString());
     }
 
+    [Fact]
+    public void The_unreadable_privileges_are_one_recorded_row_skip_of_the_context()
+    {
+        // The warning keeps its pinned text; the count becomes the context's Skip, which the walk
+        // copies into RowsSkipped.
+        var snapshot = Snapshot(privileges: [new PrivilegeRow("U1", 'S', "T", 22, 8, null, false, "SYSDBA")]);
+        var ctx = Context(snapshot);
+        DatabasePreamble.Database(snapshot, ctx);
+        Assert.Equal([new Skip("database-level privileges", "1 of an unknown kind were not dumped")], ctx.Skips.ToList());
+    }
+
     // ---- the whole list ----
 
     [Fact]

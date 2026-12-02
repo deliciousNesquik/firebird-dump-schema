@@ -17,7 +17,7 @@ internal static class Grants
     /// </summary>
     public static void Append(List<Artifact> artifacts, string path, DdlContext ctx, string ns, string name, string? owner)
     {
-        var statements = GrantRenderer.RenderGrants(ctx.Grants().ForObject(ns, name), ns, Ident.Quote(name, ctx.IsKeyword), owner, ctx.IsKeyword);
+        var statements = GrantRenderer.RenderGrants(ctx.Grants().ForObject(ns, name), ns, Ident.Quote(name, ctx.IsKeyword), owner, ctx.IsKeyword, ctx.skips);
         foreach (var statement in statements)
         {
             artifacts.Add(new Artifact(path, statement, Phase: Phase.Grant));

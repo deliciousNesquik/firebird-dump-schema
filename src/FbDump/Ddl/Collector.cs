@@ -1,9 +1,11 @@
 namespace FbDump;
 
 /// <summary>
-/// The one failure collecting raises itself: two objects' files share a path but for the case of its
-/// letters — on a file system that keeps no such files apart there is no tree to write (ADR-0002). The
-/// collection stops; nothing is written. Phase 4's CLI turns this into the incomplete-result exit.
+/// The one failure the tree view raises itself: two objects' files share a path but for the case of its
+/// letters — on a file system that keeps no such files apart there is no tree to write (ADR-0002), and
+/// a tree with one of the two is a false record either way. Nothing is written; the CLI maps it to the
+/// incomplete-result exit (<see cref="ExitCode.Incomplete"/>), and <c>--allow-partial</c> does not
+/// override it.
 /// </summary>
 public sealed class CollectorException(string message) : Exception(message);
 
@@ -119,33 +121,71 @@ internal static class Categories
 }
 
 /// <summary>
-/// The snapshot as the engine's output, in walk order — the database's file first (<see
-/// cref="DatabasePreamble"/>), then the walk (<see cref="Categories.Of"/>) bunch by bunch, one object's
-/// artifacts after another's. Everything the run writes is one of two views over it: the single script is
-/// this list sorted by phase (<see cref="All"/>), the tree is it grouped per file (<see cref="Collect"/>).
-/// A bunch claims its paths before any of it is grouped, so two objects whose paths differ in case only
-/// stop the collection with a <see cref="CollectorException"/> and nothing grouped; one object's bunch
-/// claims its file once, however many of its statements share it — a table's and its constraints' do. A
-/// file's content is its statements as <see cref="Renderer.Render"/> writes them — one document,
-/// terminators and SET TERM blocks in, LF endings — in the file's own order: the tree keeps each object's
-/// order; only the single script sorts by phase, and that is no file's.
+/// The snapshot as the engine's output, walked once — the run's unit. The walk takes the database's file
+/// first (<see cref="DatabasePreamble"/>) and then the objects (<see cref="Categories.Of"/>) bunch by
+/// bunch, and one bunch's failure drops the bunch and nothing else: the walk catches, warns
+/// <c>Skipping {owner}: …</c>, records a <see cref="Skip"/> and goes on (the Python 1.x rule — one
+/// object must not sink the run; the exit code makes it visible). What it wrote and what it dropped is
+/// one <see cref="Dump"/>, whose script and tree are two pure views of the one walk — the walk's
+/// warnings are emitted once because nothing else walks. <see cref="All"/>, <see cref="Collect"/> and
+/// <see cref="Script(CatalogSnapshot, DdlContext)"/> are the old shapes, one line over the walk each. A
+/// bunch claims its paths before any of it is grouped, so two objects whose paths differ in case only
+/// refuse the tree with a <see cref="CollectorException"/> and nothing grouped; one object's bunch
+/// claims its file once, however many of its statements share it — a table's and its constraints' do.
+/// A file's content is its statements as <see cref="Renderer.Render"/> writes them — one document,
+/// terminators and SET TERM blocks in, LF endings — in the file's own order: the tree keeps each
+/// object's order; only the single script sorts by phase, and that is no file's.
 /// </summary>
 public static class Collector
 {
     /// <summary>
-    /// Every artifact of the run, in walk order: the whole engine's output, canonical, so the list
-    /// compares equal as a whole between one dump and the re-dump of what it built.
+    /// One walk over the whole snapshot: the database's file first, then every category in canonical
+    /// order. What the run wrote and what it dropped comes back as one <see cref="Dump"/>; the rows the
+    /// grants layer could not write ride on the context and are copied into it at the walk's end.
     /// </summary>
-    public static IReadOnlyList<Artifact> All(CatalogSnapshot snapshot, DdlContext ctx) =>
-        Walk(snapshot, ctx).SelectMany(bunch => bunch.Artifacts).ToList();
+    public static Dump Walk(CatalogSnapshot snapshot, DdlContext ctx) =>
+        Walk(snapshot, ctx, Categories.Of(snapshot), preamble: true);
 
     /// <summary>
-    /// The run as the single script: the artifacts of one <see cref="All"/> walk sorted by phase —
-    /// stable, so the objects keep the walk's order within a phase — and rendered as one document, in
-    /// the apply order. The stubs are the caller's: the script's run makes them on, which breaks the
-    /// routines' call cycles (<see cref="DdlContext.For"/> takes the switch).
+    /// One walk over a subset of the objects — the targeted export's: the entries asked for, the
+    /// database's file only when <paramref name="preamble"/> says so. The order is the caller's to keep:
+    /// a targeted export walks the matches in the walk's own order.
     /// </summary>
-    public static string Script(CatalogSnapshot snapshot, DdlContext ctx) => Script(All(snapshot, ctx));
+    internal static Dump Walk(CatalogSnapshot snapshot, DdlContext ctx, IReadOnlyList<Categories.Entry> entries, bool preamble)
+    {
+        var bunches = new List<(string Owner, IReadOnlyList<Artifact> Artifacts)>();
+        var objectsSkipped = new List<Skip>();
+
+        // The database's bunch first, then every object: a bunch's generator runs under the catch, and
+        // one object's failure drops the object and nothing else — the walk goes on, the skip is
+        // recorded, and the exit code tells the run what the walk lived through.
+        foreach (var (owner, generate) in Bunches(snapshot, ctx, entries, preamble))
+        {
+            try
+            {
+                bunches.Add((owner, generate()));
+            }
+            catch (Exception ex)
+            {
+                // One line per warning, whatever the provider joined into the message.
+                var why = CatalogText.OneLine(ex.Message);
+                Log.Warning($"Skipping {owner}: {why}");
+                objectsSkipped.Add(new Skip(owner, why));
+            }
+        }
+        return new Dump(bunches, objectsSkipped, ctx.Skips);
+    }
+
+    /// <summary>The whole engine's output, in walk order: the artifacts of one <see cref="Walk"/>.</summary>
+    public static IReadOnlyList<Artifact> All(CatalogSnapshot snapshot, DdlContext ctx) => Walk(snapshot, ctx).Artifacts;
+
+    /// <summary>
+    /// The run as the single script: one <see cref="Walk"/>, its artifacts sorted by phase — stable, so
+    /// the objects keep the walk's order within a phase — rendered as one document, in the apply order.
+    /// The stubs are the caller's: the script's run makes them on, which breaks the routines' call
+    /// cycles (<see cref="DdlContext.For"/> takes the switch).
+    /// </summary>
+    public static string Script(CatalogSnapshot snapshot, DdlContext ctx) => Walk(snapshot, ctx).Script();
 
     /// <summary>The same script over an artifact list already walked: one walk for every view of it.</summary>
     public static string Script(IReadOnlyList<Artifact> artifacts) =>
@@ -153,56 +193,27 @@ public static class Collector
             .Select(artifact => new Statement(artifact.Sql, artifact.Psql)));
 
     /// <summary>
-    /// Every file of the tree, in walk order, as its path and its rendered content. The context is the
-    /// tree's own: <c>Stubs</c> off (<see cref="DdlContext.For"/>'s default — the single script's run
-    /// builds a second, stubs-on context for <see cref="Script"/>), for a tree keeps one definition
-    /// per routine.
+    /// Every file of the tree, in walk order, as its path and its rendered content — one <see
+    /// cref="Walk"/>'s tree view. The context is the tree's own: <c>Stubs</c> off (<see
+    /// cref="DdlContext.For"/>'s default — the single script's run builds a second, stubs-on context for
+    /// <see cref="Script(CatalogSnapshot, DdlContext)"/>), for a tree keeps one definition per routine.
     /// </summary>
     /// <exception cref="CollectorException">Two objects' file paths differ in case only.</exception>
-    public static IReadOnlyList<(string Path, string Content)> Collect(CatalogSnapshot snapshot, DdlContext ctx)
-    {
-        var files = new List<(string Path, List<Statement> Statements)>();
-        var at = new Dictionary<string, int>(StringComparer.Ordinal);
-        var claims = new Dictionary<string, (string Path, string Owner)>(StringComparer.Ordinal);
+    public static IReadOnlyList<(string Path, string Content)> Collect(CatalogSnapshot snapshot, DdlContext ctx) =>
+        Walk(snapshot, ctx).Files();
 
-        foreach (var (owner, artifacts) in Walk(snapshot, ctx))
+    // The run's bunches, each with the name it fails by and its generator not yet run: the database
+    // file's first when the walk takes it, then every entry in the order the caller gave.
+    static IEnumerable<(string Owner, Func<IReadOnlyList<Artifact>> Generate)> Bunches(
+        CatalogSnapshot snapshot, DdlContext ctx, IReadOnlyList<Categories.Entry> entries, bool preamble)
+    {
+        if (preamble)
         {
-            var paths = artifacts.Select(a => a.Path).Distinct(StringComparer.Ordinal).ToList();
-            foreach (var path in paths)
-            {
-                var key = path.ToLowerInvariant();
-                if (claims.TryGetValue(key, out var claim))
-                {
-                    throw new CollectorException(
-                        $"{claim.Owner} and {owner} both write \"{claim.Path}\" and \"{path}\": file paths compare case-insensitively (ADR-0002)");
-                }
-            }
-            foreach (var path in paths)
-            {
-                claims[path.ToLowerInvariant()] = (path, owner);
-            }
-            foreach (var artifact in artifacts)
-            {
-                if (!at.TryGetValue(artifact.Path, out var index))
-                {
-                    files.Add((artifact.Path, []));
-                    at[artifact.Path] = files.Count - 1;
-                    index = files.Count - 1;
-                }
-                files[index].Statements.Add(new Statement(artifact.Sql, artifact.Psql));
-            }
+            yield return ("database", () => DatabasePreamble.Database(snapshot, ctx));
         }
-        return files.Select(file => (file.Path, Renderer.Render(file.Statements))).ToList();
-    }
-
-    // The run's output, one object's artifacts at a time, each with the name it fails by: the database
-    // file's first, then every category in canonical order.
-    static IEnumerable<(string Owner, IReadOnlyList<Artifact> Artifacts)> Walk(CatalogSnapshot snapshot, DdlContext ctx)
-    {
-        yield return ("database", DatabasePreamble.Database(snapshot, ctx));
-        foreach (var entry in Categories.Of(snapshot))
+        foreach (var entry in entries)
         {
-            yield return ($"{Layout.CategoryKeys[(int)entry.Key]} {entry.Name}", entry.Generate(ctx));
+            yield return ($"{Layout.CategoryKeys[(int)entry.Key]} {entry.Name}", () => entry.Generate(ctx));
         }
     }
 }

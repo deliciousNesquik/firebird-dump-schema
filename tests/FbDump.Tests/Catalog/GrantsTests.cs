@@ -363,6 +363,29 @@ public class GrantsTests : IDisposable
     }
 
     [Fact]
+    public void A_skip_collector_records_one_entry_per_row_not_dumped()
+    {
+        // The run's skip channel: the rows the catalog has and the output lacks, one Skip each, the
+        // warning's own text as the Why — the warnings keep their pinned texts above.
+        var skips = new List<Skip>();
+        Assert.Empty(GrantRenderer.RenderGrants(
+            [Priv("U", 'S', "T", userType: null), Priv("X", 'S', "T", userType: 99)], "relation", "T", skips: skips));
+        Assert.Equal(
+        [
+            new Skip("privilege on T", "the grantee type could not be read"),
+            new Skip("privilege on T", "grantee \"X\" of unknown type 99"),
+        ], skips);
+    }
+
+    [Fact]
+    public void Without_a_collector_the_unwritable_rows_cost_only_their_warnings()
+    {
+        // The signature's default: a caller that asks for no record gets the old behavior, warnings and all.
+        Assert.Empty(GrantRenderer.RenderGrants([Priv("X", 'S', "T", userType: 99)], "relation", "T"));
+        Assert.Equal("[WARNING] Privilege on T for grantee \"X\" of unknown type 99 was not dumped\n", stderr.ToString());
+    }
+
+    [Fact]
     public void Database_grants_name_no_grantor_without_an_owner()
     {
         var privs = new[] { Priv("U", 'C', "X", subjectType: 22, grantor: "ADMIN") };
