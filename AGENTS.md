@@ -26,9 +26,11 @@ A filter that matches nothing exits 8. Run the whole suite before a commit, neve
 
 ## Known restore limits
 
-- **DDL triggers fire on the script's own tail.** `Phase.TriggerDdl` (19) precedes Comment (20) and
-  Grant (21), so an `ANY DDL STATEMENT` trigger the script creates fires on the script's own
-  COMMENT/GRANT statements that follow. When restoring into a live system, keep dumped DDL triggers
-  INACTIVE — fb-dump writes them as the catalog keeps them, so edit the script. A full reorder is a
-  Phase 4 writer decision (the naive one puts a DDL trigger's own comment ahead of its definition;
-  ADR to follow).
+- **DDL triggers do not fire on the script's tail.** Firebird does not fire DDL
+  triggers for `COMMENT ON`, `GRANT`, `REVOKE`, or `ALTER DATABASE`
+  (doc/sql.extensions/README.ddl_triggers.txt, identical at 3.0/4.0/5.0), and
+  phases 20–21 (Comment, Grant) carry nothing else. An `ANY DDL STATEMENT`
+  trigger the script creates therefore sees only the `CREATE OR ALTER TRIGGER`
+  statements of the DDL/database triggers that follow it within phase 19.
+  Whether that residual deserves reordering is a Phase 4 writer decision
+  (ADR to follow); no INACTIVE workaround is required for restore.
