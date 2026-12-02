@@ -66,7 +66,10 @@ public static class Writer
     /// targeted export deletes nothing).
     /// </summary>
     /// <exception cref="WriterException">The target is refused — before anything is touched.</exception>
-    /// <exception cref="IOException">A write or a rename failed: the old tree stands, no staging is left.</exception>
+    /// <exception cref="IOException">A write or a rename failed. On the swap's paths the old tree
+    /// stands and no staging is left; on the in-place paths a failure once the removal loop has
+    /// begun leaves the tree mixed — part old, part new — with the staging kept (the writer's own
+    /// inside the target, the swap's beside it) and nothing cleans it.</exception>
     public static int ReplaceTree(IReadOnlyList<(string Path, string Content)> files, string outDir, string manifest,
         bool force = false, Layout? layout = null)
     {
@@ -88,12 +91,12 @@ public static class Writer
         CheckTarget(outDir, force);
         CheckUnownedEntries(outDir, layout, force);
 
-        // The target that holds the current directory cannot be renamed aside — the process would
+        // The target that holds the current directory cannot be swapped aside — the process would
         // stand in a path that no longer exists — so it is rebuilt where it stands, with no
         // staging beside it.
         if (NeedsInPlace(outDir, Environment.CurrentDirectory))
         {
-            Log.Debug($"{outDir} cannot be renamed (the current directory is inside it); rebuilding it in place");
+            Log.Debug($"{outDir} cannot be swapped (the current directory is inside it); rebuilding it in place");
             return ReplaceInPlace(files, outDir, manifest, null);
         }
 
@@ -101,7 +104,11 @@ public static class Writer
         // tree standing beside a live target is one too. Both a parent that is not writable and a
         // previous tree a crashed run could not delete deny these steps, and the exception does not
         // say which — so the Debug line carries the OS message, folded to one line, instead of a
-        // diagnosis it was never given. In place, with no staging beside the target.
+        // diagnosis it was never given. In place, with no staging beside the target — and, because
+        // the early return retires the swap's step (7), the previous tree this run could not
+        // remove is reported the way step (7) reports it: run N warned about it, and every run
+        // after must too, or the stale tree stands silently beside a healthy target forever. A
+        // failing rebuild rethrows and none of this is reached.
         try
         {
             Directory.CreateDirectory(parent);
@@ -109,10 +116,15 @@ public static class Writer
             Remove(previous);
             Directory.CreateDirectory(staging);
         }
-        catch (UnauthorizedAccessException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Log.Debug($"{outDir} cannot be renamed ({CatalogText.OneLine(ex.Message)}); rebuilding it in place");
-            return ReplaceInPlace(files, outDir, manifest, null);
+            Log.Debug($"{outDir} cannot be swapped ({CatalogText.OneLine(ex.Message)}); rebuilding it in place");
+            var written = ReplaceInPlace(files, outDir, manifest, null);
+            if (Directory.Exists(previous))
+            {
+                Log.Warning($"Could not remove the previous tree {previous}; delete it by hand");
+            }
+            return written;
         }
 
         int count;
@@ -143,7 +155,7 @@ public static class Writer
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Log.Debug($"{outDir} cannot be renamed ({CatalogText.OneLine(ex.Message)}); rebuilding it in place");
+                Log.Debug($"{outDir} cannot be swapped ({CatalogText.OneLine(ex.Message)}); rebuilding it in place");
                 inPlace = true;
             }
 
@@ -218,6 +230,9 @@ public static class Writer
     /// removed and every staging entry is renamed in — the tree is mixed only between the old
     /// entries' removal and the new ones' move — and the staging goes last: deleted as the empty
     /// directory it is when it was the writer's own, through <see cref="Remove"/> when supplied.
+    /// A failure once the removal loop has begun leaves the tree mixed — part old, part new —
+    /// with the staging kept (the writer's own inside the target, the swap's beside it) and
+    /// nothing cleans it.
     /// Returns the count of files written (the manifest excluded).
     /// </summary>
     internal static int ReplaceInPlace(IReadOnlyList<(string Path, string Content)> files, string outDir,

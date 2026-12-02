@@ -8,9 +8,12 @@ namespace FbDump.Tests;
 /// would delete. The tree is replaced by a swap — staging beside the target, the old tree aside,
 /// the new one renamed in — so a reader sees the old tree or the new one, a failure before the swap
 /// leaves the old tree intact and no staging anywhere, a failure of the second rename restores the
-/// previous tree first, and a crash between the renames is recovered on the next run. Every test
-/// asserts the parent's listing exactly: what a run leaves behind is part of the contract. The
-/// seam <see cref="Writer.Move"/> is what a test fails on purpose.
+/// previous tree first, and a crash between the renames is recovered on the next run. When the
+/// target cannot be swapped — the current directory inside it, a parent that refuses the staging,
+/// a rename that fails — the tree is rebuilt in place instead, and a previous tree the run could
+/// not remove is reported by name on every path that left it standing. Every test asserts the
+/// parent's listing exactly: what a run leaves behind is part of the contract. The seam
+/// <see cref="Writer.Move"/> is what a test fails on purpose.
 /// </summary>
 public class WriterTests : IDisposable
 {
@@ -483,7 +486,7 @@ public class WriterTests : IDisposable
             Environment.CurrentDirectory = cwd;
         }
 
-        Assert.Equal($"[DEBUG] {canonical} cannot be renamed (the current directory is inside it); rebuilding it in place\n",
+        Assert.Equal($"[DEBUG] {canonical} cannot be swapped (the current directory is inside it); rebuilding it in place\n",
             stderr.ToString());
         Assert.True(Directory.Exists(tree)); // the directory the process stands in survives
         Assert.Equal("new\n", File.ReadAllText(parent.File("schema/DATABASE.sql"))); // the old file gone
@@ -579,7 +582,7 @@ public class WriterTests : IDisposable
                 // The OS message is what the Debug line carries — folded to one line — so the
                 // parent's refusal is reported without a diagnosis the exception does not name.
                 var line = stderr.ToString();
-                Assert.StartsWith($"[DEBUG] {tree} cannot be renamed (", line);
+                Assert.StartsWith($"[DEBUG] {tree} cannot be swapped (", line);
                 Assert.EndsWith("); rebuilding it in place\n", line);
                 Assert.Contains("denied", line);
                 Assert.Equal("new\n", File.ReadAllText(parent.File("schema/DATABASE.sql")));
@@ -626,7 +629,7 @@ public class WriterTests : IDisposable
             Writer.Move = realMove;
         }
 
-        Assert.Equal($"[DEBUG] {tree} cannot be renamed (the target is a mount point); rebuilding it in place\n",
+        Assert.Equal($"[DEBUG] {tree} cannot be swapped (the target is a mount point); rebuilding it in place\n",
             stderr.ToString());
         Assert.Equal("new\n", File.ReadAllText(parent.File("schema/DATABASE.sql"))); // old gone
         Assert.Equal("x\n", File.ReadAllText(parent.File("schema/07_TABLES/T.sql"))); // from the supplied staging
@@ -683,14 +686,19 @@ public class WriterTests : IDisposable
                 // Run N+1: Remove(previous) in the staging's setup denies. That is run N's
                 // leftover, not "the parent is not writable" — the Debug line must not assert a
                 // diagnosis the exception does not name, so the OS message is what it carries.
+                // And the early return retires the swap's step (7): the warning fires all the
+                // same, or the stale tree stands silently beside a healthy target on every later
+                // run — two lines exactly, the Debug line, then the warning.
                 Log.SetLevel(Level.Verbose);
                 Writer.ReplaceTree([("DATABASE.sql", "new\n")], tree, Numbered.ToToml(), layout: Numbered);
 
                 var line = stderr.ToString();
-                Assert.StartsWith($"[DEBUG] {tree} cannot be renamed (", line);
-                Assert.EndsWith("); rebuilding it in place\n", line);
+                Assert.StartsWith($"[DEBUG] {tree} cannot be swapped (", line);
                 Assert.Contains("denied", line);
                 Assert.DoesNotContain("the parent is not writable", line);
+                Assert.EndsWith(
+                    $"); rebuilding it in place\n[WARNING] Could not remove the previous tree {previous}; delete it by hand\n",
+                    line);
 
                 Assert.Equal("new\n", File.ReadAllText(parent.File("schema/DATABASE.sql"))); // in place
                 Assert.Equal([".fb-dump.toml", "DATABASE.sql"], Listing(tree));
