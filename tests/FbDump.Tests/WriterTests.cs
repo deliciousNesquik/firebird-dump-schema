@@ -199,6 +199,8 @@ public class WriterTests : IDisposable
         Assert.Equal(
             [".fb-dump.toml", "07_TABLES", "0nine.txt", "Banana.txt", "Zebra.txt", "_under.txt", "apple.txt", "cherry.txt"],
             Listing(tree)); // refused, nothing touched
+        Assert.Equal(["schema"], Listing(parent.Path));
+        Assert.Equal("", stderr.ToString());
     }
 
     [Fact]
