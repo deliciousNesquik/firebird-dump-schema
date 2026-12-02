@@ -457,6 +457,25 @@ public class CliDumpTests : IDisposable
     }
 
     [Fact]
+    public void A_targeted_export_says_what_the_full_dump_says_about_unknown_subject_types()
+    {
+        // The grants index is read whole whatever the mode: a privilege whose subject type no bucket
+        // takes sits in Unmapped here too, and the debug line the full dump says must not go missing
+        // because only a slice of the catalog is walked. It never taints — Unmapped is the one
+        // by-design omission of either mode.
+        catalog.GrantOnUnknownSubjectType("X", "NOWHERE");
+
+        var r = Run("T", "-v");
+        Assert.Equal(ExitCode.Success, r.Code);
+        Assert.Equal(
+            "[DEBUG] database=DSN user=(driver default) role=- charset=UTF8 fallback=- isolation=read-committed\n"
+            + Connecting + Reading
+            + "[DEBUG] 1 privilege(s) of unknown subject types were ignored\n"
+            + "[INFO] Done: 1 file(s) printed, 0 unchanged; 1 object(s), 0 skipped, 0 not found\n",
+            r.Err);
+    }
+
+    [Fact]
     public void A_byte_identical_refresh_writes_nothing_and_touches_no_mtime()
     {
         using var dir = new TempDirectory();

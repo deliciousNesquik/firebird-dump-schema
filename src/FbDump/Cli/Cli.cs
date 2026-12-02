@@ -260,6 +260,15 @@ public static class Cli
         var ctx = DdlContext.For(snapshot, Keywords.IsKeyword, stubs: false, layout);
         var dump = Collector.Walk(snapshot, ctx, selection.Matches, preamble: false);
 
+        // The full dump says the privileges of unknown subject types at debug — the index is read
+        // whole whatever the mode, and this one says it too: a targeted run going silent would read
+        // as none seen. (The not-in-the-dump ones at info are the full dump's own: here every
+        // unconsumed subject is just an object the names did not ask for.)
+        if (ctx.Grants().Unmapped is { Count: > 0 } unmapped)
+        {
+            Log.Debug($"{unmapped.Count.ToString(CultureInfo.InvariantCulture)} privilege(s) of unknown subject types were ignored");
+        }
+
         // The tree view may refuse — two matched objects whose paths differ in case only. Nothing is
         // written, and the refusal is the message's own.
         IReadOnlyList<(string Path, string Content)> files;

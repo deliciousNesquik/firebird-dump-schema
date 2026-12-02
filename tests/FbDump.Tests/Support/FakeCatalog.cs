@@ -99,6 +99,10 @@ internal sealed class FakeCatalog
     public void GrantOfUnknownGranteeType(string user, string table) =>
         privileges.Add(PrivilegeRow(user, "SYSDBA", 'S', 0, table, null, 99, 0));
 
+    /// <summary>A privilege on a subject of a type the grants layer does not know — no bucket takes it.</summary>
+    public void GrantOnUnknownSubjectType(string user, string name) =>
+        privileges.Add(PrivilegeRow(user, "SYSDBA", 'S', 0, name, null, 8, 99));
+
     /// <summary>A stored procedure, its body as given, no parameters.</summary>
     public void Procedure(string name, string body = "BEGIN END") =>
         procedures.Add([Pad(name), null, (short)0, CatalogRows.Blob(body), null, null, Pad("SYSDBA"), null, (short)0]);
