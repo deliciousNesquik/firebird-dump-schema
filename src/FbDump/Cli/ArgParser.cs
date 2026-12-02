@@ -26,13 +26,10 @@ public static class ArgParser
 {
     /// <summary>
     /// The values <c>--type</c> accepts, in the order a refusal lists them: every category under its
-    /// key and under its aliases.
+    /// key and under its aliases — <see cref="CategoryAliases.Names"/> itself, so the parser and the
+    /// resolver cannot drift apart.
     /// </summary>
-    internal static readonly string[] TypeChoices =
-    [
-        "collation", "domain", "exception", "external-function", "external_function", "function", "generator",
-        "index", "package", "proc", "procedure", "role", "sequence", "table", "trigger", "udf", "view",
-    ];
+    internal static readonly string[] TypeChoices = CategoryAliases.Names;
 
     // The options as a message names them (the long name), with the short one where there is one,
     // whether a value follows — and, for the two whose value is one of a fixed set, how the refusal

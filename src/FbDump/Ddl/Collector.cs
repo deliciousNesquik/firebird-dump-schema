@@ -20,11 +20,11 @@ public sealed class CollectorException(string message) : Exception(message);
 /// file keeps). A NOT NULL constraint is the column's definition, and one that reaches this far is the
 /// bug <see cref="Constraints"/> fails loudly on.
 /// </summary>
-internal static class Categories
+public static class Categories
 {
     /// <summary>One object of the walk: its category, its name, and the generator of its artifacts.</summary>
     /// <param name="Generate">The artifacts of the object's file — a pure function of the context.</param>
-    internal readonly record struct Entry(CategoryKey Key, string Name, Func<DdlContext, IReadOnlyList<Artifact>> Generate);
+    public readonly record struct Entry(CategoryKey Key, string Name, Func<DdlContext, IReadOnlyList<Artifact>> Generate);
 
     /// <summary>Every object of the snapshot the dump writes, category by category in canonical order.</summary>
     public static IReadOnlyList<Entry> Of(CatalogSnapshot snapshot)

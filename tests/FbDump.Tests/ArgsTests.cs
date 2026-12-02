@@ -328,6 +328,15 @@ public class ArgsTests
         Assert.All(Types.Split(", "), type => Assert.Equal(type, ArgParser.Parse(["--type", type]).Type));
     }
 
+    [Fact]
+    public void TypeChoices_are_the_alias_names_in_their_order()
+    {
+        // One table or two: a drift would teach --type a value the refusal does not name, or name
+        // one it refuses. Both are pinned against the spelled-out list the refusal texts above use.
+        Assert.Equal(Types.Split(", "), CategoryAliases.Names);
+        Assert.Equal(Types.Split(", "), ArgParser.TypeChoices);
+    }
+
     // ---- the rules of combination ----
 
     [Theory]

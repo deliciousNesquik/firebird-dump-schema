@@ -78,4 +78,15 @@ public class ListTests
     {
         Assert.Empty(ListCommand.Objects(CatalogSnapshot.Empty));
     }
+
+    // --list --type udf: the alias parses to the category, and the listing narrows to it.
+    [Fact]
+    public void A_type_narrows_the_listing_to_its_category()
+    {
+        Assert.True(CategoryAliases.TryParse("udf", out var udf));
+        Assert.Equal([("external_function", "UDF_LOWER")], ListCommand.Objects(Snapshot, udf));
+
+        Assert.True(CategoryAliases.TryParse("trigger", out var trigger));
+        Assert.Equal([("trigger", "TRG1")], ListCommand.Objects(Snapshot, trigger));
+    }
 }
