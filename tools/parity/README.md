@@ -62,8 +62,9 @@ $BIN -d localhost/30550:livecheck -u SYSDBA -q | cmp - tests/Fixtures/goldens/li
 python3 tools/parity/parity_check.py --bin $BIN \
   --report tools/parity/parity-<date>.txt; echo "exit $?"      # 0
 #    (the harness runs, per case: `uv run fb-dump -d <dsn> -u SYSDBA --layout numbered
-#     -o <tmp>/py-<case>` from --oracle, and `$BIN … -o <tmp>/cs-<case>` here; both trees
-#     parsed, compared. Password: ISC_PASSWORD env only — both tools read it themselves.)
+#     -o <tmp>/parity-<rand>/<case>/py` from --oracle, and `$BIN … -o <tmp>/parity-<rand>/<case>/cs`
+#     here; both trees parsed, compared. Password: ISC_PASSWORD env only — both tools
+#     read it themselves.)
 
 # 3. the oracle answers for itself (its version line, its tree's file count vs the C# count):
 (cd ../firebird-dump-schema-deprecated && uv run fb-dump --version)
@@ -140,8 +141,8 @@ expect 0.
 
 The harness takes `--oracle DIR` (default `../firebird-dump-schema-deprecated`,
 the uv project that provides `fb-dump` 1.x). **After the cutover (the release
-runbook, `docs/release/cutover.md`) that clone is deleted** — parity runs then
-re-clone the oracle first:
+runbook, `docs/release/cutover.md` — forthcoming, Task 42) that clone is
+deleted** — parity runs then re-clone the oracle first:
 
 ```bash
 git clone https://github.com/deliciousNesquik/fb-dump-python
@@ -170,9 +171,13 @@ shapes are outside it and stay soak/future work:
   them alike, so a difference there cannot surface; a fixture with dumpable
   system-adjacent grantees would.
 
-And by construction: the fixture is one database pair at one dialect pair. A
-database whose default character set is not UTF8, an identity with a compound
-`(START WITH … INCREMENT BY …)`, a NO PAD collation — each would surface
-UNEXPECTED on first sight, per the design: the harness refuses what it cannot
-vouch for, and the reviewed row (or fold) is written from what the next run
-actually showed.
+And by construction: the fixture is one database pair at one dialect pair.
+Shapes it cannot carry surface UNEXPECTED on first sight, per the design: the
+harness refuses what it cannot vouch for, and the reviewed row (or fold) is
+written from what the next run actually showed. Probed live against the
+private server: a WIN1251-default database with a collated WIN1251 column is
+loud — 1.x spells `CHARACTER SET WIN1251` with the collation, 2.0 omits the
+database default's clause, and the fold only folds the UTF8 default — and an
+identity with a compound `(START WITH … INCREMENT BY …)` would be too. A NO
+PAD collation, by contrast, passes silently — both tools spell `NO PAD` when
+the catalog's bit 0 is clear: the correct-behavior case, not a delta.
