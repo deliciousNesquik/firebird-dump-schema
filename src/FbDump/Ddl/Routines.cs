@@ -323,7 +323,7 @@ public static class Routines
             {
                 sb.Append(TypeSpeller.Collation(CollationId, TypeSpeller.CharacterSet(Type, ctx, who).Id, ctx, who));
             }
-            if (DefaultSource is { Length: > 0 } @default)
+            if (Source.Verbatim(DefaultSource) is { } @default)
             {
                 if (!mayDefault)
                 {

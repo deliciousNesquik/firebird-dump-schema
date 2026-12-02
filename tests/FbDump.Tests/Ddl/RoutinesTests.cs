@@ -660,6 +660,17 @@ public class RoutinesTests : IDisposable
     }
 
     [Fact]
+    public void A_default_that_carries_carriage_returns_is_written_with_line_feeds()
+    {
+        // Production keeps \r\n in RDB$DEFAULT_SOURCE when the declaration was written on Windows: the
+        // clause is the catalog's stripped source, but its line breaks are made ours (Source.Verbatim) —
+        // the script's bytes carry \n only, or a dump would never equal its re-dump.
+        var function = Function(arguments: [Ret(Integer()), Arg("A", 1, @default: "CASE\r\nWHEN A > 0 THEN 1 ELSE 2 END")]);
+        Assert.Equal([Psql(FuncPath, "CREATE OR ALTER FUNCTION F (A INTEGER DEFAULT CASE\nWHEN A > 0 THEN 1 ELSE 2 END)\nRETURNS INTEGER\nAS\nBEGIN END", Phase.Routine)],
+            Routines.Function(function, Context()));
+    }
+
+    [Fact]
     public void The_return_value_is_the_argument_the_return_argument_names_whatever_its_position()
     {
         // The record has no return type of its own: the returned value is an argument row, the one at

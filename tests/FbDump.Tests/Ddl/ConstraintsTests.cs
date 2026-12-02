@@ -93,6 +93,16 @@ public class ConstraintsTests
             Constraints.Constraint(Constraint("CK_T", kind: ConstraintKind.Check, checkSource: "check (VALUE > 0)"), Context()));
     }
 
+    [Fact]
+    public void A_check_that_carries_carriage_returns_is_written_with_line_feeds()
+    {
+        // Production keeps \r\n in the check's trigger source when the declaration was written on
+        // Windows: the clause is the catalog's own text, but its line breaks are made ours
+        // (Source.Verbatim) — the script's bytes carry \n only, or a dump would never equal its re-dump.
+        Assert.Equal([In(Path, "ALTER TABLE T ADD CONSTRAINT CK_T CHECK (VALUE >\n  0)", Phase.Check)],
+            Constraints.Constraint(Constraint("CK_T", kind: ConstraintKind.Check, checkSource: "CHECK (VALUE >\r\n  0)"), Context()));
+    }
+
     [Theory]
     [InlineData("VALUE > 0")]
     [InlineData("CHECKED (VALUE > 0)")]

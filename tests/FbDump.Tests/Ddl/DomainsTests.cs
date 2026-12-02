@@ -118,6 +118,19 @@ public class DomainsTests
     }
 
     [Fact]
+    public void A_check_and_a_default_that_carry_carriage_returns_are_written_with_line_feeds()
+    {
+        // Production keeps \r\n in RDB$VALIDATION_SOURCE and RDB$DEFAULT_SOURCE when the declaration was
+        // written on Windows: every verbatim clause is folded like a stored body is (Source.Verbatim) —
+        // the script's bytes carry \n only, or a dump would never equal its re-dump.
+        Assert.Equal([In(Path, "CREATE DOMAIN D AS INTEGER CHECK (VALUE >\n  0)", Phase.Domain)],
+            Domains.Domain(Domain(validation: "CHECK (VALUE >\r\n  0)"), Context()));
+        // A lone CR folds as well, and folds before the trim, so a clause of breaks alone leaves nothing.
+        Assert.Equal([In(Path, "CREATE DOMAIN D AS INTEGER DEFAULT 1", Phase.Domain)],
+            Domains.Domain(Domain(@default: " 1\r"), Context()));
+    }
+
+    [Fact]
     public void A_check_source_with_blanks_around_it_is_trimmed_and_an_empty_one_is_no_check()
     {
         // An artifact has no stray blank at either end; what is inside the clause is the catalog's.

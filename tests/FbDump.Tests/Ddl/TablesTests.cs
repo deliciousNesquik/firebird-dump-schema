@@ -178,6 +178,20 @@ public class TablesTests : IDisposable
             Tables.Table(table, table.Columns, Context()));
     }
 
+    [Fact]
+    public void A_computed_column_and_a_default_that_carry_carriage_returns_are_written_with_line_feeds()
+    {
+        // Production keeps \r\n in RDB$COMPUTED_SOURCE and RDB$DEFAULT_SOURCE when the declaration was
+        // written on Windows: the clause is the catalog's own text, but its line breaks are made ours
+        // (Source.Verbatim) — the script's bytes carry \n only, or a dump would never equal its re-dump.
+        var computed = Table(Col("TOTAL", computed: "(A +\r\n    B)"));
+        Assert.Equal([In(Path, "CREATE TABLE T (\n  TOTAL COMPUTED BY (A +\n    B)\n)", Phase.Table)],
+            Tables.Table(computed, computed.Columns, Context()));
+        var defaulted = Table(Col("N", @default: "CASE WHEN A > 0\r\n    THEN 1 ELSE 2 END"));
+        Assert.Equal([In(Path, "CREATE TABLE T (\n  N INTEGER DEFAULT CASE WHEN A > 0\n    THEN 1 ELSE 2 END\n)", Phase.Table)],
+            Tables.Table(defaulted, defaulted.Columns, Context()));
+    }
+
     // ---- the identity columns ----
 
     [Fact]

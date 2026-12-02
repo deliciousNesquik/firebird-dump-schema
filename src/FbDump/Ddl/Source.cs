@@ -12,6 +12,18 @@ internal static class Source
     public const string AsKeyword = "AS";
 
     /// <summary>
+    /// A clause the script writes whole, as the catalog keeps it — a CHECK, a COMPUTED BY, a default's
+    /// source, an index's expression or condition: its line breaks made ours (<see cref="LineFeeds"/>),
+    /// then trimmed; null where nothing is left. Folded before the trim, so a clause that is breaks and
+    /// blanks alone leaves nothing — and no <c>\r</c> reaches the script, whatever editor wrote it.
+    /// </summary>
+    public static string? Verbatim(string? text)
+    {
+        var folded = text is null ? null : LineFeeds(text).Trim();
+        return folded is { Length: > 0 } verbatim ? verbatim : null;
+    }
+
+    /// <summary>
     /// The source as stored — a package's header or body, a view's select: trimmed, its line breaks made
     /// ours (<see cref="LineFeeds"/>); null where nothing is left.
     /// </summary>

@@ -13,7 +13,8 @@ namespace FbDump;
 /// <item><c>DEFAULT</c> takes the record's source — the catalog's <c>RDB$DEFAULT_SOURCE</c> without its keyword
 /// (<see cref="CatalogText.Default"/>): a literal, a number, a context variable, verbatim, nothing re-spelled;</item>
 /// <item><c>NOT NULL</c> from <c>RDB$NULL_FLAG</c>;</item>
-/// <item>the <c>CHECK (…)</c> clause is the catalog's own text, <c>RDB$VALIDATION_SOURCE</c>, verbatim: the
+/// <item>the <c>CHECK (…)</c> clause is the catalog's own text, <c>RDB$VALIDATION_SOURCE</c>, verbatim (<see
+/// cref="Source.Verbatim"/> — its line breaks made ours, then trimmed): the
 /// engine stores it from the <c>CHECK</c> keyword to the closing parenthesis, so no keyword is added here —
 /// only the blanks around it, if any, are not written. A source that does not start with that keyword is a
 /// broken catalog, and fails with the domain's name;</item>
@@ -41,7 +42,7 @@ public static class Domains
         var name = Ident.Quote(r.Name, ctx.IsKeyword);
         var owner = $"domain {name}";
         var sb = new StringBuilder("CREATE DOMAIN ").Append(name).Append(" AS ").Append(TypeSpeller.Spell(r.Type, ctx, owner));
-        if (r.DefaultSource is { Length: > 0 } defaultSource)
+        if (Source.Verbatim(r.DefaultSource) is { } defaultSource)
         {
             sb.Append(" DEFAULT ").Append(defaultSource);
         }
@@ -49,7 +50,7 @@ public static class Domains
         {
             sb.Append(" NOT NULL");
         }
-        if (r.ValidationSource?.Trim() is { Length: > 0 } check)
+        if (Source.Verbatim(r.ValidationSource) is { } check)
         {
             if (!IsCheckClause(check))
             {

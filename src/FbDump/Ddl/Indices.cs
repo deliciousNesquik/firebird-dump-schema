@@ -9,10 +9,12 @@ namespace FbDump;
 /// operational point of an inactive index). The create is written from the record:
 /// <list type="bullet">
 /// <item>a column index over its segments — quoted, comma-space apart, in segment order;</item>
-/// <item>an expression index as <c>COMPUTED BY</c> the catalog's own expression, verbatim — the engine
+/// <item>an expression index as <c>COMPUTED BY</c> the catalog's own expression, verbatim (<see
+/// cref="Source.Verbatim"/>: its line breaks made ours, then trimmed) — the engine
 /// stores it with its parentheses, the same rule a computed column's source goes by (<see cref="Tables"/>);
 /// </item>
-/// <item>a partial index's (Firebird 5) condition, the catalog's own text verbatim: the engine stores
+/// <item>a partial index's (Firebird 5) condition, the catalog's own text verbatim (<see
+/// cref="Source.Verbatim"/>): the engine stores
 /// the whole <c>WHERE …</c> clause (live), and a source that lost its keyword gets ours — either way,
 /// exactly one <c>WHERE</c> is written, and <c>WHEREHOUSE</c> is a column, not a clause;</item>
 /// <item>UNIQUE and DESCENDING when the record says so — <c>ASCENDING</c> is the default and says
@@ -43,7 +45,7 @@ public static class Indices
             sb.Append("DESCENDING ");
         }
         sb.Append("INDEX ").Append(name).Append(" ON ").Append(table).Append(' ');
-        if (r.ExpressionSource?.Trim() is { Length: > 0 } expression)
+        if (Source.Verbatim(r.ExpressionSource) is { } expression)
         {
             sb.Append("COMPUTED BY ").Append(expression);
         }
@@ -55,7 +57,7 @@ public static class Indices
             }
             sb.Append('(').Append(string.Join(", ", r.Segments.Select(column => Ident.Quote(column, ctx.IsKeyword)))).Append(')');
         }
-        if (r.ConditionSource?.Trim() is { Length: > 0 } condition)
+        if (Source.Verbatim(r.ConditionSource) is { } condition)
         {
             sb.Append(' ').Append(SaysWhere(condition) ? condition : $"WHERE {condition}");
         }

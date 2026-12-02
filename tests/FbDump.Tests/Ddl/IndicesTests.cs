@@ -102,6 +102,19 @@ public class IndicesTests
             Indices.Index(Index(segments: ["A"], condition: "WHEREHOUSE > 0"), Context()));
     }
 
+    [Fact]
+    public void An_expression_and_a_condition_that_carry_carriage_returns_are_written_with_line_feeds()
+    {
+        // Production keeps \r\n in RDB$EXPRESSION_SOURCE and RDB$CONDITION_SOURCE when the declaration
+        // was written on Windows: the clause is the catalog's own text, but its line breaks are made
+        // ours (Source.Verbatim) — the script's bytes carry \n only, or a dump would never equal its
+        // re-dump. The WHERE the condition carries is told of the folded text, as of any stored one.
+        Assert.Equal([In(Path, "CREATE INDEX IX_T ON T COMPUTED BY (UPPER\n(NAME))", Phase.Index)],
+            Indices.Index(Index(expression: "(UPPER\r\n(NAME))"), Context()));
+        Assert.Equal([In(Path, "CREATE INDEX IX_T ON T (A) WHERE A >\n  0", Phase.Index)],
+            Indices.Index(Index(segments: ["A"], condition: "WHERE A >\r\n  0"), Context()));
+    }
+
     // ---- the state and the comment ----
 
     [Fact]

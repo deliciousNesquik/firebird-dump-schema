@@ -100,7 +100,7 @@ public static class Constraints
     // A check's statement: the catalog's own clause, keyword and parentheses and all.
     static Phase Check(StringBuilder sb, string? source, string owner)
     {
-        if (source?.Trim() is not { Length: > 0 } check)
+        if (Source.Verbatim(source) is not { } check)
         {
             throw new InvalidOperationException($"{owner} has no check source, and no CHECK is spelled from nothing");
         }
