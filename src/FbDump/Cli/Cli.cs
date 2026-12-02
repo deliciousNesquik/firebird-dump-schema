@@ -303,7 +303,10 @@ public static class Cli
             + $", {unchanged.ToString(CultureInfo.InvariantCulture)} unchanged; "
             + $"{selection.Matches.Count.ToString(CultureInfo.InvariantCulture)} object(s), "
             + $"{dump.ObjectsSkipped.Count.ToString(CultureInfo.InvariantCulture)} skipped, "
-            + $"{selection.Missing.Count.ToString(CultureInfo.InvariantCulture)} not found");
+            + $"{selection.Missing.Count.ToString(CultureInfo.InvariantCulture)} not found"
+            // The exit counts the row skips too (dump.Complete): the line says so, in the words
+            // Dump.Describe() uses — the object skips are already on the line, so only these join.
+            + (dump.RowsSkipped.Count == 0 ? "" : $"; {dump.RowsSkipped.Count.ToString(CultureInfo.InvariantCulture)} privilege skip(s) not dumped"));
         return dump.Complete && selection.Missing.Count == 0 ? ExitCode.Success : ExitCode.Incomplete;
     }
 

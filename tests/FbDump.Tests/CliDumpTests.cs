@@ -603,6 +603,23 @@ public class CliDumpTests : IDisposable
     }
 
     [Fact]
+    public void A_row_skip_in_a_matched_object_taints_the_done_line_and_exits_3()
+    {
+        // The exit uses Dump.Complete, which counts the row skips too: the Done line must say so as
+        // well, or the "0 skipped" above the exit 3 reads as a contradiction of the [WARNING] line.
+        catalog.GrantOfUnknownGranteeType("X", "T");
+
+        var r = Run("T");
+
+        Assert.Equal(ExitCode.Incomplete, r.Code);
+        Assert.Equal("-- ===== 07_TABLES/T.sql =====\n" + TableFile, r.Out);
+        Assert.Equal(Connecting + Reading
+            + "[WARNING] Privilege on T for grantee \"X\" of unknown type 99 was not dumped\n"
+            + "[INFO] Done: 1 file(s) printed, 0 unchanged; 1 object(s), 0 skipped, 0 not found"
+            + "; 1 privilege skip(s) not dumped\n", r.Err);
+    }
+
+    [Fact]
     public void A_targeted_export_connects_once_reads_once_and_walks_once()
     {
         catalog.BrokenTable("BROKEN");
