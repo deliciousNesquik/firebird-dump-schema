@@ -18,7 +18,7 @@ public sealed class WriterException(string message) : Exception(message);
 /// the renames, and a crash there is recovered on the next run. A failure before the swap leaves
 /// the old tree intact and no staging anywhere; a failure of the second rename restores the
 /// previous tree before rethrowing. The in-place rebuild — the target that cannot be renamed —
-/// is the writer's next piece; this one carries the checks and the swap.
+/// lands with Task 28; this commit's writer carries the checks and the swap.
 /// </summary>
 public static class Writer
 {
@@ -56,7 +56,9 @@ public static class Writer
     /// count of files written (the manifest excluded). The swap, in order: a crashed run's previous
     /// tree put back; the target checked; the staging created fresh; the files and then the
     /// manifest written into it; the rename — whole when the target is absent, both renames when
-    /// it is not. The in-place rebuild replaces the renames when the target cannot be renamed.
+    /// it is not. The in-place rebuild that replaces the renames when the target cannot be renamed
+    /// lands with Task 28. As in <see cref="Precheck"/>, a null <paramref name="layout"/> skips the
+    /// strangers check (a targeted export deletes nothing).
     /// </summary>
     /// <exception cref="WriterException">The target is refused — before anything is touched.</exception>
     /// <exception cref="IOException">A write or a rename failed: the old tree stands, no staging is left.</exception>
@@ -104,8 +106,8 @@ public static class Writer
             }
 
             // (6) The old tree aside, the new one in. The second rename is the swap's atom: if it
-            // fails, the old tree goes back before the writer gives up — a reader is left with
-            // neither tree never.
+            // fails, the old tree goes back before the writer gives up — a reader is never left
+            // without a tree.
             Move(outDir, previous);
             try
             {
@@ -127,10 +129,11 @@ public static class Writer
         }
 
         // (7) The previous tree is of the past: gone if the filesystem allows, reported by name if
-        // it does not. Its removal failing is no run's failure — the tree is written.
+        // it does not — through Remove, like every removal of a tree entry. Its removal failing is
+        // no run's failure — the tree is written.
         try
         {
-            Directory.Delete(previous, recursive: true);
+            Remove(previous);
         }
         catch (Exception)
         {
@@ -166,9 +169,11 @@ public static class Writer
 
     // ---- the target's rules ----
 
-    // A file where a directory is wanted — a real file or a link to one; a broken link is nothing,
-    // and nothing is not refused: the tree is simply created. A non-empty directory without the
-    // manifest is not ours, and nothing of it is touched unless the run says force.
+    // A file where a directory is wanted — a real file or a link to one. A dangling link passes
+    // both checks (it answers to neither Exists), and the swap's rename onto it then fails with
+    // the OS's "already exists" message — nothing here reports a dangling link, the rename is what
+    // does. A non-empty directory without the manifest is not ours, and nothing of it is touched
+    // unless the run says force.
     static void CheckTarget(string outDir, bool force)
     {
         if (Path.Exists(outDir) && !Directory.Exists(outDir))
@@ -251,8 +256,9 @@ public static class Writer
     }
 
     // --out being a link to a directory means that directory, as 1.x's resolve() meant: the full
-    // path, then the link's final target while it exists. A broken link stays what it is, and the
-    // checks report it as it stands.
+    // path, then the link's final target while it exists. A dangling link stays what it is, passes
+    // the checks (it answers to neither Exists), and the swap's rename onto it then fails with the
+    // OS's "already exists" message.
     static string Resolve(string outDir)
     {
         var full = Path.GetFullPath(outDir);

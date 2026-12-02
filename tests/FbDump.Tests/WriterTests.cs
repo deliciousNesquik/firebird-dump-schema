@@ -135,6 +135,25 @@ public class WriterTests : IDisposable
     }
 
     [Fact]
+    public void A_manifest_this_fb_dump_cannot_read_leaves_the_tree_ours()
+    {
+        // The manifest is the marker that a tree is ours, whatever it says: one LayoutLoader cannot
+        // parse records nothing — a LayoutException the checks swallow — and the tree is not
+        // foreign. The write proceeds without --force.
+        var tree = Tree();
+        Directory.CreateDirectory(tree);
+        File.WriteAllText(parent.File("schema/.fb-dump.toml"), "version = 99\n");
+        File.WriteAllText(parent.File("schema/DATABASE.sql"), "old\n");
+
+        Writer.ReplaceTree([("DATABASE.sql", "new\n")], tree, Numbered.ToToml(), layout: Numbered);
+
+        Assert.Equal("new\n", File.ReadAllText(parent.File("schema/DATABASE.sql")));
+        Assert.Equal([".fb-dump.toml", "DATABASE.sql"], Listing(tree));
+        Assert.Equal(["schema"], Listing(parent.Path));
+        Assert.Equal("", stderr.ToString());
+    }
+
+    [Fact]
     public void Entries_a_full_dump_would_delete_are_refused_until_forced()
     {
         var tree = Tree();
@@ -156,6 +175,30 @@ public class WriterTests : IDisposable
         Assert.Equal([".fb-dump.toml", "07_TABLES"], Listing(tree));
         Assert.Equal(["schema"], Listing(parent.Path));
         Assert.Equal("", stderr.ToString());
+    }
+
+    [Fact]
+    public void The_refusal_names_the_first_five_strangers_and_counts_the_rest()
+    {
+        var tree = Tree();
+        Writer.ReplaceTree([("07_TABLES/A.sql", "old\n")], tree, Numbered.ToToml(), layout: Numbered);
+        foreach (var name in new[] { "0nine.txt", "Banana.txt", "Zebra.txt", "_under.txt", "apple.txt", "cherry.txt" })
+        {
+            File.WriteAllText(parent.File($"schema/{name}"), "stray\n");
+        }
+
+        var error = Assert.Throws<WriterException>(() =>
+            Writer.ReplaceTree([("07_TABLES/B.sql", "new\n")], tree, Numbered.ToToml(), layout: Numbered));
+
+        // Ordinal, not the culture's: Zebra before apple, _ before the lower-case letters, 0 first
+        // — a culture-aware sort would name a different five. Six strangers, five named, ", …".
+        Assert.Equal(
+            $"{tree} contains entries a full dump would delete: 0nine.txt, Banana.txt, Zebra.txt, _under.txt, apple.txt, …"
+            + " — move them out (keep the tree in its own directory) or pass --force",
+            error.Message);
+        Assert.Equal(
+            [".fb-dump.toml", "07_TABLES", "0nine.txt", "Banana.txt", "Zebra.txt", "_under.txt", "apple.txt", "cherry.txt"],
+            Listing(tree)); // refused, nothing touched
     }
 
     [Fact]
@@ -199,16 +242,39 @@ public class WriterTests : IDisposable
     public void A_previous_tree_with_a_manifest_and_no_target_is_restored_then_replaced()
     {
         // The state of a crash between the two renames: the old tree under previous, no target, and
-        // whatever junk an earlier run left in the staging. Recovery puts the old tree back first.
+        // whatever junk an earlier run left in the staging. Recovery puts the old tree back first —
+        // pinned through the seam's calls, for the parent's listing alone is the same whether the
+        // recovery ran or the fresh run started from nothing.
         var tree = Tree();
-        Directory.CreateDirectory(parent.File(".schema.fb-dump-old/07_TABLES"));
-        File.WriteAllText(parent.File(".schema.fb-dump-old/.fb-dump.toml"), Numbered.ToToml());
-        File.WriteAllText(parent.File(".schema.fb-dump-old/07_TABLES/OLD.sql"), "old\n");
+        var previous = parent.File(".schema.fb-dump-old");
+        Directory.CreateDirectory(previous + "/07_TABLES");
+        File.WriteAllText(previous + "/.fb-dump.toml", Numbered.ToToml());
+        File.WriteAllText(previous + "/07_TABLES/OLD.sql", "old\n");
         Directory.CreateDirectory(parent.File(".schema.fb-dump-new"));
         File.WriteAllText(parent.File(".schema.fb-dump-new/junk.txt"), "junk\n");
 
-        Writer.ReplaceTree([("DATABASE.sql", "new\n")], tree, Numbered.ToToml(), layout: Numbered);
+        var realMove = Writer.Move;
+        var moves = new List<(string From, string To)>();
+        Writer.Move = (from, to) =>
+        {
+            moves.Add((from, to));
+            realMove(from, to);
+        };
+        try
+        {
+            Writer.ReplaceTree([("DATABASE.sql", "new\n")], tree, Numbered.ToToml(), layout: Numbered);
+        }
+        finally
+        {
+            Writer.Move = realMove;
+        }
 
+        // The recovery: the previous tree moved back before the swap moved it aside again.
+        var restored = moves.FindIndex(m => m.From == previous && m.To == tree);
+        var setAside = moves.FindIndex(m => m.From == tree && m.To == previous);
+        Assert.True(restored >= 0 && setAside > restored,
+            "the recovery must move the previous tree back before the swap moves it aside; the seam moved: "
+            + string.Join("; ", moves.Select(m => $"{m.From} -> {m.To}")));
         Assert.Equal("new\n", File.ReadAllText(parent.File("schema/DATABASE.sql")));
         Assert.Equal(["schema"], Listing(parent.Path)); // restored, then replaced: no previous, no staging
         Assert.Equal("", stderr.ToString());
@@ -303,10 +369,16 @@ public class WriterTests : IDisposable
             }
             finally
             {
-                // The scratch parent has to be deletable again, whatever the assertions said.
-                if (Directory.Exists(oldTables))
+                // The scratch parent has to be deletable again, whatever the assertions said: the
+                // 0o500 directory stands in the old tree after the swap, in the live tree before
+                // it — restore whichever exists, so a mid-act regression cannot leak an r-x
+                // directory onto TempDirectory.Dispose and mask the real failure.
+                foreach (var path in new[] { oldTables, parent.File("schema/07_TABLES") })
                 {
-                    File.SetUnixFileMode(oldTables, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                    if (Directory.Exists(path))
+                    {
+                        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                    }
                 }
             }
         }

@@ -93,10 +93,10 @@ public sealed record Layout(
     }
 
     /// <summary>
-    /// Whether a file standing in the tree root is this layout's: the database file always is;
-    /// otherwise a category written in the root claims every file of its template's suffix, and a
-    /// template without a suffix claims the root whole. Names compare by the letters, whatever the
-    /// case: the tree must read the same on a filesystem that keeps no case apart (ADR-0002).
+    /// Whether a file standing in the tree root is this layout's: the database file always is, by
+    /// its exact letters; otherwise a category written in the root claims every file of its
+    /// template's suffix, the suffix alone compared without case, and a template without a suffix
+    /// claims the root whole.
     /// </summary>
     public bool OwnsRootFile(string name)
     {
@@ -115,7 +115,7 @@ public sealed record Layout(
                 : FileTemplate;
             var suffix = Path.GetExtension(template);
             if (suffix.Length == 0
-                || name.ToLowerInvariant().EndsWith(suffix.ToLowerInvariant(), StringComparison.Ordinal))
+                || name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
