@@ -17,6 +17,7 @@ excuses a PAIR of differing spellings, never an absence (R3).
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -573,7 +574,7 @@ def _record(path: Path, category: str, name: str) -> ObjectRecord:
 
 # --------------------------------------------------------------- deltas table
 
-_DOC_TOKEN = re.compile(r"\b(?:docs|tools)/[A-Za-z0-9][A-Za-z0-9_./-]*")
+_DOC_TOKEN = re.compile(r"\b(?:docs|tools|src)/[A-Za-z0-9][A-Za-z0-9_./-]*")
 REQUIRED_ROW_FIELDS = ("id", "python", "csharp", "kind", "reason")
 
 
@@ -601,12 +602,13 @@ def load_deltas(path: str | Path) -> list[DeltaRow]:
     hope (R4): a row without `reason`, without both patterns, with a pattern not
     anchored ^…$ at both ends (a free tail would let a row excuse text it never
     pins), with a `kind` outside the frozen table (a literal — a template is
-    never half-validated), or whose reason names no existing document under the
-    repo root raises — the table is data, and bad data stops the run.
+    never half-validated), with no citation at all, or with a cited path that
+    does not exist under the repo root — docs/, tools/ and src/ alike — raises:
+    the table is data, and bad data stops the run.
     """
     toml_path = Path(path)
     data = tomllib.loads(toml_path.read_text(encoding="utf-8"))
-    repo_root = toml_path.resolve().parents[2]
+    repo_root = _repo_root()
     rows: list[DeltaRow] = []
     seen: set[str] = set()
     for index, entry in enumerate(data.get("delta", ())):
@@ -635,9 +637,14 @@ def load_deltas(path: str | Path) -> list[DeltaRow]:
             raise ValueError(f"{where} ({row_id}): kind {kind!r} is not a frozen kind — "
                              f"the table takes a literal kind, no templates")
         cited = [token.rstrip(".") for token in _DOC_TOKEN.findall(entry["reason"])]
-        if not any((repo_root / token).is_file() for token in cited):
+        if not cited:
             raise ValueError(f"{where} ({row_id}): reason names no existing document "
                              f"under the repo root (R4: every row cites)")
+        missing = [token for token in cited if not (repo_root / token).is_file()]
+        if missing:
+            raise ValueError(f"{where} ({row_id}): reason cites file(s) that do not exist "
+                             f"under the repo root: {', '.join(missing)} "
+                             f"(R4: every citation resolves)")
         rows.append(DeltaRow(id=row_id, python=entry["python"], csharp=entry["csharp"],
                              kind=kind, reason=entry["reason"],
                              python_re=python_re, csharp_re=csharp_re))
@@ -793,6 +800,16 @@ def diff_trees(py: dict, cs: dict, deltas) -> list[Diff]:
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BIN = REPO_ROOT / "src" / "FbDump" / "bin" / "Release" / "net10.0" / "osx-arm64" / "publish" / "fb-dump"
 DEFAULT_ORACLE = REPO_ROOT.parent / "firebird-dump-schema-deprecated"
+
+
+def _repo_root() -> Path:
+    """The root every citation resolves against: PARITY_REPO_ROOT when set (the
+    tests' fake roots), else this repo's root — so `--deltas FILE` takes any
+    path, and a table copied elsewhere still resolves its citations here, not
+    against the copy's own `parents[2]`.
+    """
+    env = os.environ.get("PARITY_REPO_ROOT")
+    return Path(env).resolve() if env else REPO_ROOT
 
 Runner = Callable[[list[str], "str | None", Path], "RunResult"]
 

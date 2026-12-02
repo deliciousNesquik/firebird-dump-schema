@@ -219,11 +219,11 @@ csharp = '^CREATE (?:OR ALTER )?PACKAGE (\S+) (?:SQL SECURITY (?:DEFINER|INVOKER
 kind = "create-package"
 reason = """SQL SECURITY on a package header: 2.0 spells the clause a declaration made (true
 DEFINER, false INVOKER, nothing when null) after the name — the header's clause, the body
-never carries one (src/FbDump/Ddl/Packages.cs, tools/live-check/README.md); 1.x
-(firebird-lib Package._get_create_sql) never writes it. The clause rides the CONSTRAINED
-DEFINER|INVOKER group and the name and the header's routine declarations are captured in
-matching slots, so a differing header surfaces UNEXPECTED. Canonical format:
-docs/adr/0002-no-parity-canonical-csharp.md."""
+never carries one (src/FbDump/Ddl/ViewsPackagesTriggers.cs:24, the spell at :120,
+tools/live-check/README.md); 1.x (firebird-lib Package._get_create_sql) never writes it. The
+clause rides the CONSTRAINED DEFINER|INVOKER group and the name and the header's routine
+declarations are captured in matching slots, so a differing header surfaces UNEXPECTED.
+Canonical format: docs/adr/0002-no-parity-canonical-csharp.md."""
 
 [[delta]]
 id = "procedure-sql-security"

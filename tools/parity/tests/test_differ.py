@@ -6,6 +6,7 @@ spellings — both sides' statements exist — and never an absence. A kind pres
 on one side only is UNEXPECTED, even when a row exists for that kind's spelling.
 """
 
+import os
 import re
 from pathlib import Path
 
@@ -263,18 +264,11 @@ FK_TREE_CS_WRONG = {"07_TABLES/LC_CHILD.sql": f"{CS_FK_WRONG_ACTION};\n"}
 
 
 def deltas_without_row(tmp_path, row_id: str) -> Path:
-    """The committed table minus one named row, as a loadable toml under a fake
-    repo root whose cited documents exist."""
-    root = tmp_path / "repo"
-    (root / "tools" / "parity").mkdir(parents=True, exist_ok=True)
-    for doc in ("docs/adr/0002-no-parity-canonical-csharp.md",
-                "tools/live-check/README.md", "docs/applying-the-script.md"):
-        path = root / doc
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("the cited document\n", encoding="utf-8", newline="\n")
+    """The committed table minus one named row, as a loadable toml — citations
+    resolve against this repo's root (the real cited files), so no fake tree."""
     blocks = DELTAStoml.read_text(encoding="utf-8").split("[[delta]]")
     body = "[[delta]]".join(b for b in blocks if f'id = "{row_id}"' not in b)
-    toml = root / "tools" / "parity" / "deltas.toml"
+    toml = tmp_path / "deltas.toml"
     toml.write_text(body, encoding="utf-8", newline="\n")
     return toml
 
@@ -778,13 +772,17 @@ def test_a_missing_tree_is_a_parity_failure_not_a_traceback(tmp_path, capsys):
 
 # ------------------------------------------------------- (f) the deltas loader
 
-def write_toml(tmp_path, body: str, docs: tuple[str, ...] = ()) -> Path:
+def write_toml(tmp_path, body: str, docs: tuple[str, ...] = ("docs/adr/0002-no-parity-canonical-csharp.md",)) -> Path:
+    """A toml under a fake repo root, with the cited documents created there:
+    PARITY_REPO_ROOT pins that root for the loader, so citation resolution is
+    exercised against a chosen root rather than the toml's own parents[2]."""
     root = tmp_path / "repo"
     (root / "tools" / "parity").mkdir(parents=True, exist_ok=True)
     for doc in docs:
         path = root / doc
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("the cited document\n", encoding="utf-8", newline="\n")
+    os.environ["PARITY_REPO_ROOT"] = str(root)
     toml = root / "tools" / "parity" / "deltas.toml"
     toml.write_text(body, encoding="utf-8", newline="\n")
     return toml
@@ -861,11 +859,36 @@ def test_loader_refuses_a_row_whose_reason_names_no_existing_document(tmp_path):
         load_deltas(write_toml(tmp_path, body))
 
 
+def test_loader_refuses_a_row_citing_a_src_file_that_does_not_exist(tmp_path):
+    # The loader validates src/ citations like docs/ and tools/ — parity_check.py
+    # cites source files as reasons, and a dead source path must fail the row even
+    # when another citation in the same reason is live (the package-sql-security
+    # row's dead src/FbDump/Ddl/Packages.cs stayed invisible while the loader
+    # only matched docs/|tools/ and accepted the row on any one live document).
+    body = VALID_ROW.replace(
+        "docs/adr/0002-no-parity-canonical-csharp.md",
+        "src/FbDump/Ddl/NoSuchFile.cs plus tools/live-check/README.md")
+    with pytest.raises(ValueError, match="do not exist"):
+        load_deltas(write_toml(tmp_path, body, docs=("tools/live-check/README.md",)))
+
+
 def test_loader_refuses_duplicate_ids(tmp_path):
     body = VALID_ROW + "\n" + VALID_ROW
     with pytest.raises(ValueError, match="duplicate"):
         load_deltas(write_toml(tmp_path, body,
                                docs=("docs/adr/0002-no-parity-canonical-csharp.md",)))
+
+
+def test_deltas_table_from_any_path_resolves_citations_against_the_repo_root(tmp_path):
+    # `--deltas FILE` takes any path: a table copied to a bare tmp file — no
+    # repo layout around it — loads when its citations resolve against this
+    # repo's root. The old parents[2] rule resolved them against the copy's
+    # own ancestors and refused the very same table.
+    toml = tmp_path / "anywhere" / "deltas.toml"
+    toml.parent.mkdir()
+    toml.write_text(VALID_ROW, encoding="utf-8", newline="\n")
+    rows = load_deltas(toml)
+    assert [r.id for r in rows] == ["r1"]
 
 
 def test_loader_refuses_a_row_without_an_id(tmp_path):
