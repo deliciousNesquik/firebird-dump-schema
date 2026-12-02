@@ -81,6 +81,7 @@ def split_statements(file_text: str) -> list[str]:
     statements: list[str] = []
     buf: list[str] = []
     terminator: str | None = None
+    in_string = False
     in_block_comment = False
 
     def flush() -> None:
@@ -126,12 +127,17 @@ def split_statements(file_text: str) -> list[str]:
         if stripped.startswith("--") and not buf:
             statements.append(stripped)  # a comment statement, verbatim, no terminator
             continue
-        if stripped == ";" and not in_block_comment:
+        # A bare `;` ends the statement only outside an open literal: a multi-line
+        # string can carry a `;`-only line as its own content.
+        if stripped == ";" and not in_string and not in_block_comment:
             flush()  # the standalone-terminator form: the body ended in a line comment
             continue
         buf.append(line)
-        ends, in_block_comment = _plain_terminates(stripped, in_block_comment)
+        ends, in_string, in_block_comment = _plain_terminates(stripped, in_string, in_block_comment)
         if ends:
+            # The terminator line stripped first: trailing whitespace after the `;`
+            # must go with it, or the kept `;` fails every `$`-anchored rule.
+            buf[-1] = stripped
             joined = "\n".join(buf)
             buf.clear()
             statements.append(joined[:-1].rstrip())  # drop the terminator, keep the body
@@ -142,10 +148,12 @@ def split_statements(file_text: str) -> list[str]:
     return statements
 
 
-def _plain_terminates(line: str, in_block_comment: bool):
-    """(ends_statement, block_comment_after) for a plain-mode line: the statement
-    ends iff the line's last character is `;` outside strings and comments."""
-    in_string = False
+def _plain_terminates(line: str, in_string: bool, in_block_comment: bool):
+    """(ends_statement, in_string_after, in_block_comment_after) for a plain-mode
+    line: the statement ends iff the line's last character is `;` outside strings
+    and comments. The string and block-comment states carry across lines — a
+    literal opened on one line closes on a later one, and a semicolon inside it
+    is content, not an end."""
     in_line_comment = False
     i, n = 0, len(line)
     while i < n:
@@ -177,7 +185,7 @@ def _plain_terminates(line: str, in_block_comment: bool):
             continue
         i += 1
     ends = not in_string and not in_block_comment and not in_line_comment and line.endswith(";")
-    return ends, in_block_comment
+    return ends, in_string, in_block_comment
 
 
 def split_tree_text(text: str) -> list[tuple[str, str]]:
@@ -250,8 +258,11 @@ _DEFAULT_RULES = [
     (re.compile(r"^GRANT "), "grant"),
     # Legacy UDFs declare with ENTRY_POINT/MODULE_NAME; UDR routines of any kind
     # (procedure, function, trigger) carry `EXTERNAL NAME` — the stub-external kind.
+    # A stub has no body, so its clause is the statement's end: `... ENGINE <engine>`
+    # closes the statement. A PSQL routine whose body merely mentions the clause (a
+    # comment among it) does not end that way and stays create-function/create-procedure.
     (re.compile(r"^DECLARE EXTERNAL FUNCTION "), "declare-udf"),
-    (re.compile(r" EXTERNAL NAME "), "stub-external"),
+    (re.compile(r" EXTERNAL NAME \S+ ENGINE \S+$"), "stub-external"),
     (re.compile(r"^CREATE (?:OR ALTER )?COLLATION "), "create-collation"),
     (re.compile(r"^CREATE (?:OR ALTER )?ROLE "), "create-role"),
     (re.compile(r"^CREATE (?:OR ALTER )?SEQUENCE "), "create-sequence"),
@@ -272,7 +283,10 @@ _DEFAULT_RULES = [
     (re.compile(r"^CREATE (?:OR ALTER )?FUNCTION "), "create-function"),
     (re.compile(r"^CREATE (?:OR ALTER )?PROCEDURE "), "create-procedure"),
     (re.compile(r"^CREATE (?:OR ALTER )?VIEW "), "create-view"),
-    (re.compile(r"^CREATE (?:OR ALTER )?PACKAGE "), "create-package"),
+    # `BODY` is not a header: neither tool spells a body CREATE PACKAGE BODY (both
+    # use RECREATE), so that spelling must not classify create-package — the closed
+    # table refuses it loudly instead.
+    (re.compile(r"^CREATE (?:OR ALTER )?PACKAGE (?!BODY )"), "create-package"),
     (re.compile(r"^RECREATE PACKAGE BODY "), "recreate-package-body"),
     (re.compile(r"^CREATE (?:OR ALTER )?TRIGGER "), "create-trigger"),
 ]

@@ -152,6 +152,41 @@ def test_split_string_and_block_comment_semicolons_do_not_terminate():
     assert split_statements(text) == ["CREATE DOMAIN LC_D AS VARCHAR(10) DEFAULT 'a;b' /* c;d */"]
 
 
+def test_split_string_state_carries_across_lines():
+    # A literal opened on one line and closed on a later one: the semicolon inside it is content,
+    # and the statement's real end is where the string has closed again. Without the carry the
+    # splitter re-opens a fresh string on each line and swallows the statement that follows.
+    text = (
+        "CREATE TABLE LC_T (A VARCHAR(10) DEFAULT 'a\nb');\n"
+        "GRANT SELECT ON LC_T TO USER LC_USER1;\n"
+    )
+    assert split_statements(text) == [
+        "CREATE TABLE LC_T (A VARCHAR(10) DEFAULT 'a\nb')",
+        "GRANT SELECT ON LC_T TO USER LC_USER1",
+    ]
+
+
+def test_split_bare_terminator_line_inside_a_multiline_literal_is_content():
+    # The same carry, at the standalone-terminator form: a line holding only `;` inside the open
+    # literal is the literal's content, not the end of the statement.
+    text = (
+        "COMMENT ON TABLE LC_T IS 'a\n;\nb';\n"
+        "GRANT SELECT ON LC_T TO USER LC_USER1;\n"
+    )
+    assert split_statements(text) == [
+        "COMMENT ON TABLE LC_T IS 'a\n;\nb'",
+        "GRANT SELECT ON LC_T TO USER LC_USER1",
+    ]
+
+
+def test_split_trailing_whitespace_after_the_terminator_is_dropped_with_it():
+    # Whitespace after the `;` must not keep the terminator in the statement: a kept `;` fails
+    # every `$`-anchored rule (this one is alter-index-inactive).
+    statements = split_statements("ALTER INDEX LC_IX_NAME INACTIVE;  \n")
+    assert statements == ["ALTER INDEX LC_IX_NAME INACTIVE"]
+    assert classify("index", statements[0]) == "alter-index-inactive"
+
+
 def test_split_mismatched_terminator_raises():
     with pytest.raises(ValueError, match="closed with"):
         split_statements("SET TERM ^ ;\nX\n~\nSET TERM ; ~\n")
@@ -325,6 +360,10 @@ KIND_ROWS = [
     ("function", "create-function", [
         "CREATE OR ALTER FUNCTION LC_FN_DOUBLE (A INTEGER DEFAULT 1)\nRETURNS INTEGER\n"
         "DETERMINISTIC\nAS\nBEGIN\n  RETURN A * 2;\nEND",
+        # A stub has no body: its clause is the statement's end. A PSQL function whose BODY merely
+        # mentions the clause (this one, in a comment) is a create-function, never a stub-external.
+        "CREATE OR ALTER FUNCTION LC_FN_COMMENTED (A INTEGER)\nRETURNS INTEGER\nAS\nBEGIN\n"
+        "  -- born external: EXTERNAL NAME 'mod!fn' ENGINE UDR\n  RETURN A;\nEND",
     ]),
     ("procedure", "create-procedure", [
         "CREATE OR ALTER PROCEDURE LC_PROC_SEL (A_NN INTEGER NOT NULL)\nRETURNS (R_NAME VARCHAR(40))\n"
@@ -401,6 +440,13 @@ def test_classify_unknown_statement_raises():
         classify("table", "DROP TABLE LC_PLAIN")
     with pytest.raises(ValueError, match="unclassifiable"):
         classify("table", "REVOKE SELECT ON LC_PLAIN FROM USER LC_USER1")
+
+
+def test_create_package_body_spelling_is_not_a_package_header():
+    # Neither tool spells a body CREATE PACKAGE BODY (both use RECREATE); the header rule must
+    # not count that spelling as a header — the closed table refuses it loudly instead.
+    with pytest.raises(ValueError, match="unclassifiable"):
+        classify("package", "CREATE PACKAGE BODY LC_PKG AS\nBEGIN END")
 
 
 def test_classify_delta_row_maps_both_spellings_to_the_shared_kind():
@@ -484,31 +530,86 @@ STATEMENTS_PER_CATEGORY = {
     "procedure": 10, "package": 9, "trigger": 14,
 }
 
-PINNED_RECORDS = {
-    ("database", "DATABASE"): {
-        "set-dialect": 1, "charset-note": 1, "alter-charset-default": 1,
-        "comment-database": 1, "comment-charset": 1, "grant": 13,
-    },
-    # named + unnamed constraints on one table
-    ("table", "LC_CHILD"): {
-        "create-table": 1, "constraint-pk": 1, "constraint-check": 1, "constraint-fk": 2, "comment": 2,
-    },
-    ("table", "LC_PARENT"): {
-        "create-table": 1, "alter-increment": 1, "constraint-pk": 1, "constraint-unique": 3,
-        "constraint-check": 1, "comment": 5, "grant": 7,
-    },
-    ("table", "LC_IDENT_ALWAYS"): {"create-table": 1, "alter-identity": 1, "constraint-pk": 1},
-    # the inactive index
-    ("index", "LC_IX_NAME"): {"create-index": 1, "alter-index-inactive": 1},
-    # UDR routines: stub-external only
-    ("procedure", "LC_PROC_UDR"): {"stub-external": 1},
+# The total fidelity proof: the per-file kind multiset of ALL 75 golden records, in
+# one dict. Derived from the golden by the same twice-over extraction as the counts
+# above (throwaway script, then this pin, cross-checked against the hand-verified
+# records of Task 35); any diff is a reviewed change, never a regenerated expectation.
+GOLDEN_RECORDS = {
+    ("collation", "LC_COLL"): {"comment": 1, "create-collation": 1},
+    ("database", "DATABASE"): {"alter-charset-default": 1, "charset-note": 1, "comment-charset": 1, "comment-database": 1, "grant": 13, "set-dialect": 1},
+    ("domain", "LC_DOM_ARR"): {"comment": 1, "create-domain": 1},
+    ("domain", "LC_DOM_ARR1"): {"create-domain": 1},
+    ("domain", "LC_DOM_CHECK"): {"create-domain": 1},
+    ("domain", "LC_DOM_D1"): {"create-domain": 1},
+    ("domain", "LC_DOM_DEC"): {"create-domain": 1},
+    ("domain", "LC_DOM_INT"): {"create-domain": 1},
+    ("domain", "LC_DOM_NOTNULL"): {"create-domain": 1},
+    ("domain", "LC_DOM_STR"): {"create-domain": 1},
+    ("domain", "LC_DOM_WIN"): {"create-domain": 1},
+    ("exception", "LC_EX1"): {"comment": 1, "create-exception": 1, "grant": 2},
+    ("exception", "LC_EX2"): {"create-exception": 1},
+    ("external_function", "LC_UDF_ABS"): {"comment": 1, "declare-udf": 1},
+    ("external_function", "LC_UDF_ADD"): {"declare-udf": 1},
+    ("external_function", "LC_UDF_LOWER"): {"declare-udf": 1},
+    ("function", "LC_FN_DOM"): {"create-function": 1},
+    ("function", "LC_FN_DOUBLE"): {"comment": 1, "create-function": 1, "grant": 2},
+    ("function", "LC_FN_SQLSEC"): {"create-function": 1},
     ("function", "LC_FN_UDR"): {"stub-external": 1},
-    ("trigger", "LC_TRG_UDR"): {"stub-external": 1},
-    # a package with a body, and one without
-    ("package", "LC_PKG"): {
-        "create-package": 1, "recreate-package-body": 1, "comment": 1, "grant": 1,
-    },
+    ("generator", "LC_GEN3"): {"comment": 1, "create-sequence": 1, "grant": 1},
+    ("generator", "LC_SEQ1"): {"comment": 1, "create-sequence": 1, "grant": 2},
+    ("generator", "LC_SEQ2"): {"create-sequence": 1},
+    ("generator", "LC_USER2_SEQ"): {"create-sequence": 1},
+    ("index", "LC_IX_CODE_DESC"): {"create-index": 1},
+    ("index", "LC_IX_COMP"): {"comment": 1, "create-index": 1},
+    ("index", "LC_IX_EXPR"): {"create-index": 1},
+    ("index", "LC_IX_EXPR_PARTIAL"): {"create-index": 1},
+    ("index", "LC_IX_GTT"): {"create-index": 1},
+    ("index", "LC_IX_NAME"): {"alter-index-inactive": 1, "create-index": 1},
+    ("index", "LC_IX_PARTIAL"): {"create-index": 1},
+    ("package", "LC_PKG"): {"comment": 1, "create-package": 1, "grant": 1, "recreate-package-body": 1},
+    ("package", "LC_PKG_DEF"): {"create-package": 1, "recreate-package-body": 1},
     ("package", "LC_PKG_HEADER_ONLY"): {"create-package": 1},
+    ("package", "LC_PKG_INV"): {"create-package": 1, "recreate-package-body": 1},
+    ("procedure", "LC_PROC_DEF"): {"create-procedure": 1},
+    ("procedure", "LC_PROC_EXEC"): {"create-procedure": 1},
+    ("procedure", "LC_PROC_LONG"): {"create-procedure": 1},
+    ("procedure", "LC_PROC_SEL"): {"comment": 3, "create-procedure": 1, "grant": 1},
+    ("procedure", "LC_PROC_UDR"): {"stub-external": 1},
+    ("procedure", "LC_USER2_PROC"): {"create-procedure": 1},
+    ("role", "LC_ROLE1"): {"comment": 1, "create-role": 1, "grant": 3},
+    ("role", "LC_ROLE2"): {"comment": 1, "create-role": 1, "grant": 1},
+    ("role", "LC_USER2_ROLE"): {"create-role": 1},
+    ("table", "LC_ARR"): {"comment": 2, "constraint-pk": 1, "create-table": 1},
+    ("table", "LC_BLOB_SUB"): {"comment": 1, "constraint-pk": 1, "create-table": 1},
+    ("table", "LC_CHILD"): {"comment": 2, "constraint-check": 1, "constraint-fk": 2, "constraint-pk": 1, "create-table": 1},
+    ("table", "LC_CIRC_A"): {"comment": 1, "constraint-fk": 1, "constraint-pk": 1, "create-table": 1},
+    ("table", "LC_CIRC_B"): {"constraint-fk": 1, "constraint-pk": 1, "create-table": 1},
+    ("table", "LC_COLL_TABLE"): {"comment": 1, "create-table": 1},
+    ("table", "LC_EXT"): {"comment": 1, "create-table": 1},
+    ("table", "LC_GTT_DELETE"): {"create-table": 1},
+    ("table", "LC_GTT_PRESERVE"): {"comment": 2, "constraint-pk": 1, "create-table": 1, "grant": 1},
+    ("table", "LC_IDENT_ALWAYS"): {"alter-identity": 1, "constraint-pk": 1, "create-table": 1},
+    ("table", "LC_PARENT"): {"alter-increment": 1, "comment": 5, "constraint-check": 1, "constraint-pk": 1, "constraint-unique": 3, "create-table": 1, "grant": 7},
+    ("table", "LC_PLAIN"): {"alter-sql-security": 1, "create-table": 1},
+    ("table", "LC_SELF"): {"comment": 1, "constraint-fk": 1, "constraint-pk": 1, "create-table": 1},
+    ("table", "LC_UDR_TABLE"): {"create-table": 1},
+    ("table", "LC_USER2_TABLE"): {"comment": 1, "constraint-pk": 1, "create-table": 1, "grant": 3},
+    ("table", "LC_WIN_TABLE"): {"comment": 1, "create-table": 1},
+    ("trigger", "LC_TRG_AIOUD"): {"create-trigger": 1},
+    ("trigger", "LC_TRG_ANY_DDL"): {"create-trigger": 1},
+    ("trigger", "LC_TRG_AU"): {"create-trigger": 1},
+    ("trigger", "LC_TRG_BI"): {"comment": 1, "create-trigger": 1},
+    ("trigger", "LC_TRG_CONN"): {"create-trigger": 1},
+    ("trigger", "LC_TRG_DDL"): {"comment": 1, "create-trigger": 1},
+    ("trigger", "LC_TRG_DISC"): {"create-trigger": 1},
+    ("trigger", "LC_TRG_INACTIVE"): {"create-trigger": 1},
+    ("trigger", "LC_TRG_TSTART"): {"create-trigger": 1},
+    ("trigger", "LC_TRG_UDR"): {"stub-external": 1},
+    ("trigger", "LC_TRG_UIOU"): {"create-trigger": 1},
+    ("trigger", "LC_TRG_VIEW"): {"create-trigger": 1},
+    ("view", "LC_V_ARR"): {"create-view": 1},
+    ("view", "LC_V_INV"): {"create-view": 1},
+    ("view", "LC_V_PARENT"): {"comment": 2, "create-view": 1, "grant": 1},
 }
 
 
@@ -535,10 +636,10 @@ def test_golden_snapshot_inventory(tmp_path):
     assert sum(statements_per_category.values()) == 180
 
 
-def test_golden_snapshot_records(tmp_path):
+def test_golden_snapshot_every_record_exact(tmp_path):
+    # The whole inventory, one record at a time: no golden file's kinds escape the pin.
     records = golden_records(tmp_path)
-    for key, kinds in PINNED_RECORDS.items():
-        assert records[key].kinds == kinds, key
+    assert {key: record.kinds for key, record in records.items()} == GOLDEN_RECORDS
 
 
 def test_golden_snapshot_kinds_are_within_the_frozen_table(tmp_path):
