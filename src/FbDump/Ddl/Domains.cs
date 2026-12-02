@@ -71,11 +71,9 @@ public static class Domains
         return artifacts;
     }
 
-    // Whether a stored check source is a CHECK clause: the keyword, whatever its case, and then not another
-    // character of a name. The engine stores it so, for CREATE DOMAIN and for ALTER DOMAIN … ADD CONSTRAINT
-    // CHECK alike.
+    // Whether a stored check source is a CHECK clause: the keyword at a word boundary (Source.Says) and
+    // something behind it — the engine stores the clause with its parenthesis, so the keyword alone is
+    // a broken catalog.
     static bool IsCheckClause(string source) =>
-        source.Length > CheckKeyword.Length
-        && source.StartsWith(CheckKeyword, StringComparison.OrdinalIgnoreCase)
-        && !char.IsLetterOrDigit(source[CheckKeyword.Length]) && source[CheckKeyword.Length] is not ('_' or '$');
+        Source.Says(source, CheckKeyword) && source.Length > CheckKeyword.Length;
 }

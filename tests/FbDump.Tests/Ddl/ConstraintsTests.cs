@@ -23,7 +23,7 @@ public class ConstraintsTests
         new(table, name, kind, segments ?? [], null, partnerTable, partnerConstraint, partnerSegments, null,
             updateRule, deleteRule, checkSource, false, false);
 
-    static Artifact In(string path, string sql, Phase phase) => new(path, sql, false, phase);
+    static Artifact In(string path, string sql, Phase phase) => new(path, sql, phase, Psql: false);
 
     // A constraint has no file of its own: it alters its table, and lands in the table's file.
     const string Path = "07_TABLES/T.sql";

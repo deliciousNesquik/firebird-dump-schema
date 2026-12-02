@@ -26,10 +26,15 @@ public class ModelTests
         Assert.Equal(Enumerable.Range(0, 22), Enum.GetValues<Phase>().Select(p => (int)p));
 
     [Fact]
-    public void Artifact_defaults_are_psql_false_and_phase_table()
+    public void An_artifact_names_its_phase_and_takes_no_default_for_it()
     {
-        var a = new Artifact("07_TABLES/A.sql", "X");
+        // Phase is required: a statement that forgot where it applies would silently sort as a table's,
+        // so every construction site says where its statement goes. Psql is the plain statement's
+        // default; the record's `with` changes either.
+        var a = new Artifact("07_TABLES/A.sql", "X", Phase.Table);
         Assert.False(a.Psql);
         Assert.Equal(Phase.Table, a.Phase);
+        Assert.Equal(Phase.Comment, (a with { Phase = Phase.Comment }).Phase);
+        Assert.True((a with { Psql = true }).Psql);
     }
 }

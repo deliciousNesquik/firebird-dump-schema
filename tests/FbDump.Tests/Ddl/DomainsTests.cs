@@ -36,7 +36,7 @@ public class DomainsTests
         bool notNull = false, string? description = null) =>
         new(name, type ?? Type(8, 0, 4), validation, @default, null, notNull, "SYSDBA", description, 0);
 
-    static Artifact In(string path, string sql, Phase phase) => new(path, sql, false, phase);
+    static Artifact In(string path, string sql, Phase phase) => new(path, sql, phase, Psql: false);
 
     const string Path = "06_DOMAINS/D.sql";
 

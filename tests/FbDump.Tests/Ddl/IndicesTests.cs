@@ -19,7 +19,7 @@ public class IndicesTests
         string? condition = null, string? description = null) =>
         new(name, table, unique, descending, active, segments ?? [], expression, condition, description, 0);
 
-    static Artifact In(string path, string sql, Phase phase) => new(path, sql, false, phase);
+    static Artifact In(string path, string sql, Phase phase) => new(path, sql, phase, Psql: false);
 
     const string Path = "08_INDICES/IX_T.sql";
 

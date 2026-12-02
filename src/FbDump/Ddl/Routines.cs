@@ -243,7 +243,7 @@ public static class Routines
         {
             throw new InvalidOperationException($"{owner} is an external routine with a SQL SECURITY choice, which no declaration makes");
         }
-        sb.Append("\nSQL SECURITY ").Append(choice ? "DEFINER" : "INVOKER");
+        sb.Append("\nSQL SECURITY ").Append(SqlSecurity.Spelled(choice));
     }
 
     // The stub where the run writes stubs and the routine has a body of its own, then the create: for an

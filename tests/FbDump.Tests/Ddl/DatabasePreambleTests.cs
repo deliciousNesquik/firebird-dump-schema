@@ -60,7 +60,7 @@ public class DatabasePreambleTests : IDisposable
 
     static RoleRecord UserRole(string name) => new(name, "SYSDBA", null, 0);
 
-    static Artifact In(string sql, Phase phase) => new("DATABASE.sql", sql, false, phase);
+    static Artifact In(string sql, Phase phase) => new("DATABASE.sql", sql, phase, Psql: false);
 
     // ---- the opening ----
 

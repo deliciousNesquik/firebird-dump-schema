@@ -44,7 +44,7 @@ internal static class Source
         {
             return null;
         }
-        if (SaysAs(text))
+        if (Says(text, AsKeyword))
         {
             text = text[AsKeyword.Length..].TrimStart();
         }
@@ -69,8 +69,13 @@ internal static class Source
     /// <summary>The text where it names something — blanks name nothing — trimmed; null otherwise.</summary>
     public static string? Named(string? text) => text?.Trim() is { Length: > 0 } named ? named : null;
 
-    // Whether the text begins with the keyword AS, whatever its case — and not another letter of a word.
-    static bool SaysAs(string text) =>
-        text.StartsWith(AsKeyword, StringComparison.OrdinalIgnoreCase)
-        && (text.Length == AsKeyword.Length || !(char.IsLetterOrDigit(text[AsKeyword.Length]) || text[AsKeyword.Length] is '_' or '$'));
+    /// <summary>
+    /// Whether the text begins with the keyword, whatever its case, at a word boundary — the next
+    /// character, where there is one, is no character of a name: the <c>AS</c> of a body ends at its
+    /// own letters, and <c>WHEREHOUSE</c> is a column, not a clause.
+    /// </summary>
+    public static bool Says(string text, string keyword) =>
+        text.StartsWith(keyword, StringComparison.OrdinalIgnoreCase)
+        && (text.Length == keyword.Length
+            || !(char.IsLetterOrDigit(text[keyword.Length]) || text[keyword.Length] is '_' or '$'));
 }

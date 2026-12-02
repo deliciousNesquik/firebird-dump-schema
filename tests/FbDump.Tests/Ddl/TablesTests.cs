@@ -62,7 +62,7 @@ public class TablesTests : IDisposable
         bool? sqlSecurity = null, string? external = null, string? description = null, string owner = "SYSDBA") =>
         new(name, relationType, sqlSecurity, external, owner, description, 0, columns);
 
-    static Artifact In(string path, string sql, Phase phase) => new(path, sql, false, phase);
+    static Artifact In(string path, string sql, Phase phase) => new(path, sql, phase, Psql: false);
 
     const string Path = "07_TABLES/T.sql";
 

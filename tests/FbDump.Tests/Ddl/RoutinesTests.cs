@@ -73,9 +73,9 @@ public class RoutinesTests : IDisposable
         new(name, source, engine, entrypoint, deterministic, security, returnArgument, arguments ?? [Ret(Integer())], "SYSDBA",
             description, 0);
 
-    static Artifact Psql(string path, string sql, Phase phase) => new(path, sql, true, phase);
+    static Artifact Psql(string path, string sql, Phase phase) => new(path, sql, phase, Psql: true);
 
-    static Artifact In(string path, string sql, Phase phase) => new(path, sql, false, phase);
+    static Artifact In(string path, string sql, Phase phase) => new(path, sql, phase, Psql: false);
 
     const string ProcPath = "11_PROCEDURES/P.sql";
     const string FuncPath = "09_FUNCTIONS/F.sql";

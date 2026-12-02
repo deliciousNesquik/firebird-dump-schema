@@ -97,7 +97,7 @@ public static class Tables
 
         if (r.SqlSecurity is { } security)
         {
-            artifacts.Add(new Artifact(path, $"ALTER TABLE {name} ALTER SQL SECURITY {(security ? "DEFINER" : "INVOKER")}",
+            artifacts.Add(new Artifact(path, $"ALTER TABLE {name} ALTER SQL SECURITY {SqlSecurity.Spelled(security)}",
                 Phase: Phase.TableAlter));
         }
 

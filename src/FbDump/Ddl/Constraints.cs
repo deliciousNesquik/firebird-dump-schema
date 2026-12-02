@@ -161,10 +161,8 @@ public static class Constraints
         return string.Join(", ", segments.Select(column => Ident.Quote(column, ctx.IsKeyword)));
     }
 
-    // Whether a stored check source is a CHECK clause: the keyword, whatever its case, and then not
-    // another character of a name — the same test a domain's validation source goes by.
+    // Whether a stored check source is a CHECK clause: the keyword at a word boundary (Source.Says) and
+    // something behind it — the same test a domain's validation source goes by.
     static bool IsCheckClause(string source) =>
-        source.Length > CheckKeyword.Length
-        && source.StartsWith(CheckKeyword, StringComparison.OrdinalIgnoreCase)
-        && !char.IsLetterOrDigit(source[CheckKeyword.Length]) && source[CheckKeyword.Length] is not ('_' or '$');
+        Source.Says(source, CheckKeyword) && source.Length > CheckKeyword.Length;
 }

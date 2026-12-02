@@ -51,9 +51,9 @@ public class ViewsPackagesTriggersTests : IDisposable
         string? description = null) =>
         new(name, relation, type, TriggerTypes.Decode(type), sequence, active, source, engine, entrypoint, security, description, 0);
 
-    static Artifact Psql(string path, string sql, Phase phase) => new(path, sql, true, phase);
+    static Artifact Psql(string path, string sql, Phase phase) => new(path, sql, phase, Psql: true);
 
-    static Artifact In(string path, string sql, Phase phase) => new(path, sql, false, phase);
+    static Artifact In(string path, string sql, Phase phase) => new(path, sql, phase, Psql: false);
 
     const string ViewPath = "10_VIEWS/V.sql";
     const string PkgPath = "12_PACKAGES/PKG.sql";

@@ -38,7 +38,9 @@ public static class DatabasePreamble
             // artifact of its own, like every object's — the database's naming no object after COMMENT ON.
             Comments.Append(artifacts, path, "DATABASE", db.Description);
         }
-        foreach (var set in snapshot.CharacterSets)
+        // The sets in the name's ordinal order, as the engine's roles below are: the catalog's row order
+        // is storage, not a canonical one, and the alters sort by nothing of their own.
+        foreach (var set in snapshot.CharacterSets.OrderBy(set => set.Name, StringComparer.Ordinal))
         {
             artifacts.AddRange(SimpleCategories.CharacterSet(set, ctx));
         }

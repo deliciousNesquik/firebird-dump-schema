@@ -59,7 +59,9 @@ public static class Indices
         }
         if (Source.Verbatim(r.ConditionSource) is { } condition)
         {
-            sb.Append(' ').Append(SaysWhere(condition) ? condition : $"WHERE {condition}");
+            // A source that carries its own WHERE is written as it is; ours goes in front of one that
+            // lost it. Says: WHEREHOUSE is a column, not a clause.
+            sb.Append(' ').Append(Source.Says(condition, "WHERE") ? condition : $"WHERE {condition}");
         }
 
         var artifacts = new List<Artifact> { new(path, sb.ToString(), Phase: Phase.Index) };
@@ -70,12 +72,4 @@ public static class Indices
         }
         return artifacts;
     }
-
-    // Whether a stored condition carries its own WHERE: the keyword, whatever its case, and then not
-    // another character of a name — WHEREHOUSE is a column, not a clause. Live, the engine stores the
-    // whole WHERE clause of a partial index; a source without its keyword gets ours.
-    static bool SaysWhere(string condition) =>
-        condition.StartsWith("WHERE", StringComparison.OrdinalIgnoreCase)
-        && (condition.Length == "WHERE".Length
-            || !char.IsLetterOrDigit(condition["WHERE".Length]) && condition["WHERE".Length] is not ('_' or '$'));
 }

@@ -53,7 +53,7 @@ public class SimpleCategoriesTests : IDisposable
 
     static PrivilegeRow Execute(string grantee) => new(grantee, 'X', "MY_UDF", 15, 8, null, false, "SYSDBA");
 
-    static Artifact In(string path, string sql, Phase phase) => new(path, sql, false, phase);
+    static Artifact In(string path, string sql, Phase phase) => new(path, sql, phase, Psql: false);
 
     static RoleRecord Role(string name = "MY_ROLE", string? owner = "SYSDBA", string? description = null) =>
         new(name, owner, description, 0);

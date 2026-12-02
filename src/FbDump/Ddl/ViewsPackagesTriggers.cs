@@ -117,7 +117,7 @@ public static class ViewsPackagesTriggers
         var header = new StringBuilder("CREATE OR ALTER PACKAGE ").Append(name);
         if (r.SqlSecurity is { } security)
         {
-            header.Append(" SQL SECURITY ").Append(Security(security));
+            header.Append(" SQL SECURITY ").Append(SqlSecurity.Spelled(security));
         }
         header.Append('\n').Append(Source.AsKeyword).Append('\n')
             .Append(Source.Stored(r.HeaderSource) ?? throw new InvalidOperationException($"package {name} has no header source in the catalog"));
@@ -189,7 +189,7 @@ public static class ViewsPackagesTriggers
                 // external trigger makes the choice.
                 throw new InvalidOperationException($"trigger {name} is an external trigger with a SQL SECURITY choice, which no declaration makes");
             }
-            header.Append(" SQL SECURITY ").Append(Security(security));
+            header.Append(" SQL SECURITY ").Append(SqlSecurity.Spelled(security));
         }
 
         // A database or DDL trigger fires on the statements that follow it: dead last among the definitions.
@@ -241,7 +241,4 @@ public static class ViewsPackagesTriggers
     }
 
     // ---- what the three share ----
-
-    // SQL SECURITY as the clause writes the choice: true DEFINER, false INVOKER.
-    static string Security(bool choice) => choice ? "DEFINER" : "INVOKER";
 }

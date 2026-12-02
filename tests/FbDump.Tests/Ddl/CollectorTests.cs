@@ -303,10 +303,10 @@ public class CollectorTests : IDisposable
         var artifacts = Collector.All(snapshot, DdlContext.For(snapshot, Keywords.IsKeyword));
         Assert.Equal(
         [
-            new Artifact("DATABASE.sql", "SET SQL DIALECT 3", false, Phase.Dialect),
-            new Artifact("DATABASE.sql", "-- Default character set: UTF8", false, Phase.Dialect),
-            new Artifact("01_ROLES/R.sql", "CREATE ROLE R", false, Phase.Role),
-            new Artifact("07_TABLES/T.sql", "CREATE TABLE T (\n  ID INTEGER\n)", false, Phase.Table),
+            new Artifact("DATABASE.sql", "SET SQL DIALECT 3", Phase.Dialect),
+            new Artifact("DATABASE.sql", "-- Default character set: UTF8", Phase.Dialect),
+            new Artifact("01_ROLES/R.sql", "CREATE ROLE R", Phase.Role),
+            new Artifact("07_TABLES/T.sql", "CREATE TABLE T (\n  ID INTEGER\n)", Phase.Table),
         ], artifacts.ToList());
     }
 
