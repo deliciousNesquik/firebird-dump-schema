@@ -29,14 +29,18 @@ A filter that matches nothing exits 8. Run the whole suite before a commit, neve
 
 ## Known restore limits
 
+The user-facing statement of these limits: `docs/applying-the-script.md`.
+
 - **DDL triggers do not fire on the script's tail.** Firebird does not fire DDL
   triggers for `COMMENT ON`, `GRANT`, `REVOKE`, or `ALTER DATABASE`
   (doc/sql.extensions/README.ddl_triggers.txt, identical at 3.0/4.0/5.0), and
   phases 20–21 (Comment, Grant) carry nothing else. An `ANY DDL STATEMENT`
   trigger the script creates therefore sees only the `CREATE OR ALTER TRIGGER`
   statements of the DDL/database triggers that follow it within phase 19.
-  Whether that residual deserves reordering is a Phase 4 writer decision
-  (ADR to follow); no INACTIVE workaround is required for restore.
+  Decided in ADR-0003: the phase stays; the residual is exactly the creation of
+  the DDL and database triggers that follow a DDL trigger in ordinal order
+  within phase 19 — nothing else fires them. `isql -nodbtriggers`
+  (owner/SYSDBA) applies the script with no database trigger firing.
 - **A computed column that calls a PSQL routine cannot apply.** `COMPUTED BY`
   is emitted in `Phase.Table` (8), before `Phase.RoutineStub` (11), and Firebird
   resolves the function at CREATE TABLE time — a routine that does not exist
