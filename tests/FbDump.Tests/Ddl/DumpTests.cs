@@ -28,7 +28,8 @@ public class DumpTests : IDisposable
 
     static CatalogSnapshot Snapshot(DatabaseInfo? db = null, IReadOnlyList<CharacterSetRecord>? sets = null,
         IReadOnlyList<RoleRecord>? roles = null, IReadOnlyList<TableRecord>? tables = null,
-        IReadOnlyList<PackageRecord>? packages = null, IReadOnlyList<PrivilegeRow>? privileges = null) =>
+        IReadOnlyList<PackageRecord>? packages = null, IReadOnlyList<PrivilegeRow>? privileges = null,
+        IReadOnlyList<ConstraintRecord>? constraints = null) =>
         CatalogSnapshot.Empty with
         {
             DatabaseInfo = db ?? new DatabaseInfo(3, null, "UTF8", "SYSDBA"),
@@ -37,6 +38,7 @@ public class DumpTests : IDisposable
             Tables = tables ?? [],
             Packages = packages ?? [],
             Privileges = privileges ?? [],
+            Constraints = constraints ?? [],
         };
 
     static DdlContext Ctx(CatalogSnapshot snapshot) => DdlContext.For(snapshot, Keywords.IsKeyword);
@@ -112,7 +114,7 @@ public class DumpTests : IDisposable
         Assert.Empty(dump.ObjectsSkipped);
         Assert.Equal("[WARNING] Privilege on T for grantee \"X\" of unknown type 99 was not dumped\n", stderr.ToString());
         Assert.False(dump.Complete);
-        Assert.Equal("1 privilege row(s) not dumped", dump.Describe());
+        Assert.Equal("1 privilege skip(s) not dumped", dump.Describe());
     }
 
     [Fact]
@@ -126,6 +128,8 @@ public class DumpTests : IDisposable
         var dump = Collector.Walk(snapshot, Ctx(snapshot));
         Assert.Equal([new Skip("database-level privileges", "2 of an unknown kind were not dumped")], dump.RowsSkipped.ToList());
         Assert.Equal("[WARNING] 2 database-level privilege(s) of an unknown kind were not dumped\n", stderr.ToString());
+        // One record per aggregate, not per row: two unknown rows are one skip.
+        Assert.Equal("1 privilege skip(s) not dumped", dump.Describe());
     }
 
     [Fact]
@@ -142,7 +146,33 @@ public class DumpTests : IDisposable
         Assert.Single(dump.ObjectsSkipped);
         Assert.Single(dump.RowsSkipped);
         Assert.False(dump.Complete);
-        Assert.Equal("1 object(s) skipped; 1 privilege row(s) not dumped", dump.Describe());
+        Assert.Equal("1 object(s) skipped; 1 privilege skip(s) not dumped", dump.Describe());
+    }
+
+    [Fact]
+    public void A_row_skip_recorded_before_its_object_throws_is_counted_in_both_lists()
+    {
+        // Review Focus 5's window: the table's grants are appended before its constraint throws, so
+        // the walk drops the object and still keeps the row its grants layer could not write — the
+        // context's skips ride into the dump whatever happened to the bunch, and the summary reads
+        // true either way.
+        var snapshot = Snapshot(
+            tables: [Table("T", Col("ID"))],
+            privileges: [Priv("X", 'S', "T", userType: 99)],
+            constraints:
+            [
+                new ConstraintRecord("T", "CK_T", ConstraintKind.Check, [], null, null, null, null, null, null, null, null, false, false),
+            ]);
+        var dump = Collector.Walk(snapshot, Ctx(snapshot));
+        Assert.Equal([new Skip("table T", "constraint CK_T of table T has no check source, and no CHECK is spelled from nothing")],
+            dump.ObjectsSkipped.ToList());
+        Assert.Equal([new Skip("privilege on T", "grantee \"X\" of unknown type 99")], dump.RowsSkipped.ToList());
+        Assert.Equal(
+            "[WARNING] Privilege on T for grantee \"X\" of unknown type 99 was not dumped\n"
+            + "[WARNING] Skipping table T: constraint CK_T of table T has no check source, and no CHECK is spelled from nothing\n",
+            stderr.ToString());
+        Assert.False(dump.Complete);
+        Assert.Equal("1 object(s) skipped; 1 privilege skip(s) not dumped", dump.Describe());
     }
 
     // ---- what is no skip ----

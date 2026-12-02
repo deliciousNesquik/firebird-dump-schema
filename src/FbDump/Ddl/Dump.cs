@@ -25,7 +25,8 @@ public sealed class Dump
         this.bunches = bunches;
         this.artifacts = bunches.SelectMany(bunch => bunch.Artifacts).ToList();
         this.objectsSkipped = objectsSkipped.ToList();
-        // The context's list is copied: the walk is over, and the dump does not move when it does not.
+        // The context's list is copied at the walk's end: the walk is over, and the dump does not
+        // change when the context does (a context is built per walk — see Collector.Walk).
         this.rowsSkipped = rowsSkipped.ToList();
     }
 
@@ -43,7 +44,9 @@ public sealed class Dump
 
     /// <summary>
     /// The incomplete result in one line, for the run's own summary: "" when complete; "1 object(s)
-    /// skipped", "2 privilege row(s) not dumped", or both joined by "; ".
+    /// skipped", "2 privilege skip(s) not dumped", or both joined by "; ". The privilege records are
+    /// per grantee-group / per aggregate, not per row — the true row counts live in each
+    /// <see cref="Skip.Why"/> and on stderr.
     /// </summary>
     public string Describe()
     {
@@ -55,15 +58,19 @@ public sealed class Dump
         }
         if (rowsSkipped.Count > 0)
         {
-            parts.Add($"{rowsSkipped.Count.ToString(CultureInfo.InvariantCulture)} privilege row(s) not dumped");
+            parts.Add($"{rowsSkipped.Count.ToString(CultureInfo.InvariantCulture)} privilege skip(s) not dumped");
         }
         return string.Join("; ", parts);
     }
 
     /// <summary>
-    /// The tree view: every file, in walk order, as its path and its rendered content. One object's
-    /// bunch claims its file once, however many of its statements share it; two objects whose paths
-    /// differ in case only have no tree to write.
+    /// The tree view: every file, in walk order, as its path and its rendered content. A bunch claims
+    /// its paths before any of it is grouped, so two objects whose paths differ in case only refuse
+    /// the tree with a <see cref="CollectorException"/> and nothing grouped; one object's bunch claims
+    /// its file once, however many of its statements share it — a table's and its constraints' do. A
+    /// file's content is its statements as <see cref="Renderer.Render"/> writes them — one document,
+    /// terminators and SET TERM blocks in, LF endings — in the file's own order: the tree keeps each
+    /// object's order; only the single script sorts by phase, and that is no file's.
     /// </summary>
     /// <exception cref="CollectorException">Two objects' file paths differ in case only.</exception>
     public IReadOnlyList<(string Path, string Content)> Files()

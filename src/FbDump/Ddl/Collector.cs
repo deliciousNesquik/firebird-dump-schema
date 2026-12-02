@@ -128,20 +128,16 @@ internal static class Categories
 /// object must not sink the run; the exit code makes it visible). What it wrote and what it dropped is
 /// one <see cref="Dump"/>, whose script and tree are two pure views of the one walk — the walk's
 /// warnings are emitted once because nothing else walks. <see cref="All"/>, <see cref="Collect"/> and
-/// <see cref="Script(CatalogSnapshot, DdlContext)"/> are the old shapes, one line over the walk each. A
-/// bunch claims its paths before any of it is grouped, so two objects whose paths differ in case only
-/// refuse the tree with a <see cref="CollectorException"/> and nothing grouped; one object's bunch
-/// claims its file once, however many of its statements share it — a table's and its constraints' do.
-/// A file's content is its statements as <see cref="Renderer.Render"/> writes them — one document,
-/// terminators and SET TERM blocks in, LF endings — in the file's own order: the tree keeps each
-/// object's order; only the single script sorts by phase, and that is no file's.
+/// <see cref="Script(CatalogSnapshot, DdlContext)"/> are the old shapes, one line over the walk each.
 /// </summary>
 public static class Collector
 {
     /// <summary>
     /// One walk over the whole snapshot: the database's file first, then every category in canonical
-    /// order. What the run wrote and what it dropped comes back as one <see cref="Dump"/>; the rows the
-    /// grants layer could not write ride on the context and are copied into it at the walk's end.
+    /// order. What the run wrote and what it dropped comes back as one <see cref="Dump"/>; the rows
+    /// the grants layer could not write ride on the context and are copied into the dump at the
+    /// walk's end. The context accumulates row skips across walks, so a context is built per walk —
+    /// the CLI and the harness already do.
     /// </summary>
     public static Dump Walk(CatalogSnapshot snapshot, DdlContext ctx) =>
         Walk(snapshot, ctx, Categories.Of(snapshot), preamble: true);
