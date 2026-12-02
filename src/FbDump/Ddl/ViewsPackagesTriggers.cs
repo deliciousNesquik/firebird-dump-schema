@@ -29,8 +29,10 @@ namespace FbDump;
 /// RECREATE, for there is no CREATE OR ALTER PACKAGE BODY (<c>replace_clause</c> has PACKAGE and not
 /// PACKAGE BODY) — and none for a package without a body (a NULL or a blank
 /// <c>RDB$PACKAGE_BODY_SOURCE</c>); a body whose <c>RDB$VALID_BODY_FLAG</c> is false — the header was
-/// altered without it — is skipped with a warning naming the package, for the engine refuses the
-/// statement at apply. The body takes no SQL SECURITY of its own. Both are PSQL statements.
+/// altered after the body was written — is written as stored with one warning naming the package: the
+/// statement may be refused at apply (the engine declines it only where the header changed a routine's
+/// signature or added one), and the body is user data no warning would bring back. The body takes no
+/// SQL SECURITY of its own. Both are PSQL statements.
 /// Then the comment, then <c>GRANT EXECUTE ON PACKAGE</c> (<see cref="GrantNamespace.Package"/>).</item>
 /// <item><b>Trigger.</b>
 /// <c>CREATE OR ALTER TRIGGER name {ACTIVE|INACTIVE} {events}[ POSITION n][ ON relation][ SQL SECURITY …]</c>,
@@ -124,20 +126,21 @@ public static class ViewsPackagesTriggers
 
         var artifacts = new List<Artifact> { new(path, header.ToString(), Psql: true, Phase: Phase.RoutineStub) };
         // RDB$PACKAGE_BODY_SOURCE is NULL for a package without a body: there is nothing to recreate.
-        // A body the catalog keeps but whose RDB$VALID_BODY_FLAG is false — the header was altered
-        // without it — is refused at apply ("is not valid"), for the engine checks the body against the
-        // header it loads: the statement would be doomed, so none is written, and the skip is one
-        // warning naming the package, like the database's unknown privileges (DatabasePreamble).
+        // A body the catalog keeps but whose RDB$VALID_BODY_FLAG is false is dumped as stored, with one
+        // warning naming the package: the flag is set on every header ALTER and means the header was
+        // altered after the body was written — not that the body is refused. The engine turns a
+        // RECREATE PACKAGE BODY away only where the header changed a routine's signature or added one
+        // (PackageNodes.epp), so the statement may apply as well as not; the body is user data, and the
+        // round-trip cannot catch its absence — both dumps would lack it — so nothing is dropped in
+        // silence. The warning is the computed expression's shape (CatalogText): dumped as stored, the
+        // result may not be applicable.
         if (Source.Stored(r.BodySource) is { } body)
         {
             if (r.HasValidBody == false)
             {
-                Log.Warning($"package {Layout.Quote(name)}'s body no longer matches its header; the RECREATE PACKAGE BODY was not dumped");
+                Log.Warning($"package {Layout.Quote(name)}'s header was altered after its body was written; the RECREATE PACKAGE BODY may be refused at apply");
             }
-            else
-            {
-                artifacts.Add(new Artifact(path, $"RECREATE PACKAGE BODY {name} {Source.AsKeyword}\n{body}", Psql: true, Phase: Phase.Routine));
-            }
+            artifacts.Add(new Artifact(path, $"RECREATE PACKAGE BODY {name} {Source.AsKeyword}\n{body}", Psql: true, Phase: Phase.Routine));
         }
         Comments.Append(artifacts, path, "PACKAGE", name, r.Description);
         Grants.Append(artifacts, path, ctx, GrantNamespace.Package, r.Name, r.OwnerName);

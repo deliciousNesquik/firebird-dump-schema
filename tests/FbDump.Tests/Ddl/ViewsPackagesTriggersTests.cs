@@ -12,7 +12,7 @@ namespace FbDump.Tests;
 /// </summary>
 public class ViewsPackagesTriggersTests : IDisposable
 {
-    // A generator reaches the Log through the grants layer's warnings and the package-body skip; the
+    // A generator reaches the Log through the grants layer's warnings and the package-body warning; the
     // scope puts the Log back, the writer captures.
     readonly LogScope log = new();
     readonly StringWriter stderr = new();
@@ -282,26 +282,37 @@ public class ViewsPackagesTriggersTests : IDisposable
     }
 
     [Fact]
-    public void A_package_whose_body_no_longer_matches_its_header_skips_the_body_with_a_warning()
+    public void A_package_whose_header_was_altered_after_its_body_was_written_dumps_the_body_with_a_warning()
     {
-        // RDB$VALID_BODY_FLAG is false when the header was altered without its body (Firebird 4 and
-        // later keeps the flag): the engine refuses a RECREATE PACKAGE BODY whose body no longer
-        // matches its header, so the statement would be dead on apply — none is written, and the skip
-        // is one warning naming the package, like the database's unknown privileges.
+        // RDB$VALID_BODY_FLAG is false on every header ALTER: it means the header was altered since the
+        // body was written, not that the body no longer matches — the engine refuses a RECREATE PACKAGE
+        // BODY only where the header changed a routine's signature or added one (PackageNodes.epp:848).
+        // The flag exists on Firebird 3 too. The body is user data whose absence the round-trip cannot
+        // catch — both dumps would lack it — so it is dumped as stored and one warning names the apply
+        // that may refuse it, like the computed expression dumped as stored (CatalogText).
         stderr.GetStringBuilder().Clear();
         var package = Package(hasValidBody: false);
         Assert.Equal(
-            [Psql(PkgPath, "CREATE OR ALTER PACKAGE PKG\nAS\nBEGIN\n    PROCEDURE P1(A INTEGER) RETURNS (B INTEGER);\nEND", Phase.RoutineStub)],
-            ViewsPackagesTriggers.Package(package, Context()));
-        Assert.Equal("[WARNING] package \"PKG\"'s body no longer matches its header; the RECREATE PACKAGE BODY was not dumped\n",
+        [
+            Psql(PkgPath, "CREATE OR ALTER PACKAGE PKG\nAS\nBEGIN\n    PROCEDURE P1(A INTEGER) RETURNS (B INTEGER);\nEND", Phase.RoutineStub),
+            Psql(PkgPath, $"RECREATE PACKAGE BODY PKG AS\n{Body}", Phase.Routine),
+        ], ViewsPackagesTriggers.Package(package, Context()));
+        Assert.Equal("[WARNING] package \"PKG\"'s header was altered after its body was written; the RECREATE PACKAGE BODY may be refused at apply\n",
             stderr.ToString());
-        // A null flag — a Firebird 3 catalog, or a body that matches — is the body's, as before.
+        // A null flag means no body: DROP PACKAGE BODY nulls RDB$PACKAGE_BODY_SOURCE, so there is
+        // nothing to recreate and nothing to warn of (the seed's LC_PKG_HEADER_ONLY, RDB$VALID_BODY_FLAG
+        // NULL). No artifact, no warning.
+        stderr.GetStringBuilder().Clear();
+        Assert.Equal([Psql(PkgPath, "CREATE OR ALTER PACKAGE PKG\nAS\nBEGIN\n    PROCEDURE P1(A INTEGER) RETURNS (B INTEGER);\nEND", Phase.RoutineStub)],
+            ViewsPackagesTriggers.Package(Package(body: null, hasValidBody: null), Context()));
+        Assert.Equal("", stderr.ToString());
+        // A true flag — a header not altered since the body was written — keeps the body, silently.
         stderr.GetStringBuilder().Clear();
         Assert.Equal(
         [
             Psql(PkgPath, "CREATE OR ALTER PACKAGE PKG\nAS\nBEGIN\n    PROCEDURE P1(A INTEGER) RETURNS (B INTEGER);\nEND", Phase.RoutineStub),
             Psql(PkgPath, $"RECREATE PACKAGE BODY PKG AS\n{Body}", Phase.Routine),
-        ], ViewsPackagesTriggers.Package(Package(hasValidBody: null), Context()));
+        ], ViewsPackagesTriggers.Package(Package(hasValidBody: true), Context()));
         Assert.Equal("", stderr.ToString());
     }
 
