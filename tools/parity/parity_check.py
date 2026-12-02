@@ -330,6 +330,9 @@ def base_normalize(statement: str) -> str:
     cited in deltas.toml's rows or the default rules and all of it pre-dating the
     first live run. Two statements equal here are equal whatever the folds do;
     two equal only after normalize()'s fold table are the report's FOLDED pairs.
+    The rule drops above leave their spaces behind (POSITION n becomes one blank);
+    like normalize(), base_normalize ends by collapsing whitespace — a pair the
+    core mask equalizes is equal HERE, not only after the folds.
     """
     text = " ".join(statement.split())
     text = _QUOTED_IDENTIFIER.sub(r"\1", text).upper()
@@ -338,7 +341,7 @@ def base_normalize(statement: str) -> str:
     text = _START_WITH_ZERO.sub(" ", text)
     text = _fold_commas_outside_literals(text)
     text = _drop_rules_outside_literals(text, _NO_ACTION_RULES)
-    return text
+    return " ".join(text.split())
 
 
 def _canon_events(match: re.Match[str]) -> str:
@@ -904,9 +907,13 @@ def folded_diffs(py: dict, cs: dict) -> list[Diff]:
                         continue
                     used.add(j)
                     py_base, cs_base = base_normalize(py_raw), base_normalize(cs_raw)
-                    if py_base != cs_base:
+                    folds = _folds_fired(py_raw, cs_raw)
+                    # base-differ and full-equal together imply a fold closed the
+                    # gap; the `folds` guard keeps an empty-id FOLDED impossible
+                    # even if that invariant ever breaks.
+                    if py_base != cs_base and folds:
                         diffs.append(Diff(
-                            key=key, kind=kind, folds=_folds_fired(py_raw, cs_raw),
+                            key=key, kind=kind, folds=folds,
                             detail=f"python: {py_base} || csharp: {cs_base}",
                         ))
                     break

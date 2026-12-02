@@ -700,6 +700,31 @@ def test_a_pair_equal_without_the_folds_makes_no_folded_line(tmp_path):
     assert "FOLDED" not in report.read_text(encoding="utf-8")
 
 
+def test_a_pair_the_core_position_mask_equalizes_makes_no_folded_line(tmp_path):
+    # The first live addendum run showed this as bare FOLDED() lines: the py
+    # side's always-spelled POSITION 0 and the whitespace it leaves behind are
+    # the CORE mask's work (normalize() ends by collapsing whitespace, and so
+    # must base_normalize) — 1.x always spells POSITION {n or 0} on the
+    # database and DDL triggers, 2.0 only when nonzero, and the pair is equal
+    # before any live-run fold is consulted.
+    py_raw = ("CREATE OR ALTER TRIGGER LC_TRG_DDL ACTIVE AFTER CREATE TABLE OR ALTER TABLE "
+              "POSITION 0 AS\nBEGIN\n    /* nothing */\nEND")
+    cs_raw = ("CREATE OR ALTER TRIGGER LC_TRG_DDL ACTIVE AFTER CREATE TABLE OR ALTER TABLE "
+              "AS\nBEGIN\n    /* nothing */\nEND")
+    assert normalize(py_raw) == normalize(cs_raw)
+    assert base_normalize(py_raw) == base_normalize(cs_raw)  # no fold needed
+    tree_py = {"13_TRIGGERS/LC_TRG_DDL.sql": "SET TERM ^ ;\n%s\n^\nSET TERM ; ^\n" % py_raw}
+    tree_cs = {"13_TRIGGERS/LC_TRG_DDL.sql": "SET TERM ^ ;\n%s\n^\nSET TERM ; ^\n" % cs_raw}
+    report = tmp_path / "r.txt"
+    runner = scripted_runner({
+        ("localhost/30550:livecheck", "python"): (0, tree_py),
+        ("localhost/30550:livecheck", "csharp"): (0, tree_cs),
+    })
+    assert main(ARGS + ["--skip-d1", "--report", str(report)],
+                runner=runner, facts=FACTS) == 0
+    assert "FOLDED" not in report.read_text(encoding="utf-8")
+
+
 def test_exit_zero_when_every_case_is_quiet(tmp_path):
     report = tmp_path / "report.txt"
     runner = scripted_runner({
