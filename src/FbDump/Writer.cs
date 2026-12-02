@@ -169,11 +169,11 @@ public static class Writer
 
     // ---- the target's rules ----
 
-    // A file where a directory is wanted — a real file or a link to one. A dangling link passes
-    // both checks (it answers to neither Exists), and the swap's rename onto it then fails with
-    // the OS's "already exists" message — nothing here reports a dangling link, the rename is what
-    // does. A non-empty directory without the manifest is not ours, and nothing of it is touched
-    // unless the run says force.
+    // A file where a directory is wanted — a real file, a link to one, or a dangling link: on Unix
+    // lstat reports a link as a non-directory, so Path.Exists is true for a dangling link too. All
+    // are refused here, before anything is touched, regardless of force; no rename is ever
+    // attempted, and the link is left in place. A non-empty directory without the manifest is not
+    // ours, and nothing of it is touched unless the run says force.
     static void CheckTarget(string outDir, bool force)
     {
         if (Path.Exists(outDir) && !Directory.Exists(outDir))
@@ -256,9 +256,9 @@ public static class Writer
     }
 
     // --out being a link to a directory means that directory, as 1.x's resolve() meant: the full
-    // path, then the link's final target while it exists. A dangling link stays what it is, passes
-    // the checks (it answers to neither Exists), and the swap's rename onto it then fails with the
-    // OS's "already exists" message.
+    // path, then the link's final target while it exists. A dangling link stays what it is — and
+    // CheckTarget refuses it like any file (Path.Exists is true for it on Unix), so no rename is
+    // ever attempted against it.
     static string Resolve(string outDir)
     {
         var full = Path.GetFullPath(outDir);
@@ -282,8 +282,7 @@ public static class Writer
     }
 
     // The entry the link at path names, or null when path is no link at all. Asked of the link
-    // itself, never of what it points at: a broken link answers to neither Exists check, and is a
-    // link still. Either resolver answers a link of either kind.
+    // itself, never of what it points at. Either resolver answers a link of either kind.
     static FileSystemInfo? LinkTarget(string path)
     {
         try
