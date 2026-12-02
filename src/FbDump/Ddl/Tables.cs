@@ -62,15 +62,13 @@ public static class Tables
     // increment is written only when it is neither of the two.
     const int DefaultStart = 1, DefaultIncrement = 1, UnstorableIncrement = 0;
 
-    static readonly Layout Numbered = Layout.Preset(Layout.DefaultPreset);
-
     /// <summary>The artifacts of one table: its definition, the identity and security alters, its comments, then its grants.</summary>
     /// <exception cref="InvalidOperationException">
     /// A column's type or its collation cannot be spelled, or an identity column has a default.
     /// </exception>
     public static IReadOnlyList<Artifact> Table(TableRecord r, IReadOnlyList<ColumnRecord> columns, DdlContext ctx)
     {
-        var path = Numbered.PathFor(CategoryKey.Table, r.Name);
+        var path = ctx.Layout.PathFor(CategoryKey.Table, r.Name);
         var name = Ident.Quote(r.Name, ctx.IsKeyword);
         // Each column's name as the script carries it, spelled once for the create, the alters and the comments.
         var spelled = columns.Select(column => (Column: column, Name: Ident.Quote(column.Name, ctx.IsKeyword))).ToArray();

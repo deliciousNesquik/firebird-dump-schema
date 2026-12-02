@@ -6,6 +6,7 @@ namespace FbDump.Tests;
 /// table's constraints are spliced into its file between its alters and its comments; the engine's roles
 /// and collations are no objects of the walk; and two objects whose file paths differ in case only stop
 /// the collection — on a file system that keeps no such files apart there is no partial tree to write.
+/// Every path comes from the run's own layout — numbered unless the run says otherwise.
 /// </summary>
 public class CollectorTests : IDisposable
 {
@@ -25,6 +26,10 @@ public class CollectorTests : IDisposable
 
     // UTF8 is the database's default here; the id is the engine's own.
     static readonly CharacterSetRecord Utf8 = new("UTF8", 4, "UTF8", 4, "SYSDBA", null, 1);
+
+    // A set whose default collation is not its own, and with a description: an alter and a comment
+    // both, written to the database's file.
+    static readonly CharacterSetRecord Win1251 = new("WIN1251", 3, "PXW_CYRL", null, "SYSDBA", "the set", 0);
 
     static CatalogSnapshot Snapshot(DatabaseInfo? db = null, IReadOnlyList<CharacterSetRecord>? sets = null,
         IReadOnlyList<RoleRecord>? roles = null, IReadOnlyList<CollationRecord>? collations = null,
@@ -58,6 +63,10 @@ public class CollectorTests : IDisposable
 
     static IReadOnlyList<(string Path, string Content)> Collect(CatalogSnapshot snapshot, bool stubs = false) =>
         Collector.Collect(snapshot, DdlContext.For(snapshot, Keywords.IsKeyword, stubs));
+
+    // The same over the run's own layout — the tree such a run builds records the same one.
+    static IReadOnlyList<(string Path, string Content)> Collect(CatalogSnapshot snapshot, Layout layout, bool stubs = false) =>
+        Collector.Collect(snapshot, DdlContext.For(snapshot, Keywords.IsKeyword, stubs, layout));
 
     // A type as RDB$FIELDS stores it, by the columns a declaration reads.
     static DataTypeInfo Type(int fieldType, int subType = 0, int length = 0, int scale = 0, int? precision = null,
@@ -332,5 +341,89 @@ public class CollectorTests : IDisposable
         var snapshot = Snapshot(tables: [Table("T", Col("ID", notNull: true))],
             constraints: [Constraint("PK_T", segments: ["ID"]), Constraint("ID", kind: ConstraintKind.NotNull)]);
         Assert.Single(Collect(snapshot), file => file.Path == "07_TABLES/T.sql");
+    }
+
+    // ---- the run's layout ----
+
+    [Fact]
+    public void The_flat_layout_names_every_file_after_its_object()
+    {
+        // One object of every category, under the flat preset: no directories, "{name}.{type}.sql" —
+        // and the canonical walk order keeps leading.
+        var snapshot = Snapshot(
+            triggers: [Trigger()],
+            procedures: [Procedure()],
+            tables: [Table("T", Col("ID"))],
+            views: [View()],
+            packages: [Package()],
+            functions: [Function()],
+            indices: [Index()],
+            domains: [Domain("D")],
+            exceptions: [Exception("E")],
+            generators: [Generator("G")],
+            udfs: [Udf()],
+            collations: [Collation()],
+            roles: [Role("R")]);
+        Assert.Equal(
+        [
+            "DATABASE.sql",
+            "R.role.sql",
+            "C.collation.sql",
+            "U.external_function.sql",
+            "G.generator.sql",
+            "E.exception.sql",
+            "D.domain.sql",
+            "T.table.sql",
+            "IX.index.sql",
+            "F.function.sql",
+            "V.view.sql",
+            "P.procedure.sql",
+            "PKG.package.sql",
+            "TR.trigger.sql",
+        ], Collect(snapshot, Layout.Preset("flat")).Select(file => file.Path).ToList());
+    }
+
+    [Fact]
+    public void A_custom_layout_moves_the_table_its_constraints_the_index_and_the_preamble()
+    {
+        // The run's own layout, over the plain base: the table and its constraints' artifacts stay one
+        // file — the constraints read the run's layout through the same context — and the character
+        // set's alter and comment follow the database file to its renamed name.
+        var layout = LayoutLoader.FromToml(
+            "base = \"plain\"\ndatabase = \"00_DATABASE.sql\"\n[dirs]\ntable = \"Таблицы\"\n[files]\nindex = \"{name}.index.sql\"",
+            "t");
+        var snapshot = Snapshot(
+            sets: [Win1251],
+            tables: [Table("T", Col("ID"))],
+            indices: [Index()],
+            constraints: [Constraint("PK_T", segments: ["ID"])]);
+        Assert.Equal(
+        [
+            ("00_DATABASE.sql",
+                "SET SQL DIALECT 3;\n\n-- Default character set: UTF8\n\n"
+                + "ALTER CHARACTER SET WIN1251 SET DEFAULT COLLATION PXW_CYRL;\n\n"
+                + "COMMENT ON CHARACTER SET WIN1251 IS 'the set';\n"),
+            ("Таблицы/T.sql",
+                "CREATE TABLE T (\n  ID INTEGER\n);\n\n"
+                + "ALTER TABLE T ADD CONSTRAINT PK_T PRIMARY KEY (ID);\n"),
+            ("INDICES/IX.index.sql", "CREATE INDEX IX ON T (ID);\n"),
+        ], Collect(snapshot, layout).ToList());
+    }
+
+    [Fact]
+    public void The_collision_message_carries_the_paths_of_the_run_s_own_layout()
+    {
+        // The same refusal under the plain preset: the paths it names are the run's own.
+        var snapshot = Snapshot(tables: [Table("my", Col("ID")), Table("MY", Col("ID"))]);
+        var error = Assert.Throws<CollectorException>(() => Collect(snapshot, Layout.Preset("plain")));
+        Assert.Equal("""table MY and table my both write "TABLES/MY.sql" and "TABLES/my.sql": file paths compare case-insensitively (ADR-0002)""",
+            error.Message);
+        Assert.Equal("", stderr.ToString());
+    }
+
+    [Fact]
+    public void The_run_without_a_layout_is_numbered()
+    {
+        Assert.Equal(Layout.Preset("numbered"), DdlContext.For(Snapshot(), null).Layout);
     }
 }

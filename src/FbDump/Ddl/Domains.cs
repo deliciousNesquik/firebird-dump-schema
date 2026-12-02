@@ -32,13 +32,11 @@ public static class Domains
 {
     const string CheckKeyword = "CHECK";
 
-    static readonly Layout Numbered = Layout.Preset(Layout.DefaultPreset);
-
     /// <summary>The artifacts of one domain: its definition, then its comment where it has one.</summary>
     /// <exception cref="InvalidOperationException">The domain's type, its collation or its check cannot be spelled.</exception>
     public static IReadOnlyList<Artifact> Domain(DomainRecord r, DdlContext ctx)
     {
-        var path = Numbered.PathFor(CategoryKey.Domain, r.Name);
+        var path = ctx.Layout.PathFor(CategoryKey.Domain, r.Name);
         var name = Ident.Quote(r.Name, ctx.IsKeyword);
         var owner = $"domain {name}";
         var sb = new StringBuilder("CREATE DOMAIN ").Append(name).Append(" AS ").Append(TypeSpeller.Spell(r.Type, ctx, owner));

@@ -42,15 +42,13 @@ public static class Constraints
 
     const string NoAction = "NO ACTION";
 
-    static readonly Layout Numbered = Layout.Preset(Layout.DefaultPreset);
-
     /// <summary>The artifacts of one constraint: its one statement. Its file is its table's.</summary>
     /// <exception cref="InvalidOperationException">
     /// The constraint's kind, its check source, its partner or a referential rule cannot be spelled.
     /// </exception>
     public static IReadOnlyList<Artifact> Constraint(ConstraintRecord r, DdlContext ctx)
     {
-        var path = Numbered.PathFor(CategoryKey.Table, r.RelationName);
+        var path = ctx.Layout.PathFor(CategoryKey.Table, r.RelationName);
         var table = Ident.Quote(r.RelationName, ctx.IsKeyword);
         var name = Ident.Quote(r.Name, ctx.IsKeyword);
         var owner = $"constraint {name} of table {table}";

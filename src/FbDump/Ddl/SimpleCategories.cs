@@ -13,8 +13,8 @@ namespace FbDump;
 /// <list type="bullet">
 /// <item>Identifiers go through <see cref="Ident.Quote"/>; a string is a literal with its quotes doubled
 /// and nothing else touched (<see cref="Literal.Quote"/>); a number is written with invariant digits.</item>
-/// <item>The path is the numbered preset's — the default layout. A later layer gives the artifacts the
-/// run's own layout; nothing here depends on which. A character set has no category of its own: its
+/// <item>The path is the run's own (<see cref="DdlContext.Layout"/>), the numbered preset when the run
+/// names none; nothing here depends on which. A character set has no category of its own: its
 /// statement and comment belong to the database file.</item>
 /// <item>What the catalog cannot spell — an id the snapshot does not resolve, a type no declaration
 /// takes, a UDF without a return — fails with the object's name rather than becoming a statement that
@@ -28,8 +28,6 @@ public static class SimpleCategories
     const int CaseInsensitive = 2;
     const int AccentInsensitive = 4;
 
-    static readonly Layout Numbered = Layout.Preset(Layout.DefaultPreset);
-
     // ---- role ----
 
     /// <summary>
@@ -38,7 +36,7 @@ public static class SimpleCategories
     /// </summary>
     public static IReadOnlyList<Artifact> Role(RoleRecord r, DdlContext ctx)
     {
-        var path = Numbered.PathFor(CategoryKey.Role, r.Name);
+        var path = ctx.Layout.PathFor(CategoryKey.Role, r.Name);
         var name = Ident.Quote(r.Name, ctx.IsKeyword);
         var artifacts = new List<Artifact> { new(path, $"CREATE ROLE {name}", Phase: Phase.Role) };
         Comments.Append(artifacts, path, "ROLE", name, r.Description);
@@ -55,7 +53,7 @@ public static class SimpleCategories
     /// </summary>
     public static IReadOnlyList<Artifact> Generator(GeneratorRecord r, DdlContext ctx)
     {
-        var path = Numbered.PathFor(CategoryKey.Generator, r.Name);
+        var path = ctx.Layout.PathFor(CategoryKey.Generator, r.Name);
         var name = Ident.Quote(r.Name, ctx.IsKeyword);
         var sb = new StringBuilder($"CREATE SEQUENCE {name}");
         if (r.InitialValue is long start && start != 1)
@@ -80,7 +78,7 @@ public static class SimpleCategories
     /// </summary>
     public static IReadOnlyList<Artifact> Exception(ExceptionRecord r, DdlContext ctx)
     {
-        var path = Numbered.PathFor(CategoryKey.Exception, r.Name);
+        var path = ctx.Layout.PathFor(CategoryKey.Exception, r.Name);
         var name = Ident.Quote(r.Name, ctx.IsKeyword);
         var artifacts = new List<Artifact>
         {
@@ -111,7 +109,7 @@ public static class SimpleCategories
     /// <exception cref="InvalidOperationException">The character set the collation is of is not in the context.</exception>
     public static IReadOnlyList<Artifact> Collation(CollationRecord r, DdlContext ctx)
     {
-        var path = Numbered.PathFor(CategoryKey.Collation, r.Name);
+        var path = ctx.Layout.PathFor(CategoryKey.Collation, r.Name);
         var name = Ident.Quote(r.Name, ctx.IsKeyword);
         var charset = ctx.CharacterSet(r.CharacterSetId)
             ?? throw new InvalidOperationException(
@@ -155,7 +153,7 @@ public static class SimpleCategories
     /// </summary>
     public static IReadOnlyList<Artifact> CharacterSet(CharacterSetRecord r, DdlContext ctx)
     {
-        var path = Numbered.DatabaseFile;
+        var path = ctx.Layout.DatabaseFile;
         var name = Ident.Quote(r.Name, ctx.IsKeyword);
         var artifacts = new List<Artifact>();
         if (r.DefaultCollationName is { Length: > 0 } collation && !string.Equals(collation, r.Name, StringComparison.Ordinal))
@@ -183,7 +181,7 @@ public static class SimpleCategories
     /// </exception>
     public static IReadOnlyList<Artifact> Udf(ExternalFunctionRecord r, DdlContext ctx)
     {
-        var path = Numbered.PathFor(CategoryKey.ExternalFunction, r.Name);
+        var path = ctx.Layout.PathFor(CategoryKey.ExternalFunction, r.Name);
         var name = Ident.Quote(r.Name, ctx.IsKeyword);
         var inputs = r.Arguments.Where(argument => argument.Position >= 1).OrderBy(argument => argument.Position).ToList();
 

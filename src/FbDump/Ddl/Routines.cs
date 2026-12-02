@@ -90,8 +90,6 @@ public static class Routines
     /// </summary>
     const int TypeOfMechanism = 1;
 
-    static readonly Layout Numbered = Layout.Preset(Layout.DefaultPreset);
-
     /// <summary>
     /// The artifacts of one procedure: its stub where the run writes stubs, its create — the stored body,
     /// or the external clause of an external-engine routine — then its comments, then its grants.
@@ -102,7 +100,7 @@ public static class Routines
     /// </exception>
     public static IReadOnlyList<Artifact> Procedure(ProcedureRecord r, DdlContext ctx)
     {
-        var path = Numbered.PathFor(CategoryKey.Procedure, r.Name);
+        var path = ctx.Layout.PathFor(CategoryKey.Procedure, r.Name);
         var name = Ident.Quote(r.Name, ctx.IsKeyword);
         var owner = $"procedure {name}";
 
@@ -132,7 +130,7 @@ public static class Routines
     /// </exception>
     public static IReadOnlyList<Artifact> Function(FunctionRecord r, DdlContext ctx)
     {
-        var path = Numbered.PathFor(CategoryKey.Function, r.Name);
+        var path = ctx.Layout.PathFor(CategoryKey.Function, r.Name);
         var name = Ident.Quote(r.Name, ctx.IsKeyword);
         var owner = $"function {name}";
 

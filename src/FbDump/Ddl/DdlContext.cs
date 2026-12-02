@@ -44,6 +44,13 @@ public sealed class DdlContext(
 
     GrantIndex? grants;
 
+    /// <summary>
+    /// The layout the paths of this run come from — numbered unless the run says otherwise; the tree's
+    /// manifest records the same one. Every generator reads its paths through it, so the two views of a
+    /// run — the script and the tree — cannot disagree about where a statement belongs.
+    /// </summary>
+    public Layout Layout { get; init; } = Layout.Preset(Layout.DefaultPreset);
+
     /// <summary>Tells a keyword; null when every plain name is taken as it is. Handed to <see cref="Ident.Quote"/> and <see cref="GrantRenderer.RenderGrants"/>.</summary>
     public Func<string, bool>? IsKeyword => isKeyword;
 
@@ -99,9 +106,10 @@ public sealed class DdlContext(
     /// <summary>
     /// The context of a whole snapshot: its privileges, character sets and collations, the database's
     /// owner and default character set — and, for the single-script run, whether the routines are stubbed
-    /// (<see cref="stubs"/>).
+    /// (<see cref="stubs"/>). The layout is the run's own where it says one, numbered otherwise.
     /// </summary>
-    public static DdlContext For(CatalogSnapshot snapshot, Func<string, bool>? isKeyword, bool stubs = false) =>
+    public static DdlContext For(CatalogSnapshot snapshot, Func<string, bool>? isKeyword, bool stubs = false, Layout? layout = null) =>
         new(snapshot.Privileges, isKeyword, snapshot.DatabaseInfo.OwnerName, snapshot.CharacterSets, snapshot.Collations,
-            snapshot.DatabaseInfo.DefaultCharsetName, stubs);
+            snapshot.DatabaseInfo.DefaultCharsetName, stubs)
+        { Layout = layout ?? Layout.Preset(Layout.DefaultPreset) };
 }

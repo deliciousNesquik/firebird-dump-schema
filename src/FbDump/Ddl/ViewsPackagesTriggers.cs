@@ -73,8 +73,6 @@ namespace FbDump;
 /// </summary>
 public static class ViewsPackagesTriggers
 {
-    static readonly Layout Numbered = Layout.Preset(Layout.DefaultPreset);
-
     // ---- the view ----
 
     /// <summary>
@@ -83,7 +81,7 @@ public static class ViewsPackagesTriggers
     /// <exception cref="InvalidOperationException">The view has no source in the catalog.</exception>
     public static IReadOnlyList<Artifact> View(ViewRecord r, DdlContext ctx)
     {
-        var path = Numbered.PathFor(CategoryKey.View, r.Name);
+        var path = ctx.Layout.PathFor(CategoryKey.View, r.Name);
         var name = Ident.Quote(r.Name, ctx.IsKeyword);
         // Each column's name as the script carries it, spelled once for the list and the comments.
         var columns = r.Columns.Select(column => (Column: column, Name: Ident.Quote(column.Name, ctx.IsKeyword))).ToArray();
@@ -113,7 +111,7 @@ public static class ViewsPackagesTriggers
     /// <exception cref="InvalidOperationException">The package has no header source in the catalog.</exception>
     public static IReadOnlyList<Artifact> Package(PackageRecord r, DdlContext ctx)
     {
-        var path = Numbered.PathFor(CategoryKey.Package, r.Name);
+        var path = ctx.Layout.PathFor(CategoryKey.Package, r.Name);
         var name = Ident.Quote(r.Name, ctx.IsKeyword);
 
         var header = new StringBuilder("CREATE OR ALTER PACKAGE ").Append(name);
@@ -160,7 +158,7 @@ public static class ViewsPackagesTriggers
     /// </exception>
     public static IReadOnlyList<Artifact> Trigger(TriggerRecord r, DdlContext ctx)
     {
-        var path = Numbered.PathFor(CategoryKey.Trigger, r.Name);
+        var path = ctx.Layout.PathFor(CategoryKey.Trigger, r.Name);
         var name = Ident.Quote(r.Name, ctx.IsKeyword);
 
         var header = new StringBuilder("CREATE OR ALTER TRIGGER ").Append(name).Append(' ').Append(r.Active ? "ACTIVE" : "INACTIVE").Append(' ');

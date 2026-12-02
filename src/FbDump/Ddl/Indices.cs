@@ -25,13 +25,11 @@ namespace FbDump;
 /// </summary>
 public static class Indices
 {
-    static readonly Layout Numbered = Layout.Preset(Layout.DefaultPreset);
-
     /// <summary>The artifacts of one index: its create, its comment where it has one, its INACTIVE alter when inactive.</summary>
     /// <exception cref="InvalidOperationException">The index has neither columns nor an expression, or its condition is no condition.</exception>
     public static IReadOnlyList<Artifact> Index(IndexRecord r, DdlContext ctx)
     {
-        var path = Numbered.PathFor(CategoryKey.Index, r.Name);
+        var path = ctx.Layout.PathFor(CategoryKey.Index, r.Name);
         var name = Ident.Quote(r.Name, ctx.IsKeyword);
         var table = Ident.Quote(r.RelationName, ctx.IsKeyword);
         var owner = $"index {name} of table {table}";
