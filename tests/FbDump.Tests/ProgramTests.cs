@@ -44,11 +44,12 @@ public class ProgramTests : IDisposable
 
     // ---- the exit code, and the streams split ----
 
+    // The exit code of a run that does not reach a database: every refusal short of one. The dump's
+    // own code, at the target refusal, is the fact below.
     [Theory]
     [InlineData(new[] { "--help" }, 0)]
     [InlineData(new[] { "--bogus" }, 2)]
     [InlineData(new[] { "--force" }, 2)]
-    [InlineData(new[] { "-d", "DSN" }, 1)]
     public async Task The_exit_code_is_the_process_exit_code(string[] argv, int code)
     {
         using var scratch = new TempDirectory();
@@ -59,6 +60,26 @@ public class ProgramTests : IDisposable
         Assert.Equal(expected.Code, (ExitCode)run.Code);
         Assert.Equal(expected.Out, Encoding.UTF8.GetString(run.Stdout));
         Assert.Equal(expected.Err, run.Stderr);
+    }
+
+    [Fact]
+    public async Task The_dump_whose_target_is_refused_exits_1_and_touches_nothing()
+    {
+        // Offline the same way the in-process tests are: the foreign target is refused before any
+        // connection is made, so the built binary reaches no socket either.
+        using var scratch = new TempDirectory();
+        var foreign = Path.Combine(scratch.Path, "foreign");
+        Directory.CreateDirectory(foreign);
+        File.WriteAllText(Path.Combine(foreign, "precious.txt"), "keep\n");
+
+        var argv = new[] { "-d", "DSN", "-o", foreign };
+        var run = await StartBuilt(argv, scratch.Path);
+        var expected = InProcess(argv);
+
+        Assert.Equal(1, run.Code);
+        Assert.Equal("", Encoding.UTF8.GetString(run.Stdout));
+        Assert.Equal(expected.Err, run.Stderr);
+        Assert.Equal("keep\n", File.ReadAllText(Path.Combine(foreign, "precious.txt")));
     }
 
     // ---- helpers ----

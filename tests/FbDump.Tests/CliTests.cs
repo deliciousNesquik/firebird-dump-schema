@@ -12,9 +12,6 @@ namespace FbDump.Tests;
 public class CliTests : IDisposable
 {
     const string NoDatabase = "[ERROR] no database given: use --database or set FB_DATABASE\n";
-    const string NoDump =
-        "[ERROR] dumping is not implemented in this build: the target directory is not checked, no database is "
-        + "connected, nothing is read or written\n";
     const string NotALayout = " is neither a preset (numbered, plain, flat) nor an existing file\n";
 
     // Run routes the process-wide Log to the writer it is given and sets its level; the scope puts both back.
@@ -402,53 +399,60 @@ public class CliTests : IDisposable
         Assert.Equal("[ERROR] --fallback-charset must differ from --charset\n", r.Err);
     }
 
-    // ---- what needs a database: this build stops there ----
-    // Nothing past the connection settings is implemented: not the target check that would come first,
-    // not the debug line reporting the resolved settings, not the connection and the catalog read, not
-    // the output. Every invocation that names a database ends the same way; the tests below pin that
-    // stop and are replaced when the dump is.
+    // ---- what needs a database: the target is checked before anything connects ----
+    // A run that names a database is not stopped by a stub any more — it connects, over the seam
+    // (CliDumpTests). What is still pin-able offline is the first decision after the settings: a
+    // target the precheck refuses ends the run in milliseconds, before any connection is made.
 
-    public static TheoryData<string[]> DumpCommandLines => new()
+    [Fact]
+    public void A_target_the_precheck_refuses_ends_the_run_before_anything_connects()
     {
-        { new[] { "-d", "DSN" } },
-        { new[] { "--list" } },
-        { new[] { "A", "-d", "DSN", "--type", "table" } },
-        { new[] { "-v" } },
-    };
+        using var dir = new TempDirectory();
+        var file = dir.Write("a-file", "not a directory\n");
 
-    [Theory]
-    [MemberData(nameof(DumpCommandLines))]
-    public void A_dump_stops_before_the_database_and_exits_with_the_infrastructure_code(string[] argv)
-    {
-        var r = Run(argv, Env(("FB_DATABASE", "envdb"))); // the database may come from the environment
-        Assert.Equal(ExitCode.Infrastructure, r.Code);
-        Assert.Equal("", r.Out);
-        Assert.Equal(NoDump, r.Err);
+        // The full dump and the targeted export are refused alike; --verbose makes no difference.
+        foreach (var argv in new[]
+                 {
+                     new[] { "-d", "DSN", "-o", file },
+                     new[] { "-v", "-d", "DSN", "-o", file },
+                     new[] { "-d", "DSN", "--type", "table", "A", "-o", file },
+                 })
+        {
+            var r = Run(argv, Env(("FB_DATABASE", "envdb")));
+            Assert.Equal(ExitCode.Infrastructure, r.Code);
+            Assert.Equal("", r.Out);
+            Assert.Equal($"[ERROR] {file} exists and is not a directory\n", r.Err);
+        }
+
+        // A refused setting is still the usage code: it is decided before the target.
+        var refused = Run(["-o", file], Env(("FB_ISOLATION", "repeatable-read")));
+        Assert.Equal(ExitCode.Usage, refused.Code);
     }
 
     [Fact]
-    public void A_dump_stops_before_writing_anything()
+    public void A_dump_refused_at_the_target_writes_nothing()
     {
         using var dir = new TempDirectory();
-        var out_ = dir.File("out");
+        var file = dir.Write("a-file", "not a directory\n");
 
-        var r = Run(["-d", "DSN", "-o", out_, "--force", "--allow-partial", "-q"]);
+        var r = Run(["-d", "DSN", "-o", file, "--force", "--allow-partial", "-q"]);
         Assert.Equal(ExitCode.Infrastructure, r.Code);
-        Assert.Equal(NoDump, r.Err); // under --quiet too: the error line is the reason for the exit code
-        Assert.Empty(Directory.GetFileSystemEntries(dir.Path));
+        Assert.Equal($"[ERROR] {file} exists and is not a directory\n", r.Err); // under --quiet too: the reason for the code
+        Assert.Equal([Path.GetFileName(file)], // the refused file stands; nothing else was made
+            Directory.GetFileSystemEntries(dir.Path).Select(Path.GetFileName).ToArray());
     }
 
     [Fact]
     public void Quiet_and_verbose_set_how_much_is_reported()
     {
         var w = new StringWriter();
-        Run(["-q", "-d", "DSN"]);
+        Run(["-q", "--print-layout"]);
         Log.SetWriter(w);
         Log.Info("not shown");
         Log.Error("shown");
         Assert.Equal("[ERROR] shown\n", w.ToString());
 
-        Run(["-v", "-d", "DSN"]);
+        Run(["-v", "--print-layout"]);
         w.GetStringBuilder().Clear();
         Log.SetWriter(w); // the run routed the Log to its own stderr again
         Log.Debug("shown");
@@ -495,7 +499,6 @@ public class CliTests : IDisposable
     [InlineData(new[] { "--force" }, ExitCode.Usage)] // the rules of combination
     [InlineData(new[] { "--bogus" }, ExitCode.Usage)] // the parser: its refusal carries the same code
     [InlineData(new[] { "-d" }, ExitCode.Usage)]
-    [InlineData(new[] { "-d", "DSN" }, ExitCode.Infrastructure)] // the stub's own line
     public void The_exit_code_comes_out_even_when_stderr_is_gone(string[] argv, ExitCode code)
     {
         // A script reads the exit code; a stderr pipe that closed must not turn a refusal into a crash
@@ -524,7 +527,7 @@ public class CliTests : IDisposable
         { new[] { "--force" } },
         { new[] { "--print-layout", "--layout", "nope" } },
         { new string[0] },
-        { new[] { "-d", "DSN" } },
+        // The dump's own streams are CliDumpTests': it reaches no socket.
     };
 
     [Theory]

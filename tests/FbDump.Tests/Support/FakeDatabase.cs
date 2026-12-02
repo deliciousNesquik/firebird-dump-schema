@@ -36,7 +36,7 @@ internal sealed class FakeConnection(Func<string, FakeTable?>? answer = null) : 
     public FbTransactionBehavior? Behavior { get; private set; }
 
     /// <summary>Makes <see cref="Open"/> record the call and then throw this; the connection stays closed.</summary>
-    public Exception? OpenError { get; init; }
+    public Exception? OpenError { get; set; }
 
     /// <summary>Makes <see cref="BeginTransaction()"/> record the call and then throw this.</summary>
     public Exception? BeginTransactionError { get; init; }

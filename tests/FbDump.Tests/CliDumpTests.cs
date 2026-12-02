@@ -1,0 +1,518 @@
+using System.Text;
+
+using FirebirdSql.Data.FirebirdClient;
+
+namespace FbDump.Tests;
+
+/// <summary>
+/// A dump, end to end and offline: the command line connects through the seam — one
+/// <see cref="FakeConnection"/> scripted by <see cref="FakeCatalog"/> — reads the catalog, walks it
+/// once and writes. The decision order is the contract: the target is checked before anything
+/// connects, a refusal ends the run before the step that would have followed it (no connection, no
+/// file, no stdout), and the exit code is the matrix's. Everything here reaches no socket.
+/// </summary>
+public class CliDumpTests : IDisposable
+{
+    const string Connecting = "[INFO] Connecting (read-committed, read-only, NO WAIT)...\n";
+    const string Reading = "[INFO] Reading the schema...\n";
+
+    // The fixture's script and tree: the dialect lines, the role before the table, the stub before the
+    // body, the grants last — the bytes, not their shape.
+    const string ScriptTail = "SET TERM ^ ;\n\nCREATE OR ALTER PROCEDURE P\nAS\nBEGIN END\n^\n\n"
+        + "CREATE OR ALTER PROCEDURE P\nAS\nBEGIN END\n^\n\nSET TERM ; ^\n\n"
+        + "GRANT R TO USER MEMBER;\n\nGRANT SELECT ON T TO USER U1;\n";
+    const string Script = "SET SQL DIALECT 3;\n\n-- Default character set: UTF8\n\nCREATE ROLE R;\n\n"
+        + "CREATE TABLE T (\n  ID SMALLINT\n);\n\n" + ScriptTail;
+    const string TableFile = "CREATE TABLE T (\n  ID SMALLINT\n);\n\nGRANT SELECT ON T TO USER U1;\n";
+    const string RoleFile = "CREATE ROLE R;\n\nGRANT R TO USER MEMBER;\n";
+    const string ProcedureFile = "SET TERM ^ ;\n\nCREATE OR ALTER PROCEDURE P\nAS\nBEGIN END\n^\n\nSET TERM ; ^\n";
+    const string DatabaseFile = "SET SQL DIALECT 3;\n\n-- Default character set: UTF8\n";
+
+    // The walk's artifacts, in phase order — the count the Done line reports.
+    const int Statements = 8;
+    const int Files = 4;
+
+    readonly LogScope log = new();
+    readonly FakeCatalog catalog = new();
+    readonly SeamScope seam;
+
+    public CliDumpTests() => seam = new SeamScope(catalog.Connection);
+
+    public void Dispose()
+    {
+        seam.Dispose();
+        log.Dispose();
+    }
+
+    // Everything the tree holds, as the paths the tree spells them: files and directories, ordinal.
+    static string[] Tree(string outDir) => Directory
+        .EnumerateFiles(outDir, "*", SearchOption.AllDirectories)
+        .Select(entry => Path.GetRelativePath(outDir, entry))
+        .Concat(Directory.EnumerateDirectories(outDir, "*", SearchOption.AllDirectories)
+            .Select(entry => Path.GetRelativePath(outDir, entry)))
+        .Order(StringComparer.Ordinal)
+        .ToArray();
+
+    // One run of the full dump, everything else default: the exit code, stdout and stderr as text.
+    Result Run(params string[] argv)
+    {
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var code = Cli.Run(["-d", "DSN", .. argv], NoEnv, stdout, stderr);
+        return new(code, stdout.ToString(), stderr.ToString());
+    }
+
+    static readonly IReadOnlyDictionary<string, string?> NoEnv = new Dictionary<string, string?>();
+
+    sealed record Result(ExitCode Code, string Out, string Err);
+
+    // ---- the full dump to stdout ----
+
+    [Fact]
+    public void A_full_dump_prints_the_script_in_the_apply_order_and_exits_0()
+    {
+        var r = Run();
+
+        Assert.Equal(ExitCode.Success, r.Code);
+        // The script, byte for byte: dialect lines, role (phase 1) before table (phase 8), stub before
+        // body in one SET TERM block, grants last.
+        Assert.Equal(Script, r.Out);
+        Assert.StartsWith("SET SQL DIALECT 3;\n", r.Out);
+        Assert.True(r.Out.IndexOf("CREATE ROLE R;\n", StringComparison.Ordinal) < r.Out.IndexOf("CREATE TABLE T", StringComparison.Ordinal),
+            "the role must come before the table");
+        Assert.Equal(2, r.Out.Split("CREATE OR ALTER PROCEDURE P").Length - 1);
+        // One closing newline, no listing form, LF only, no BOM.
+        Assert.EndsWith("GRANT SELECT ON T TO USER U1;\n", r.Out);
+        Assert.False(r.Out.EndsWith("\n\n", StringComparison.Ordinal), "stdout ends in a blank line");
+        Assert.DoesNotContain("-- =====", r.Out);
+        Assert.DoesNotContain('\r', r.Out);
+        Assert.False(Encoding.UTF8.GetBytes(r.Out).AsSpan(0, 3).SequenceEqual("\uFEFF"u8), "stdout starts with a BOM");
+    }
+
+    [Fact]
+    public void A_full_dump_reports_connecting_reading_and_done_at_the_normal_level()
+    {
+        var r = Run();
+        Assert.Equal(Connecting + Reading + $"[INFO] Done: {Statements} statement(s) printed as a script\n", r.Err);
+    }
+
+    [Fact]
+    public void A_quiet_full_dump_says_nothing()
+    {
+        var r = Run("-q");
+        Assert.Equal(ExitCode.Success, r.Code);
+        Assert.Equal("", r.Err);
+    }
+
+    [Fact]
+    public void A_verbose_full_dump_reports_the_resolved_settings_before_it_connects()
+    {
+        var r = Run("-v");
+        Assert.Equal(
+            "[DEBUG] database=DSN user=(driver default) role=- charset=UTF8 fallback=- isolation=read-committed\n"
+            + Connecting + Reading + $"[INFO] Done: {Statements} statement(s) printed as a script\n",
+            r.Err);
+    }
+
+    // ---- the full dump to a tree ----
+
+    [Fact]
+    public void A_full_dump_writes_the_tree_and_its_manifest()
+    {
+        using var dir = new TempDirectory();
+        var out_ = dir.File("tree");
+
+        var r = Run("-o", out_);
+        Assert.Equal(ExitCode.Success, r.Code);
+        Assert.Equal("", r.Out);
+        Assert.Equal(Connecting + Reading + $"[INFO] Done: {Files} file(s) written to {out_}\n", r.Err);
+
+        var numbered = Layout.Preset("numbered");
+        Assert.Equal([".fb-dump.toml", "01_ROLES", "01_ROLES/R.sql", "07_TABLES", "07_TABLES/T.sql",
+            "11_PROCEDURES", "11_PROCEDURES/P.sql", "DATABASE.sql"], Tree(out_));
+        Assert.Equal(numbered.ToToml(), File.ReadAllText(Path.Combine(out_, Layout.ManifestName)));
+        Assert.Equal(DatabaseFile, File.ReadAllText(Path.Combine(out_, "DATABASE.sql")));
+        Assert.Equal(RoleFile, File.ReadAllText(Path.Combine(out_, "01_ROLES/R.sql")));
+        Assert.Equal(TableFile, File.ReadAllText(Path.Combine(out_, "07_TABLES/T.sql")));
+        // The tree keeps one definition per routine: stubs are the script's.
+        Assert.Equal(ProcedureFile, File.ReadAllText(Path.Combine(out_, "11_PROCEDURES/P.sql")));
+        Assert.DoesNotContain('\r', File.ReadAllText(Path.Combine(out_, "07_TABLES/T.sql")));
+        Assert.False(Encoding.UTF8.GetBytes(TableFile).AsSpan(0, 3).SequenceEqual("\uFEFF"u8), "a file starts with a BOM");
+    }
+
+    [Fact]
+    public void A_layout_asks_for_its_directories()
+    {
+        using var dir = new TempDirectory();
+        var out_ = dir.File("tree");
+
+        var r = Run("-o", out_, "--layout", "plain");
+        Assert.Equal(ExitCode.Success, r.Code);
+        Assert.Equal([".fb-dump.toml", "DATABASE.sql", "PROCEDURES", "PROCEDURES/P.sql", "ROLES", "ROLES/R.sql",
+            "TABLES", "TABLES/T.sql"], Tree(out_));
+        Assert.Equal(Layout.Preset("plain").ToToml(), File.ReadAllText(Path.Combine(out_, Layout.ManifestName)));
+        Assert.Equal(TableFile, File.ReadAllText(Path.Combine(out_, "TABLES/T.sql")));
+    }
+
+    [Fact]
+    public void A_full_dump_rebuilds_a_tree_whose_manifest_records_another_layout()
+    {
+        using var dir = new TempDirectory();
+        var out_ = dir.File("tree");
+        Directory.CreateDirectory(out_);
+        var flat = Layout.Preset("flat");
+        File.WriteAllText(Path.Combine(out_, Layout.ManifestName), flat.ToToml());
+        File.WriteAllText(Path.Combine(out_, "R.role.sql"), "-- an older flat tree\n");
+        File.WriteAllText(Path.Combine(out_, "T.table.sql"), "-- an older flat tree\n");
+
+        var r = Run("-o", out_);
+        Assert.Equal(ExitCode.Success, r.Code);
+        var numbered = Layout.Preset("numbered");
+        Assert.Equal(numbered.ToToml(), File.ReadAllText(Path.Combine(out_, Layout.ManifestName)));
+        Assert.Equal(
+            [".fb-dump.toml", "01_ROLES", "07_TABLES", "11_PROCEDURES", "DATABASE.sql"],
+            Directory.GetFileSystemEntries(out_).Select(entry => Path.GetFileName(entry)).Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(TableFile, File.ReadAllText(Path.Combine(out_, "07_TABLES/T.sql")));
+    }
+
+    // ---- all-or-nothing, and the partial escape ----
+
+    [Fact]
+    public void A_broken_object_writes_nothing_and_exits_3()
+    {
+        using var dir = new TempDirectory();
+        var out_ = dir.File("tree");
+        catalog.BrokenTable("BROKEN");
+
+        var r = Run("-o", out_);
+        Assert.Equal(ExitCode.Incomplete, r.Code);
+        Assert.Equal("", r.Out); // the script is not printed either
+        Assert.False(Directory.Exists(out_), "the target of a discarded dump must be absent");
+        Assert.EndsWith(
+            "[WARNING] Skipping table BROKEN: table BROKEN column ID is an identity column with a default, which no declaration makes\n"
+            + "[ERROR] the dump is incomplete (1 object(s) skipped); nothing written (--allow-partial produces the incomplete result anyway)\n",
+            r.Err);
+        Assert.StartsWith(Connecting, r.Err);
+    }
+
+    [Fact]
+    public void Allow_partial_writes_the_rest_and_exits_3()
+    {
+        using var dir = new TempDirectory();
+        var out_ = dir.File("tree");
+        catalog.BrokenTable("BROKEN");
+
+        var r = Run("-o", out_, "--allow-partial");
+        Assert.Equal(ExitCode.Incomplete, r.Code);
+        Assert.Equal("", r.Out);
+        Assert.Equal(
+            Connecting + Reading
+            + "[WARNING] Skipping table BROKEN: table BROKEN column ID is an identity column with a default, which no declaration makes\n"
+            + $"[INFO] Done: {Files} file(s) written to {out_}; 1 object(s) skipped\n",
+            r.Err);
+        Assert.Equal([".fb-dump.toml", "01_ROLES", "01_ROLES/R.sql", "07_TABLES", "07_TABLES/T.sql",
+            "11_PROCEDURES", "11_PROCEDURES/P.sql", "DATABASE.sql"], Tree(out_));
+    }
+
+    [Fact]
+    public void A_row_skip_taints_the_dump_without_allow_partial()
+    {
+        using var dir = new TempDirectory();
+        var out_ = dir.File("tree");
+        catalog.GrantOfUnknownGranteeType("X", "T");
+
+        var r = Run("-o", out_);
+        Assert.Equal(ExitCode.Incomplete, r.Code);
+        Assert.False(Directory.Exists(out_));
+        Assert.EndsWith(
+            "[ERROR] the dump is incomplete (1 privilege skip(s) not dumped); nothing written (--allow-partial produces the incomplete result anyway)\n",
+            r.Err);
+    }
+
+    [Fact]
+    public void A_row_skip_with_allow_partial_writes_and_exits_3()
+    {
+        using var dir = new TempDirectory();
+        var out_ = dir.File("tree");
+        catalog.GrantOfUnknownGranteeType("X", "T");
+
+        var r = Run("-o", out_, "--allow-partial");
+        Assert.Equal(ExitCode.Incomplete, r.Code);
+        Assert.Equal(
+            Connecting + Reading
+            + "[WARNING] Privilege on T for grantee \"X\" of unknown type 99 was not dumped\n"
+            + $"[INFO] Done: {Files} file(s) written to {out_}; 1 privilege skip(s) not dumped\n",
+            r.Err);
+        Assert.Equal([".fb-dump.toml", "01_ROLES", "01_ROLES/R.sql", "07_TABLES", "07_TABLES/T.sql",
+            "11_PROCEDURES", "11_PROCEDURES/P.sql", "DATABASE.sql"], Tree(out_));
+    }
+
+    [Fact]
+    public void A_row_skip_leaves_the_script_written_with_allow_partial()
+    {
+        catalog.GrantOfUnknownGranteeType("X", "T");
+
+        var r = Run("--allow-partial");
+        Assert.Equal(ExitCode.Incomplete, r.Code);
+        Assert.EndsWith("GRANT SELECT ON T TO USER U1;\n", r.Out);
+        Assert.EndsWith(
+            "[WARNING] Privilege on T for grantee \"X\" of unknown type 99 was not dumped\n"
+            + $"[INFO] Done: {Statements} statement(s) printed as a script; 1 privilege skip(s) not dumped\n",
+            r.Err);
+    }
+
+    // ---- the package body is no skip ----
+
+    [Fact]
+    public void A_package_with_a_stale_body_warns_once_and_exits_0()
+    {
+        catalog.Package("PKG", "package header", "package body", validBody: false);
+
+        var r = Run();
+        Assert.Equal(ExitCode.Success, r.Code);
+        Assert.Contains("package body", r.Out);
+        Assert.Equal(1, r.Err.Split("[WARNING] package").Length - 1);
+        Assert.StartsWith(Connecting, r.Err);
+
+        // The tree's run walks once all the same: one warning, the file written, exit 0.
+        using var dir = new TempDirectory();
+        var out_ = dir.File("tree");
+        var tree = Run("-o", out_);
+        Assert.Equal(ExitCode.Success, tree.Code);
+        Assert.Equal(1, tree.Err.Split("[WARNING] package").Length - 1);
+        Assert.True(File.Exists(Path.Combine(out_, "12_PACKAGES/PKG.sql")));
+    }
+
+    // ---- --list ----
+
+    [Fact]
+    public void List_prints_type_tab_name_for_every_object_and_exits_0()
+    {
+        var r = Run("--list");
+        Assert.Equal(ExitCode.Success, r.Code);
+        Assert.Equal("role\tR\ntable\tT\nprocedure\tP\n", r.Out);
+        // The listing is data: no Done line after it.
+        Assert.Equal(Connecting + Reading, r.Err);
+    }
+
+    [Fact]
+    public void List_narrows_to_the_type_given()
+    {
+        var r = Run("--list", "--type", "proc");
+        Assert.Equal(ExitCode.Success, r.Code);
+        Assert.Equal("procedure\tP\n", r.Out);
+    }
+
+    [Fact]
+    public void List_of_a_type_the_fixture_has_none_of_prints_nothing_and_exits_0()
+    {
+        var r = Run("--list", "--type", "udf");
+        Assert.Equal(ExitCode.Success, r.Code);
+        Assert.Equal("", r.Out);
+    }
+
+    // ---- the target is checked before anything connects ----
+
+    [Fact]
+    public void A_foreign_target_is_refused_before_anything_connects()
+    {
+        using var dir = new TempDirectory();
+        var out_ = dir.File("tree");
+        Directory.CreateDirectory(out_);
+        File.WriteAllText(Path.Combine(out_, "precious.txt"), "keep\n");
+
+        var r = Run("-o", out_);
+        Assert.Equal(ExitCode.Infrastructure, r.Code);
+        Assert.Equal("", r.Out);
+        Assert.Equal(
+            $"[ERROR] {Path.GetFullPath(out_)} is not empty and was not written by fb-dump (no {Layout.ManifestName}); "
+            + "refusing to touch it — pass --force to override\n",
+            r.Err);
+        Assert.Empty(catalog.Calls); // no open, no begin, no command
+        Assert.Equal("keep\n", File.ReadAllText(Path.Combine(out_, "precious.txt")));
+    }
+
+    [Fact]
+    public void Our_tree_with_a_stranger_is_refused_before_anything_connects()
+    {
+        using var dir = new TempDirectory();
+        var out_ = dir.File("tree");
+        Directory.CreateDirectory(out_);
+        File.WriteAllText(Path.Combine(out_, Layout.ManifestName), Layout.Preset("numbered").ToToml());
+        Directory.CreateDirectory(Path.Combine(out_, ".git"));
+
+        var r = Run("-o", out_);
+        Assert.Equal(ExitCode.Infrastructure, r.Code);
+        Assert.Contains("a full dump would delete", r.Err);
+        Assert.Empty(catalog.Calls);
+    }
+
+    // ---- the connection and its failure ----
+
+    [Fact]
+    public void A_failed_open_is_infrastructure_and_nothing_else_happens()
+    {
+        catalog.OpenError = new IOException("no server");
+
+        var r = Run();
+        Assert.Equal(ExitCode.Infrastructure, r.Code);
+        Assert.Equal("", r.Out);
+        Assert.Equal(Connecting + "[ERROR] IOException: no server\n", r.Err);
+        // The factory let the half-open connection go; the run never read a row.
+        Assert.Equal(["open", "dispose"], catalog.Calls);
+        Assert.Empty(catalog.Commands);
+    }
+
+    [Fact]
+    public void An_undecodable_blob_gets_the_two_line_charset_hint()
+    {
+        // Cyrillic "Аа" as WIN1251 stores it — bytes UTF8 refuses, and no fallback was given.
+        catalog.Role("R", [0xC0, 0xE0]);
+
+        var r = Run();
+        Assert.Equal(ExitCode.Infrastructure, r.Code);
+        Assert.Equal("", r.Out);
+        var lines = r.Err.Split('\n');
+        Assert.Equal(5, lines.Length); // the two Info lines, the two hints, and the trailing empty piece
+        Assert.Equal(Connecting, lines[0] + "\n");
+        Assert.Equal(Reading, lines[1] + "\n");
+        Assert.StartsWith("[ERROR] Cannot decode metadata: ", lines[2]);
+        Assert.DoesNotContain('\n', lines[2]);
+        Assert.Equal(
+            "[ERROR] The database charset is probably not UTF8: pass --charset (e.g. WIN1251), "
+            + "or --fallback-charset for mixed-encoding metadata",
+            lines[3]);
+    }
+
+    [Fact]
+    public void The_catalog_is_disposed_once_even_when_the_read_fails()
+    {
+        catalog.ThrowOnRead(Queries.Roles, new InvalidOperationException("the roles went away"));
+
+        var r = Run();
+        Assert.Equal(ExitCode.Infrastructure, r.Code);
+        // The read failed after the walk began; the connection still ends once, and completely:
+        // rolled back, the transaction let go, then the attachment.
+        Assert.Equal(["rollback", "transaction dispose", "dispose"], catalog.Calls[^3..]);
+    }
+
+    [Fact]
+    public void A_dispose_that_fails_is_a_debug_line_only()
+    {
+        catalog.DisposeError = new IOException("dispose failed");
+
+        var r = Run();
+        Assert.Equal(ExitCode.Success, r.Code);
+        // The failure of letting the connection go is not the run's: the run is done, its output written.
+        Assert.Equal(Connecting + Reading + $"[INFO] Done: {Statements} statement(s) printed as a script\n", r.Err);
+    }
+
+    [Fact]
+    public void A_dispose_that_fails_says_so_under_verbose()
+    {
+        catalog.DisposeError = new IOException("dispose failed");
+
+        var r = Run("-v");
+        Assert.EndsWith("[DEBUG] Could not close the connection cleanly: dispose failed\n", r.Err);
+    }
+
+    // ---- one connection, one transaction, one read ----
+
+    [Fact]
+    public void The_transaction_is_read_only_and_never_waits()
+    {
+        Run();
+        Assert.Equal(
+            FbTransactionBehavior.Read | FbTransactionBehavior.NoWait
+            | FbTransactionBehavior.ReadCommitted | FbTransactionBehavior.RecVersion,
+            catalog.Behavior);
+    }
+
+    [Fact]
+    public void Snapshot_isolation_is_concurrency()
+    {
+        Run("--isolation", "snapshot");
+        Assert.Equal(FbTransactionBehavior.Read | FbTransactionBehavior.NoWait | FbTransactionBehavior.Concurrency, catalog.Behavior);
+    }
+
+    [Fact]
+    public void The_catalog_is_read_exactly_once()
+    {
+        // The reader's walk: the database's two rows, the catalog's own columns (asked for when the
+        // first version-dependent form is chosen), then every collection in the canonical order — the
+        // field dimensions as often as a collection needs them, once for the domains and once for the
+        // tables' columns. Nothing twice over, nothing re-read.
+        var r = Run();
+        Assert.Equal(ExitCode.Success, r.Code);
+        Assert.Equal(
+        [
+            Queries.Dialect, Queries.Database,
+            Queries.Roles, Queries.Collations,
+            Queries.CatalogColumns, Queries.FunctionsFirebird3, Queries.FunctionArguments,
+            Queries.Generators, Queries.Exceptions, Queries.Domains, Queries.FieldDimensions,
+            Queries.TablesFirebird3, Queries.TableColumns, Queries.FieldDimensions,
+            Queries.IndicesFirebird4, Queries.IndexSegments,
+            Queries.ViewsFirebird3, Queries.ViewColumns,
+            Queries.ProceduresFirebird3, Queries.ProcedureParameters,
+            Queries.PackagesFirebird3, Queries.TriggersFirebird3,
+            Queries.Privileges, Queries.CharacterSets,
+            Queries.Constraints, Queries.ConstraintSegments, Queries.CheckSources, Queries.NotNullColumns,
+        ], catalog.Commands.Select(command => command.CommandText).ToArray());
+        Assert.Equal(1, catalog.Calls.Count(call => call == "open"));
+    }
+
+    [Fact]
+    public void A_multiline_failure_is_one_error_line()
+    {
+        catalog.ThrowOnRead(Queries.Roles, new IOException("boom\nbang"));
+
+        var r = Run();
+        Assert.Equal(ExitCode.Infrastructure, r.Code);
+        var errors = r.Err.Split('\n').Count(line => line.StartsWith("[ERROR] ", StringComparison.Ordinal));
+        Assert.Equal(1, errors);
+        Assert.Contains("[ERROR] IOException: boom bang\n", r.Err);
+    }
+
+    // ---- the settings are refused before anything connects ----
+
+    [Fact]
+    public void An_unknown_charset_is_a_usage_error_before_anything_connects()
+    {
+        var r = Run("--charset", "NOPE");
+        Assert.Equal(ExitCode.Usage, r.Code);
+        Assert.Equal("", r.Out);
+        // The factory's refusal, after the one Info line the decision order puts before the open —
+        // and before any connection is made.
+        var lines = r.Err.Split('\n');
+        Assert.Equal(Connecting, lines[0] + "\n");
+        Assert.StartsWith("[ERROR] unknown character set \"NOPE\"; choose from ", lines[1]);
+        Assert.Contains("UTF8", lines[1]);
+        Assert.Equal(2, lines.Length - 1); // the two lines and their closing newlines
+        Assert.Empty(catalog.Calls);
+    }
+
+    // ---- a closed stderr takes the code away with it ----
+
+    [Fact]
+    public void The_dump_s_exit_code_comes_out_even_when_stderr_is_gone()
+    {
+        // A script reads the exit code; a stderr pipe that closed must not turn the run into a crash —
+        // and must not turn a refusal into success either.
+        Assert.Equal(ExitCode.Success, Cli.Run(["-d", "DSN"], NoEnv, new StringWriter(), new Gone()));
+
+        using var dir = new TempDirectory();
+        var file = dir.Write("a-file", "not a directory\n");
+        Assert.Equal(ExitCode.Infrastructure, Cli.Run(["-d", "DSN", "-o", file], NoEnv, new StringWriter(), new Gone()));
+    }
+
+    sealed class Gone : TextWriter
+    {
+        public override Encoding Encoding => Encoding.UTF8;
+
+        public override void Write(char value) => throw new IOException("stderr is gone");
+
+        public override void Write(string? value) => throw new IOException("stderr is gone");
+
+        public override void Write(char[] buffer, int index, int count) => throw new IOException("stderr is gone");
+    }
+}

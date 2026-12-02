@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text;
+
 namespace FbDump;
 
 /// <summary>
@@ -6,11 +9,16 @@ namespace FbDump;
 /// <c>--help</c> and <c>--version</c> are answered (<see cref="ExitCode.Success"/>); the rules of
 /// combination are checked (Usage); the layout is chosen — the one <c>--layout</c> names, or the one
 /// recorded in the tree for a targeted export (Usage); <c>--print-layout</c> is answered (Success);
-/// the connection settings are resolved (Usage). What needs a database ends there in this build
-/// (<see cref="ExitCode.Infrastructure"/>).
-/// stdout carries data only — the usage text, the version, the layout — and diagnostics go to stderr as
-/// <see cref="Log"/> lines: one per refusal, and under <c>--verbose</c> the trace of an unexpected
-/// failure after its line.
+/// the connection settings are resolved (Usage); the target of <c>--out</c> is checked, before
+/// anything connects (<see cref="ExitCode.Infrastructure"/>); the resolved settings are reported;
+/// the catalog is opened and read (<see cref="ExitCode.Infrastructure"/> when either fails); and the
+/// run dispatches: <c>--list</c> prints the objects (Success), the full dump writes the script to
+/// stdout or the tree to <c>--out</c> — complete (<see cref="ExitCode.Success"/>) or, with skips,
+/// nothing at all or the incomplete result with <c>--allow-partial</c> (<see
+/// cref="ExitCode.Incomplete"/>).
+/// stdout carries data only — the usage text, the version, the layout, the listing, the script — and
+/// diagnostics go to stderr as <see cref="Log"/> lines: one per refusal, and under <c>--verbose</c>
+/// the trace of an unexpected failure after its line.
 /// </summary>
 public static class Cli
 {
@@ -22,11 +30,16 @@ public static class Cli
     /// </summary>
     public static ExitCode Run(string[] argv, IReadOnlyDictionary<string, string?> env, TextWriter stdout, TextWriter stderr)
     {
-        // Diagnostics go where this run is told they go, whatever they were told before.
-        Log.SetWriter(stderr);
+        // Diagnostics go where this run is told they go, whatever they were told before — one try per
+        // line, never twice at the run's result: a stderr that went away (a closed pipe) costs the
+        // diagnostics, not the exit code. The resolved settings are remembered for the catches below:
+        // the charset hint names what the run had resolved, whether the failure came before or after
+        // it was known.
+        Log.SetWriter(new Tolerant(stderr));
+        Settings? settings = null;
         try
         {
-            return Decide(argv, env, stdout);
+            return Decide(argv, env, stdout, resolved => settings = resolved);
         }
         catch (Exception ex) when (ex is UsageException or ConfigException or LayoutException)
         {
@@ -34,11 +47,29 @@ public static class Cli
             // The one who wrote them can fix that: the message says what, and the code says usage.
             return Fail(ex.Message, ExitCode.Usage);
         }
+        catch (WriterException ex)
+        {
+            // The output location cannot be used as it stands — a refusal of the precheck or of the
+            // write itself. Nothing anyone can fix from the command line: infrastructure, and the
+            // message is the refusal's own.
+            return Fail(ex.Message, ExitCode.Infrastructure);
+        }
+        catch (CatalogCharsetException ex)
+        {
+            // Text of the catalog is not text in the connection's character set, and no fallback read
+            // it: one line says what failed, a second says what usually fixes it — the resolved
+            // charset is the one that could not read it.
+            Fail("Cannot decode metadata: " + CatalogText.OneLine(ex.Message), ExitCode.Infrastructure);
+            var charset = settings?.Charset ?? Config.DefaultCharset;
+            return Fail($"The database charset is probably not {charset}: pass --charset (e.g. WIN1251), "
+                + "or --fallback-charset for mixed-encoding metadata", ExitCode.Infrastructure);
+        }
         catch (Exception ex)
         {
             // Anything else is fb-dump's own failure or the machine's. It is reported, not a crash; its
-            // trace follows at debug level, which --verbose shows.
-            return Fail($"{ex.GetType().Name}: {ex.Message}", ExitCode.Infrastructure, Trace(ex));
+            // trace follows at debug level, which --verbose shows. The message is folded onto one line:
+            // a diagnostic is a line, whatever the provider joined into it.
+            return Fail($"{ex.GetType().Name}: {CatalogText.OneLine(ex.Message)}", ExitCode.Infrastructure, Trace(ex));
         }
     }
 
@@ -47,8 +78,11 @@ public static class Cli
     static string Trace(Exception ex) => ex.ToString().Replace("\r\n", "\n");
 
     // The decisions, in order; a refusal is thrown and Run maps it to the exit code. Diagnostics go
-    // through the Log, which Run has already pointed at this run's stderr.
-    private static ExitCode Decide(string[] argv, IReadOnlyDictionary<string, string?> env, TextWriter stdout)
+    // through the Log, which Run has already pointed at this run's stderr. The order after the
+    // settings is the contract the tests pin: the target before the connection, the report before the
+    // open, the read before the dispatch — and the mode last, because it is the first thing that can
+    // still say nothing is wrong.
+    private static ExitCode Decide(string[] argv, IReadOnlyDictionary<string, string?> env, TextWriter stdout, Action<Settings> resolved)
     {
         // The command line. What cannot be read is thrown, and Run reports it like any other refusal.
         var args = ArgParser.Parse(argv);
@@ -83,20 +117,127 @@ public static class Cli
         }
 
         // The connection settings: a database must be named, here or in the environment.
-        Config.Resolve(env, args.Database, args.User, args.Role, args.Charset, args.FallbackCharset, args.Isolation);
+        var settings = Config.Resolve(env, args.Database, args.User, args.Role, args.Charset, args.FallbackCharset, args.Isolation);
+        resolved(settings);
 
-        // The connection settings are the last decision this build makes. A dump would go on to check
-        // the target directory (--out), report the resolved settings at debug level, connect, read the
-        // catalog and write — none of which is here yet. The run stops with the one line.
-        Log.Error(NoDump);
-        return ExitCode.Infrastructure;
+        // The target of --out, before anything connects: a doomed --out is reported in milliseconds,
+        // not after the schema came in. A targeted export (names given) deletes nothing, so it checks
+        // the target alone; a full dump answers for the entries a rebuild would take with it.
+        if (args.OutDir is { } target)
+        {
+            Writer.Precheck(target, args.Force, args.Names.Count > 0 ? null : layout);
+        }
+
+        // The resolved settings, at debug level: what the run is about to connect with.
+        Log.Debug($"database={settings.Database} user={settings.User ?? "(driver default)"} role={settings.Role ?? "-"} "
+            + $"charset={settings.Charset} fallback={settings.FallbackCharset ?? "-"} isolation={settings.Isolation}");
+
+        // The catalog, open for the whole run and disposed however the run ends — a connection that
+        // cannot be let go of cleanly is a debug line, never the run's result.
+        Log.Info($"Connecting ({settings.Isolation}, read-only, NO WAIT)...");
+        ResilientCatalog? catalog = null;
+        try
+        {
+            catalog = ResilientCatalog.Open(settings);
+
+            // The schema, read once. A collection that had to be re-read on the fallback connection
+            // is named at debug level: its rows come from another transaction, at another moment.
+            Log.Info("Reading the schema...");
+            var snapshot = catalog.ReadAll();
+            if (catalog.FallbackCollections is { Count: > 0 } reRead)
+            {
+                Log.Debug($"collections read through the fallback connection ({settings.FallbackCharset}): {string.Join(", ", reRead)}");
+            }
+
+            // The type of the names, or of the listing's filter — the parser's choices are the same
+            // table, so an alias that survived the parser parses here too.
+            var type = args.Type is { } alias && CategoryAliases.TryParse(alias, out var key) ? key : (CategoryKey?)null;
+
+            // The listing: one line per object, the walk's order, and done.
+            if (args.List)
+            {
+                foreach (var (category, name) in ListCommand.Objects(snapshot, type))
+                {
+                    stdout.Write($"{category}\t{name}\n");
+                }
+                return ExitCode.Success;
+            }
+
+            // The full dump, or — the names given — the targeted export, which is not written yet.
+            return args.Names.Count == 0
+                ? Full(snapshot, settings, args, layout, stdout)
+                : throw new InvalidOperationException("the targeted export is not implemented in this build");
+        }
+        finally
+        {
+            if (catalog is not null)
+            {
+                try
+                {
+                    catalog.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    Log.Debug($"Could not close the connection cleanly: {CatalogText.OneLine(ex.Message)}");
+                }
+            }
+        }
     }
 
-    // Why a run that names a database ends without one: the dump is not there, and neither is what a
-    // dump does before it connects.
-    const string NoDump =
-        "dumping is not implemented in this build: the target directory is not checked, no database is "
-        + "connected, nothing is read or written";
+    // The full dump: one walk, and the result as the script on stdout or the tree at --out. The
+    // context is the view's — stubs break the routines' call cycles in the single script; a tree keeps
+    // one definition per routine. What the walk dropped decides the exit, and nothing is written
+    // before the run knows it can write all of it.
+    private static ExitCode Full(CatalogSnapshot snapshot, Settings settings, Args args, Layout layout, TextWriter stdout)
+    {
+        var ctx = DdlContext.For(snapshot, Keywords.IsKeyword, stubs: args.OutDir is null, layout);
+        var dump = Collector.Walk(snapshot, ctx);
+
+        // The privileges the dump never asks for — a subject type no bucket takes — at debug level;
+        // those on objects that exist but are no objects of the walk (the engine's own) at info.
+        if (ctx.Grants().Unmapped is { Count: > 0 } unmapped)
+        {
+            Log.Debug($"{unmapped.Count.ToString(CultureInfo.InvariantCulture)} privilege(s) of unknown subject types were ignored");
+        }
+        if (ctx.Grants().Unconsumed() is { Count: > 0 } left)
+        {
+            Log.Info($"Privileges on {left.Count.ToString(CultureInfo.InvariantCulture)} object(s) not in the dump (system objects) were not written");
+        }
+
+        // The run's result is incomplete, and --allow-partial does not say otherwise: without it,
+        // nothing is written and the exit says why.
+        if (!dump.Complete && !args.AllowPartial)
+        {
+            Log.Error($"the dump is incomplete ({dump.Describe()}); nothing written "
+                + "(--allow-partial produces the incomplete result anyway)");
+            return ExitCode.Incomplete;
+        }
+
+        // The script to stdout. Done is this line's own word — the writer has none.
+        if (args.OutDir is null)
+        {
+            stdout.Write(dump.Script());
+            Log.Info($"Done: {dump.Artifacts.Count.ToString(CultureInfo.InvariantCulture)} statement(s) printed as a script"
+                + (dump.Complete ? "" : "; " + dump.Describe()));
+            return dump.Complete ? ExitCode.Success : ExitCode.Incomplete;
+        }
+
+        // The tree, replaced whole. A path collision is the tree's own refusal (nothing is written,
+        // --allow-partial does not override it); a refused target is infrastructure, which Run maps.
+        var written = args.OutDir;
+        try
+        {
+            var count = Writer.ReplaceTree(dump.Files(), written, layout.ToToml(), args.Force, layout);
+            Log.Info($"Done: {count.ToString(CultureInfo.InvariantCulture)} file(s) written to {written}"
+                + (dump.Complete ? "" : "; " + dump.Describe()));
+            return dump.Complete ? ExitCode.Success : ExitCode.Incomplete;
+        }
+        catch (CollectorException ex)
+        {
+            Log.Error(ex.Message);
+            return ExitCode.Incomplete;
+        }
+    }
 
     // The layout of the run. --layout names one — a preset or a file — and it is read first, so a
     // --layout that cannot be read is refused whatever else is given. A targeted export into a tree
@@ -135,6 +276,62 @@ public static class Cli
             // Nothing left to report it on.
         }
         return code;
+    }
+
+    // stderr that cannot take the run down: a diagnostic is worth one try, and a reader that went
+    // away is no reason for a finished run to report failure — the code is what a script reads. The
+    // same mercy Fail shows its own lines, carried by every line the run writes.
+    private sealed class Tolerant(TextWriter writer) : TextWriter
+    {
+        public override Encoding Encoding => writer.Encoding;
+
+        public override void Write(char value)
+        {
+            try
+            {
+                writer.Write(value);
+            }
+            catch (Exception)
+            {
+                // Nowhere left to report it on.
+            }
+        }
+
+        public override void Write(string? value)
+        {
+            try
+            {
+                writer.Write(value);
+            }
+            catch (Exception)
+            {
+                // Nowhere left to report it on.
+            }
+        }
+
+        public override void Write(char[] buffer, int index, int count)
+        {
+            try
+            {
+                writer.Write(buffer, index, count);
+            }
+            catch (Exception)
+            {
+                // Nowhere left to report it on.
+            }
+        }
+
+        public override void Flush()
+        {
+            try
+            {
+                writer.Flush();
+            }
+            catch (Exception)
+            {
+                // Nowhere left to report it on.
+            }
+        }
     }
 
     const string UsageText = """

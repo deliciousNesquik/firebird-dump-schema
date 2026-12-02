@@ -55,15 +55,26 @@ public class StdoutTests : IDisposable
     [InlineData(new[] { "--print-layout" }, ExitCode.Infrastructure, "[ERROR] UnauthorizedAccessException: Access to the path is denied.\n")]
     // What prints nothing to stdout never meets the stand-in: the usual code, the usual line.
     [InlineData(new[] { "--bogus" }, ExitCode.Usage, "[ERROR] unrecognized arguments: \"--bogus\"\n")]
-    [InlineData(new[] { "-d", "DSN" }, ExitCode.Infrastructure,
-        "[ERROR] dumping is not implemented in this build: the target directory is not checked, no database is "
-        + "connected, nothing is read or written\n")]
     public void With_a_stdout_that_cannot_be_opened_a_run_reports_it_and_the_exit_codes_stand(string[] argv, ExitCode code, string err)
     {
         var stderr = new StringWriter();
         var stdout = Stdout.Open(() => throw new UnauthorizedAccessException("Access to the path is denied."));
         Assert.Equal(code, Cli.Run(argv, NoEnv, stdout, stderr));
         Assert.Equal(err, stderr.ToString());
+    }
+
+    [Fact]
+    public void With_a_stdout_that_cannot_be_opened_a_run_whose_target_is_refused_prints_nothing()
+    {
+        // The dump is offline here the way every offline test is: its target is refused before any
+        // connection is made, so no database is reached and stdout is never written to.
+        using var dir = new TempDirectory();
+        var file = dir.Write("a-file", "not a directory\n");
+        var stderr = new StringWriter();
+        var stdout = Stdout.Open(() => throw new UnauthorizedAccessException("Access to the path is denied."));
+
+        Assert.Equal(ExitCode.Infrastructure, Cli.Run(["-d", "DSN", "-o", file], NoEnv, stdout, stderr));
+        Assert.Equal($"[ERROR] {file} exists and is not a directory\n", stderr.ToString());
     }
 
     [Fact]

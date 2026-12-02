@@ -1,0 +1,191 @@
+using FirebirdSql.Data.FirebirdClient;
+
+namespace FbDump.Tests;
+
+/// <summary>
+/// The catalog of a dump, scripted: every query a run reads has its answer — the database's two rows,
+/// and the collections a test names (a role with a membership, a table with its column, a procedure
+/// with a body; a broken object, a stale package, an undecodable description on request) — and every
+/// collection a test did not name answers empty. The catalog describes itself as a server without the
+/// Firebird 4 and 5 columns: <see cref="Queries.CatalogColumns"/> answers no rows, so the Firebird 3
+/// forms of the version-dependent queries are what a run reads, and the scripted rows carry no
+/// <c>RDB$SQL_SECURITY</c> — the row shapes of <see cref="CatalogReaderTests"/> and
+/// <see cref="TableMappingTests"/>, under the names their queries select. The answers are built when a
+/// query runs, so a test names its objects whenever it likes.
+/// The connection behind it is one <see cref="FakeConnection"/>: hand it to the seam (<see
+/// cref="SeamScope"/>) and read back what the run did — <see cref="Calls"/>, the queries in <see
+/// cref="Commands"/>, the transaction <see cref="Behavior"/> — and script its failures (<see
+/// cref="OpenError"/>, <see cref="DisposeError"/>, a fetch dying mid-read).
+/// </summary>
+internal sealed class FakeCatalog
+{
+    readonly List<object?[]> privileges = [];
+    readonly List<object?[]> roles = [];
+    readonly List<object?[]> tables = [];
+    readonly List<object?[]> columns = [];
+    readonly List<object?[]> procedures = [];
+    readonly List<object?[]> packages = [];
+    readonly Dictionary<string, Exception> throwOnRead = [];
+
+    public FakeCatalog()
+    {
+        Connection = new FakeConnection(Answer);
+        // The fixture the plan names: a role with a membership, a table with its column and a grant on
+        // it, a procedure with a body — the smallest catalog that gives every view of the walk content.
+        Role("R");
+        Membership("MEMBER", "R");
+        Table("T");
+        Grant("U1", 'S', "T");
+        Procedure("P");
+    }
+
+    /// <summary>The connection the seam hands out — what the run did, and what it may fail with.</summary>
+    public FakeConnection Connection { get; }
+
+    /// <summary>Everything done to the connection, its transaction and its commands, in order.</summary>
+    public List<string> Calls => Connection.Calls;
+
+    /// <summary>The queries the run asked for, in order — one read, or not.</summary>
+    public List<FakeCommand> Commands => Connection.Commands;
+
+    /// <summary>The flags the transaction was begun with — the factory's options, as sent.</summary>
+    public FbTransactionBehavior? Behavior => Connection.Behavior;
+
+    /// <summary>Makes <see cref="FakeConnection.Open"/> throw; the connection never opens.</summary>
+    public Exception? OpenError
+    {
+        get => Connection.OpenError;
+        set => Connection.OpenError = value;
+    }
+
+    /// <summary>Makes the run's <see cref="ResilientCatalog.Dispose"/> throw after a whole run.</summary>
+    public Exception? DisposeError
+    {
+        get => Connection.DisposeError;
+        set => Connection.DisposeError = value;
+    }
+
+    /// <summary>A role the engine does not own; <paramref name="description"/> as its BLOB bytes.</summary>
+    public void Role(string name, byte[]? description = null) =>
+        roles.Add([Pad(name), Pad("SYSDBA"), description, (short)0]);
+
+    /// <summary>A user holds the role, granted by the owner: the membership row of <c>RDB$USER_PRIVILEGES</c>
+    /// (a null grantor is the engine's own bookkeeping, which the grants layer leaves out).</summary>
+    public void Membership(string member, string role) =>
+        privileges.Add(PrivilegeRow(member, "SYSDBA", 'M', 0, role, null, 8, 13));
+
+    /// <summary>A stored table with one column of the type its row carries; nothing else about it.</summary>
+    public void Table(string name, string column = "ID")
+    {
+        tables.Add([Pad(name), (short)0, null, Pad("SYSDBA"), null, (short)0]);
+        columns.Add(ColumnRow(name, column, position: 0));
+    }
+
+    /// <summary>
+    /// The broken object: a table whose column is an identity with a default — what no declaration
+    /// makes, and what <see cref="Tables"/> refuses with the table's and the column's names.
+    /// </summary>
+    public void BrokenTable(string name, string column = "ID")
+    {
+        tables.Add([Pad(name), (short)0, null, Pad("SYSDBA"), null, (short)0]);
+        columns.Add(ColumnRow(name, column, position: 0, identityType: 0, generator: "GEN_" + column, defaultSource: "=1"));
+    }
+
+    /// <summary>A user's privilege on a table, granted by the owner.</summary>
+    public void Grant(string user, char code, string table) =>
+        privileges.Add(PrivilegeRow(user, "SYSDBA", code, 0, table, null, 8, 0));
+
+    /// <summary>A privilege whose grantee is of a type the grants layer does not know.</summary>
+    public void GrantOfUnknownGranteeType(string user, string table) =>
+        privileges.Add(PrivilegeRow(user, "SYSDBA", 'S', 0, table, null, 99, 0));
+
+    /// <summary>A stored procedure, its body as given, no parameters.</summary>
+    public void Procedure(string name, string body = "BEGIN END") =>
+        procedures.Add([Pad(name), null, (short)0, CatalogRows.Blob(body), null, null, Pad("SYSDBA"), null, (short)0]);
+
+    /// <summary>A package; <paramref name="validBody"/> false is the header-altered-since-the-body state.</summary>
+    public void Package(string name, string header, string? body, bool validBody) =>
+        packages.Add([Pad(name), CatalogRows.Blob(header), body is null ? null : CatalogRows.Blob(body),
+            validBody ? (short)1 : (short)0, Pad("SYSDBA"), null, (short)0]);
+
+    /// <summary>Makes the read of <paramref name="sql"/> die on its first row — a fetch failing mid-result.</summary>
+    public void ThrowOnRead(string sql, Exception error) => throwOnRead.Add(sql, error);
+
+    // The answer to one query, built as it runs — the fixture's objects, whatever the test named by now.
+
+    FakeTable Answer(string sql) => sql switch
+    {
+        // No column anywhere: a Firebird 3 server, so every version-dependent query runs its FB3 form.
+        _ when sql == Queries.CatalogColumns => FakeTable.Empty,
+        _ when sql == Queries.Dialect => Table([FakeColumn.SmallInt("MON$SQL_DIALECT")], [(short)3]),
+        _ when sql == Queries.Database => Table(
+            [FakeColumn.TextBlob("RDB$DESCRIPTION"), FakeColumn.Char("RDB$CHARACTER_SET_NAME"), FakeColumn.Char("RDB$OWNER_NAME")],
+            [null, CatalogRows.Char("UTF8"), CatalogRows.Char("SYSDBA")]),
+        _ when sql == Queries.Roles => Throwable(sql,
+            [FakeColumn.Char("RDB$ROLE_NAME"), FakeColumn.Char("RDB$OWNER_NAME"), FakeColumn.TextBlob("RDB$DESCRIPTION"),
+                FakeColumn.SmallInt("RDB$SYSTEM_FLAG")], [.. roles]),
+        _ when sql == Queries.TablesFirebird3 => Table(
+            [FakeColumn.Char("RDB$RELATION_NAME"), FakeColumn.SmallInt("RDB$RELATION_TYPE"), FakeColumn.Char("RDB$EXTERNAL_FILE"),
+                FakeColumn.Char("RDB$OWNER_NAME"), FakeColumn.TextBlob("RDB$DESCRIPTION"), FakeColumn.SmallInt("RDB$SYSTEM_FLAG")], [.. tables]),
+        _ when sql == Queries.TableColumns => Throwable(sql, ColumnShape, [.. columns]),
+        _ when sql == Queries.ProceduresFirebird3 => Table(
+            [FakeColumn.Char("RDB$PROCEDURE_NAME"), FakeColumn.Char("RDB$PACKAGE_NAME"), FakeColumn.SmallInt("RDB$PROCEDURE_TYPE"),
+                FakeColumn.TextBlob("RDB$PROCEDURE_SOURCE"), FakeColumn.Char("RDB$ENGINE_NAME"), FakeColumn.VarChar("RDB$ENTRYPOINT"),
+                FakeColumn.Char("RDB$OWNER_NAME"), FakeColumn.TextBlob("RDB$DESCRIPTION"), FakeColumn.SmallInt("RDB$SYSTEM_FLAG")], [.. procedures]),
+        _ when sql == Queries.PackagesFirebird3 => Table(
+            [FakeColumn.Char("RDB$PACKAGE_NAME"), FakeColumn.TextBlob("RDB$PACKAGE_HEADER_SOURCE"), FakeColumn.TextBlob("RDB$PACKAGE_BODY_SOURCE"),
+                FakeColumn.SmallInt("RDB$VALID_BODY_FLAG"), FakeColumn.Char("RDB$OWNER_NAME"), FakeColumn.TextBlob("RDB$DESCRIPTION"),
+                FakeColumn.SmallInt("RDB$SYSTEM_FLAG")], [.. packages]),
+        _ when sql == Queries.Privileges => Table(PrivilegeShape, [.. privileges]),
+        // Every collection a test did not name: the correctly-shaped nothing.
+        _ => FakeTable.Empty,
+    };
+
+    static FakeTable Table(FakeColumn[] columns, params object?[][] rows) => new(columns) { Rows = rows };
+
+    // A scripted mid-fetch failure rides on the table the query builds: the first Read throws.
+    FakeTable Throwable(string sql, FakeColumn[] columns, params object?[][] rows) =>
+        new(columns) { Rows = rows, ThrowOnRead = throwOnRead.GetValueOrDefault(sql) };
+
+    // The one column set each scripted query maps by — the names the mappers look up, in query order.
+    static readonly FakeColumn[] ColumnShape =
+    [
+        FakeColumn.Char("RDB$RELATION_NAME"), FakeColumn.Char("RDB$FIELD_NAME"), FakeColumn.SmallInt("RDB$FIELD_POSITION"),
+        FakeColumn.Char("RDB$FIELD_SOURCE"), FakeColumn.SmallInt("RDB$NULL_FLAG"), FakeColumn.TextBlob("RDB$DEFAULT_SOURCE"),
+        FakeColumn.SmallInt("RDB$COLLATION_ID"), FakeColumn.SmallInt("RDB$IDENTITY_TYPE"), FakeColumn.Char("RDB$GENERATOR_NAME"),
+        FakeColumn.TextBlob("RDB$DESCRIPTION"), FakeColumn.SmallInt("RDB$SYSTEM_FLAG"), FakeColumn.SmallInt("RDB$FIELD_TYPE"),
+        FakeColumn.SmallInt("RDB$FIELD_SUB_TYPE"), FakeColumn.SmallInt("RDB$FIELD_LENGTH"), FakeColumn.SmallInt("RDB$FIELD_SCALE"),
+        FakeColumn.SmallInt("RDB$FIELD_PRECISION"), FakeColumn.SmallInt("RDB$CHARACTER_LENGTH"), FakeColumn.SmallInt("RDB$CHARACTER_SET_ID"),
+        FakeColumn.SmallInt("DOMAIN_COLLATION_ID"), FakeColumn.SmallInt("RDB$SEGMENT_LENGTH"), FakeColumn.SmallInt("RDB$DIMENSIONS"),
+        FakeColumn.TextBlob("RDB$COMPUTED_SOURCE"), FakeColumn.SmallInt("DOMAIN_SYSTEM_FLAG"),
+        FakeColumn.BigInt("IDENTITY_INITIAL_VALUE"), FakeColumn.Integer("IDENTITY_INCREMENT"),
+    ];
+
+    static readonly FakeColumn[] PrivilegeShape =
+    [
+        FakeColumn.Char("RDB$USER"), FakeColumn.Char("RDB$GRANTOR"), FakeColumn.VarChar("RDB$PRIVILEGE"),
+        FakeColumn.SmallInt("RDB$GRANT_OPTION"), FakeColumn.Char("RDB$RELATION_NAME"), FakeColumn.Char("RDB$FIELD_NAME"),
+        FakeColumn.SmallInt("RDB$USER_TYPE"), FakeColumn.SmallInt("RDB$OBJECT_TYPE"),
+    ];
+
+    // One row of RDB$USER_PRIVILEGES as its query selects it, trimmed the way the catalog keeps it.
+    static object?[] PrivilegeRow(string user, string? grantor, char code, short grantOption, string subject,
+        string? field, short userType, short subjectType) =>
+    [
+        Pad(user), grantor is null ? null : Pad(grantor), code.ToString().PadRight(6), grantOption, Pad(subject),
+        field is null ? null : Pad(field), userType, subjectType,
+    ];
+
+    // One row of RDB$RELATION_FIELDS as its query selects it: the column's own cells and the type of
+    // the domain it names (an engine record here — INTEGER — which no user domain is).
+    static object?[] ColumnRow(string relation, string name, int position, short? notNull = null, string domain = "RDB$1",
+        short? identityType = null, string? generator = null, string? defaultSource = null) =>
+    [
+        Pad(relation), Pad(name), (short)position, Pad(domain), notNull,
+        defaultSource is null ? null : CatalogRows.Blob(defaultSource), null, identityType,
+        generator is null ? null : Pad(generator), null, (short)0, (short)7, (short)0, (short)4, (short)0, null,
+        null, null, null, null, (short)0, null, (short)1, null, null,
+    ];
+
+    static string Pad(string text) => CatalogRows.Char(text);
+}
