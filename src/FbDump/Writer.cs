@@ -1,0 +1,293 @@
+using System.Text;
+
+namespace FbDump;
+
+/// <summary>
+/// The output location cannot be used as it stands: a file where a directory is wanted, a directory
+/// that is not ours, entries a full dump would delete. The CLI maps it to
+/// <see cref="ExitCode.Infrastructure"/>.
+/// </summary>
+public sealed class WriterException(string message) : Exception(message);
+
+/// <summary>
+/// The tree writer. It knows the filesystem and nothing of Firebird: the files arrive as their
+/// tree-relative paths and rendered content, the manifest as its text, and every byte written is
+/// UTF-8 without a BOM. A full dump's tree is replaced by a swap: the new tree is built in a
+/// staging directory beside the target and renamed in, the old tree renamed aside first and
+/// deleted last — a reader sees the old tree or the new one, except for the two syscalls between
+/// the renames, and a crash there is recovered on the next run. A failure before the swap leaves
+/// the old tree intact and no staging anywhere; a failure of the second rename restores the
+/// previous tree before rethrowing. The in-place rebuild — the target that cannot be renamed —
+/// is the writer's next piece; this one carries the checks and the swap.
+/// </summary>
+public static class Writer
+{
+    /// <summary>Inside the target, for the in-place rebuild.</summary>
+    internal const string InPlaceStaging = ".fb-dump-new";
+
+    /// <summary>Parent/.{name}.fb-dump-new: where the new tree is built for the swap.</summary>
+    internal const string StagingSuffix = ".fb-dump-new";
+
+    /// <summary>Parent/.{name}.fb-dump-old: where the previous tree stands between the renames.</summary>
+    internal const string PreviousSuffix = ".fb-dump-old";
+
+    /// <summary>
+    /// The seam over Directory.Move — the one filesystem step a test must be able to fail (a mount
+    /// point, a directory in use). Static state like CatalogConnectionFactory's seams; a test that
+    /// replaces it restores it in finally.
+    /// </summary>
+    internal static Action<string, string> Move { get; set; } = (from, to) => Directory.Move(from, to);
+
+    /// <summary>
+    /// The same checks a write runs, before the catalog is read: a target that can never be written
+    /// is reported in milliseconds, not after the schema came in. <paramref name="layout"/> null is
+    /// no unowned-entries check (a targeted export deletes nothing).
+    /// </summary>
+    /// <exception cref="WriterException">The location cannot be used as it stands.</exception>
+    public static void Precheck(string outDir, bool force = false, Layout? layout = null)
+    {
+        outDir = Resolve(outDir);
+        CheckTarget(outDir, force);
+        CheckUnownedEntries(outDir, layout, force);
+    }
+
+    /// <summary>
+    /// <paramref name="outDir"/> with exactly <paramref name="files"/> + the manifest; returns the
+    /// count of files written (the manifest excluded). The swap, in order: a crashed run's previous
+    /// tree put back; the target checked; the staging created fresh; the files and then the
+    /// manifest written into it; the rename — whole when the target is absent, both renames when
+    /// it is not. The in-place rebuild replaces the renames when the target cannot be renamed.
+    /// </summary>
+    /// <exception cref="WriterException">The target is refused — before anything is touched.</exception>
+    /// <exception cref="IOException">A write or a rename failed: the old tree stands, no staging is left.</exception>
+    public static int ReplaceTree(IReadOnlyList<(string Path, string Content)> files, string outDir, string manifest,
+        bool force = false, Layout? layout = null)
+    {
+        outDir = Resolve(outDir);
+        var parent = Path.GetDirectoryName(outDir)!;
+        var staging = Path.Combine(parent, $".{Path.GetFileName(outDir)}{StagingSuffix}");
+        var previous = Path.Combine(parent, $".{Path.GetFileName(outDir)}{PreviousSuffix}");
+
+        // (1) A crash between the two renames leaves the previous tree under `previous` with no
+        // target: put it back. Anything else under that name is garbage — a manifest is what says a
+        // previous tree is a dump at all — and is removed like any other leftover below.
+        if (Directory.Exists(previous) && !Directory.Exists(outDir)
+            && File.Exists(Path.Combine(previous, Layout.ManifestName)))
+        {
+            Move(previous, outDir);
+        }
+
+        // (2) The checks run again here: the directory may have changed while the schema was read.
+        CheckTarget(outDir, force);
+        CheckUnownedEntries(outDir, layout, force);
+
+        // (3) The staging is created fresh: a leftover of an earlier run is garbage, and a previous
+        // tree standing beside a live target is one too.
+        Directory.CreateDirectory(parent);
+        Remove(staging);
+        Remove(previous);
+        Directory.CreateDirectory(staging);
+
+        int count;
+        try
+        {
+            // (4) The files first, the manifest last — a staging without the manifest is never
+            // mistaken for a restored previous tree, on this run or after a crash.
+            count = WriteFiles(files, staging);
+            File.WriteAllBytes(Path.Combine(staging, Layout.ManifestName), Encoding.UTF8.GetBytes(manifest));
+
+            // (5) Nothing to swap with — the one rename is the whole replacement.
+            if (!Directory.Exists(outDir))
+            {
+                Move(staging, outDir);
+                return count;
+            }
+
+            // (6) The old tree aside, the new one in. The second rename is the swap's atom: if it
+            // fails, the old tree goes back before the writer gives up — a reader is left with
+            // neither tree never.
+            Move(outDir, previous);
+            try
+            {
+                Move(staging, outDir);
+            }
+            catch (Exception)
+            {
+                Move(previous, outDir);
+                throw;
+            }
+        }
+        catch (Exception)
+        {
+            // A failure before the swap leaves the old tree intact and no staging anywhere. The
+            // rollback has run already when the second rename failed, so the staging holds no
+            // copy anyone needs.
+            Remove(staging);
+            throw;
+        }
+
+        // (7) The previous tree is of the past: gone if the filesystem allows, reported by name if
+        // it does not. Its removal failing is no run's failure — the tree is written.
+        try
+        {
+            Directory.Delete(previous, recursive: true);
+        }
+        catch (Exception)
+        {
+            // Reported below, when it is still there.
+        }
+        if (Directory.Exists(previous))
+        {
+            Log.Warning($"Could not remove the previous tree {previous}; delete it by hand");
+        }
+        return count;
+    }
+
+    /// <summary>
+    /// The one remover of tree entries — the in-place rebuild's loop included. A link (to a file,
+    /// to a directory, to nowhere) is unlinked, never its target; a real directory goes with
+    /// everything in it; nothing, no-op.
+    /// </summary>
+    internal static void Remove(string path)
+    {
+        if (LinkTarget(path) is not null)
+        {
+            File.Delete(path);
+        }
+        else if (Directory.Exists(path))
+        {
+            Directory.Delete(path, recursive: true);
+        }
+        else if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
+    }
+
+    // ---- the target's rules ----
+
+    // A file where a directory is wanted — a real file or a link to one; a broken link is nothing,
+    // and nothing is not refused: the tree is simply created. A non-empty directory without the
+    // manifest is not ours, and nothing of it is touched unless the run says force.
+    static void CheckTarget(string outDir, bool force)
+    {
+        if (Path.Exists(outDir) && !Directory.Exists(outDir))
+        {
+            throw new WriterException($"{outDir} exists and is not a directory");
+        }
+        if (IsForeign(outDir) && !force)
+        {
+            throw new WriterException(
+                $"{outDir} is not empty and was not written by fb-dump (no {Layout.ManifestName}); refusing to touch it — pass --force to override");
+        }
+    }
+
+    // A directory is foreign when it holds anything and carries no manifest — the marker that it
+    // is ours.
+    static bool IsForeign(string outDir) =>
+        Directory.Exists(outDir)
+        && Directory.EnumerateFileSystemEntries(outDir).Any()
+        && !File.Exists(Path.Combine(outDir, Layout.ManifestName));
+
+    // A marked tree may still hold entries no layout accounts for — a .git, a README, a stray
+    // file. A full dump would delete them, so they are named and refused; anything the run's own
+    // layout or the recorded one accounts for is ours, whatever the other says (switching layouts
+    // is not a foreign tree). A manifest this fb-dump cannot read leaves nothing recorded: the
+    // tree is still ours by its manifest's presence.
+    static void CheckUnownedEntries(string outDir, Layout? layout, bool force)
+    {
+        if (layout is null || !Directory.Exists(outDir))
+        {
+            return;
+        }
+
+        var allowed = new HashSet<string>(StringComparer.Ordinal) { Layout.ManifestName, InPlaceStaging };
+        allowed.UnionWith(layout.TopLevelEntries());
+        Layout? recorded;
+        try
+        {
+            recorded = LayoutLoader.LoadManifest(outDir);
+        }
+        catch (LayoutException)
+        {
+            recorded = null;
+        }
+        if (recorded is not null)
+        {
+            allowed.UnionWith(recorded.TopLevelEntries());
+        }
+
+        bool Ours(string name) =>
+            allowed.Contains(name)
+            || (!Directory.Exists(Path.Combine(outDir, name))
+                && (layout.OwnsRootFile(name) || (recorded is not null && recorded.OwnsRootFile(name))));
+
+        var strangers = Directory.EnumerateFileSystemEntries(outDir)
+            .Select(entry => Path.GetFileName(entry)!)
+            .Where(name => !Ours(name))
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToList();
+        if (strangers.Count > 0 && !force)
+        {
+            throw new WriterException(
+                $"{outDir} contains entries a full dump would delete: {string.Join(", ", strangers.Take(5))}{(strangers.Count > 5 ? ", …" : "")}"
+                + " — move them out (keep the tree in its own directory) or pass --force");
+        }
+    }
+
+    // ---- the filesystem pieces ----
+
+    // The files, in the order they arrive — the walk's, already canonical. Every relative path is
+    // the tree's own POSIX spelling, split into components on the way in. Returns the count.
+    static int WriteFiles(IReadOnlyList<(string Path, string Content)> files, string root)
+    {
+        foreach (var (relative, content) in files)
+        {
+            var path = Path.Combine([root, .. relative.Split('/')]);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, Encoding.UTF8.GetBytes(content));
+        }
+        return files.Count;
+    }
+
+    // --out being a link to a directory means that directory, as 1.x's resolve() meant: the full
+    // path, then the link's final target while it exists. A broken link stays what it is, and the
+    // checks report it as it stands.
+    static string Resolve(string outDir)
+    {
+        var full = Path.GetFullPath(outDir);
+        if (LinkTarget(full) is { } immediate
+            && (Directory.Exists(immediate.FullName) || File.Exists(immediate.FullName)))
+        {
+            try
+            {
+                var final = Directory.ResolveLinkTarget(full, returnFinalTarget: true);
+                if (final is not null && (Directory.Exists(final.FullName) || File.Exists(final.FullName)))
+                {
+                    return final.FullName;
+                }
+            }
+            catch (IOException)
+            {
+                // A broken link chain: the path stands as it is.
+            }
+        }
+        return full;
+    }
+
+    // The entry the link at path names, or null when path is no link at all. Asked of the link
+    // itself, never of what it points at: a broken link answers to neither Exists check, and is a
+    // link still. Either resolver answers a link of either kind.
+    static FileSystemInfo? LinkTarget(string path)
+    {
+        try
+        {
+            return Directory.ResolveLinkTarget(path, returnFinalTarget: false)
+                ?? File.ResolveLinkTarget(path, returnFinalTarget: false);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+}

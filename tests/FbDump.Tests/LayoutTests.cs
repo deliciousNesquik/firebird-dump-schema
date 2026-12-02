@@ -268,4 +268,50 @@ public class LayoutTests
         Assert.True(plain != null);
         Assert.False(plain == null);
     }
+
+    // ---- what the writer asks the layout ----
+    // The writer's unowned-entries check starts from the tree's own top-level entries and asks the
+    // layout whether a file standing in the root is its own.
+
+    [Fact]
+    public void Top_level_entries_are_the_database_file_and_the_first_component_of_every_directory()
+    {
+        var numbered = Layout.Preset("numbered").TopLevelEntries();
+        Assert.Equal(14, numbered.Count); // 13 directories + the database file
+        Assert.Contains("DATABASE.sql", numbered);
+        Assert.Contains("07_TABLES", numbered);
+
+        // The flat preset puts every category in the root: only the database file is accounted.
+        var flat = Layout.Preset("flat").TopLevelEntries();
+        Assert.Single(flat);
+        Assert.Contains("DATABASE.sql", flat);
+
+        // A nested directory accounts for its first component only.
+        var nested = LayoutLoader.FromToml("[dirs]\nindex = \"INDICES/sub\"", "t").TopLevelEntries();
+        Assert.Equal(14, nested.Count);
+        Assert.Contains("INDICES", nested);
+    }
+
+    [Fact]
+    public void A_root_file_is_owned_by_the_database_file_and_by_a_root_category_template_suffix()
+    {
+        var numbered = Layout.Preset("numbered");
+        Assert.True(numbered.OwnsRootFile("DATABASE.sql"));
+        Assert.False(numbered.OwnsRootFile("notes.sql")); // numbered has no categories in the root
+        Assert.False(numbered.OwnsRootFile(".git"));
+
+        var flat = Layout.Preset("flat");
+        Assert.True(flat.OwnsRootFile("ANY.table.sql")); // the typed template's suffix is ".sql"
+        Assert.True(flat.OwnsRootFile("notes.sql"));
+        Assert.False(flat.OwnsRootFile("notes.md"));
+    }
+
+    [Fact]
+    public void A_template_without_an_extension_owns_every_root_file()
+    {
+        var dirs = Enum.GetValues<CategoryKey>().ToDictionary(key => key, _ => "");
+        var layout = new Layout(dirs, "{name}");
+        Assert.True(layout.OwnsRootFile("notes.md"));
+        Assert.True(layout.OwnsRootFile("whatever"));
+    }
 }

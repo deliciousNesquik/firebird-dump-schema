@@ -73,6 +73,56 @@ public sealed record Layout(
     /// <summary>Written into every manifest; a tree from a newer fb-dump is refused, never guessed at.</summary>
     public const int LayoutVersion = 1;
 
+    /// <summary>
+    /// The tree's top-level entries as this layout accounts them: the database file, and the first
+    /// component of every directory that is not the tree root. What the writer's unowned-entries
+    /// check starts from — everything else standing in the root has to be a file of the layout's
+    /// (<see cref="OwnsRootFile"/>) or it is a stranger a full dump would delete.
+    /// </summary>
+    public IReadOnlySet<string> TopLevelEntries()
+    {
+        var entries = new HashSet<string>(StringComparer.Ordinal) { DatabaseFile };
+        foreach (var directory in Dirs.Values)
+        {
+            if (directory.Length > 0)
+            {
+                entries.Add(directory.Split('/')[0]);
+            }
+        }
+        return entries;
+    }
+
+    /// <summary>
+    /// Whether a file standing in the tree root is this layout's: the database file always is;
+    /// otherwise a category written in the root claims every file of its template's suffix, and a
+    /// template without a suffix claims the root whole. Names compare by the letters, whatever the
+    /// case: the tree must read the same on a filesystem that keeps no case apart (ADR-0002).
+    /// </summary>
+    public bool OwnsRootFile(string name)
+    {
+        if (name == DatabaseFile)
+        {
+            return true;
+        }
+        for (var i = 0; i < CategoryKeys.Length; i++)
+        {
+            if (Dirs[(CategoryKey)i].Length != 0)
+            {
+                continue;
+            }
+            var template = FileOverrides is not null && FileOverrides.TryGetValue((CategoryKey)i, out var perCategory)
+                ? perCategory
+                : FileTemplate;
+            var suffix = Path.GetExtension(template);
+            if (suffix.Length == 0
+                || name.ToLowerInvariant().EndsWith(suffix.ToLowerInvariant(), StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public const string DefaultPreset = "numbered";
 
     /// <summary>Canonical snake_case keys in dump order; <c>CategoryKeys[(int)key]</c> is the <c>{type}</c> value.</summary>
