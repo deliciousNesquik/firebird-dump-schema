@@ -125,9 +125,12 @@ public class DomainsTests
         // the script's bytes carry \n only, or a dump would never equal its re-dump.
         Assert.Equal([In(Path, "CREATE DOMAIN D AS INTEGER CHECK (VALUE >\n  0)", Phase.Domain)],
             Domains.Domain(Domain(validation: "CHECK (VALUE >\r\n  0)"), Context()));
-        // A lone CR folds as well, and folds before the trim, so a clause of breaks alone leaves nothing.
-        Assert.Equal([In(Path, "CREATE DOMAIN D AS INTEGER DEFAULT 1", Phase.Domain)],
-            Domains.Domain(Domain(@default: " 1\r"), Context()));
+        // A default of breaks alone leaves nothing: no DEFAULT clause at all.
+        Assert.Equal([In(Path, "CREATE DOMAIN D AS INTEGER", Phase.Domain)],
+            Domains.Domain(Domain(@default: " \r\n "), Context()));
+        // A lone CR folds as well — mid-text, where no trim reaches it.
+        Assert.Equal([In(Path, "CREATE DOMAIN D AS INTEGER DEFAULT A\nB", Phase.Domain)],
+            Domains.Domain(Domain(@default: "A\rB"), Context()));
     }
 
     [Fact]

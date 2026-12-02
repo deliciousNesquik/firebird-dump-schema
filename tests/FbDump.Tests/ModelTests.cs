@@ -36,5 +36,9 @@ public class ModelTests
         Assert.Equal(Phase.Table, a.Phase);
         Assert.Equal(Phase.Comment, (a with { Phase = Phase.Comment }).Phase);
         Assert.True((a with { Psql = true }).Psql);
+        // Pinned on the type, not the call site: the one public constructor is the record's primary
+        // one, and its third parameter — Phase, after Path and Sql — carries no default, or a
+        // construction site that forgot the phase would silently sort as a table's again.
+        Assert.False(typeof(Artifact).GetConstructors().Single().GetParameters()[2].HasDefaultValue);
     }
 }
