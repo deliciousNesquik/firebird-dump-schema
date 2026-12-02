@@ -262,6 +262,48 @@ public class CliDumpTests : IDisposable
             r.Err);
     }
 
+    // ---- a write that fails mid-swap: the matrix's weakest row ----
+
+    [Fact]
+    public void A_write_that_fails_mid_swap_exits_1_and_leaves_the_old_tree_and_no_staging()
+    {
+        using var dir = new TempDirectory();
+        var out_ = dir.File("tree");
+        Assert.Equal(ExitCode.Success, Run("-o", out_).Code);
+        var table = Path.Combine(out_, "07_TABLES/T.sql");
+        var before = Tree(out_);
+
+        // The second rename fails (a mount point, a directory in use): the rollback puts the old
+        // tree back, the staging goes, and the run is infrastructure — exit 1, the matrix's row.
+        var realMove = Writer.Move;
+        try
+        {
+            Writer.Move = (from, to) =>
+            {
+                if (Path.GetFileName(from).EndsWith(Writer.StagingSuffix, StringComparison.Ordinal))
+                {
+                    throw new IOException("the second rename failed");
+                }
+                realMove(from, to);
+            };
+            var r = Run("-o", out_);
+            Assert.Equal(ExitCode.Infrastructure, r.Code);
+            Assert.Equal("", r.Out);
+            Assert.Equal(Connecting + Reading + "[ERROR] IOException: the second rename failed\n", r.Err);
+        }
+        finally
+        {
+            Writer.Move = realMove;
+        }
+
+        Assert.Equal(before, Tree(out_));
+        Assert.Equal(Encoding.UTF8.GetBytes(TableFile), File.ReadAllBytes(table));
+        Assert.Equal(
+            ["tree"],
+            Directory.GetFileSystemEntries(dir.Path).Select(entry => Path.GetFileName(entry))
+                .Order(StringComparer.Ordinal).ToArray());
+    }
+
     // ---- the tree's collision row: exit 3, nothing written, --allow-partial does not lift it ----
 
     [Fact]
@@ -440,8 +482,10 @@ public class CliDumpTests : IDisposable
         using var dir = new TempDirectory();
         var out_ = dir.File("tree");
         Assert.Equal(ExitCode.Success, Run("-o", out_).Code);
-        // Every entry, bytes included: a rewrite that produced the same bytes through a temporary
-        // would pass a name-only proof — the bytes, and the directories with them, are the proof.
+        // Every entry, bytes included: the hex makes the proof "not one entry changed" — a
+        // name-only list would miss a byte change and a file appearing beside or inside the tree.
+        // A rewrite that produced the same bytes is invisible here on purpose; catching it is the
+        // mtime test's job.
         string[] Snapshot() => Directory
             .EnumerateFiles(dir.Path, "*", SearchOption.AllDirectories)
             .Select(entry => Path.GetRelativePath(dir.Path, entry) + ":" + Convert.ToHexString(File.ReadAllBytes(entry)))
@@ -688,48 +732,6 @@ public class CliDumpTests : IDisposable
         Assert.Equal(Connecting + Reading
             + "[ERROR] table ACCOUNT and table account both write \"07_TABLES/ACCOUNT.sql\" and \"07_TABLES/account.sql\": "
             + "file paths compare case-insensitively (ADR-0002)\n", r.Err);
-    }
-
-    // ---- a write that fails mid-swap: the matrix's weakest row ----
-
-    [Fact]
-    public void A_write_that_fails_mid_swap_exits_1_and_leaves_the_old_tree_and_no_staging()
-    {
-        using var dir = new TempDirectory();
-        var out_ = dir.File("tree");
-        Assert.Equal(ExitCode.Success, Run("-o", out_).Code);
-        var table = Path.Combine(out_, "07_TABLES/T.sql");
-        var before = Tree(out_);
-
-        // The second rename fails (a mount point, a directory in use): the rollback puts the old
-        // tree back, the staging goes, and the run is infrastructure — exit 1, the matrix's row.
-        var realMove = Writer.Move;
-        try
-        {
-            Writer.Move = (from, to) =>
-            {
-                if (Path.GetFileName(from).EndsWith(Writer.StagingSuffix, StringComparison.Ordinal))
-                {
-                    throw new IOException("the second rename failed");
-                }
-                realMove(from, to);
-            };
-            var r = Run("-o", out_);
-            Assert.Equal(ExitCode.Infrastructure, r.Code);
-            Assert.Equal("", r.Out);
-            Assert.Equal(Connecting + Reading + "[ERROR] IOException: the second rename failed\n", r.Err);
-        }
-        finally
-        {
-            Writer.Move = realMove;
-        }
-
-        Assert.Equal(before, Tree(out_));
-        Assert.Equal(Encoding.UTF8.GetBytes(TableFile), File.ReadAllBytes(table));
-        Assert.Equal(
-            ["tree"],
-            Directory.GetFileSystemEntries(dir.Path).Select(entry => Path.GetFileName(entry))
-                .Order(StringComparer.Ordinal).ToArray());
     }
 
     // ---- the target is checked before anything connects ----
