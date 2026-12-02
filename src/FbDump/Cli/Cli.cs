@@ -165,7 +165,7 @@ public static class Cli
 
             // The full dump, or — the names given — the targeted export, which is not written yet.
             return args.Names.Count == 0
-                ? Full(snapshot, settings, args, layout, stdout)
+                ? Full(snapshot, args, layout, stdout)
                 : throw new InvalidOperationException("the targeted export is not implemented in this build");
         }
         finally
@@ -188,7 +188,7 @@ public static class Cli
     // context is the view's — stubs break the routines' call cycles in the single script; a tree keeps
     // one definition per routine. What the walk dropped decides the exit, and nothing is written
     // before the run knows it can write all of it.
-    private static ExitCode Full(CatalogSnapshot snapshot, Settings settings, Args args, Layout layout, TextWriter stdout)
+    private static ExitCode Full(CatalogSnapshot snapshot, Args args, Layout layout, TextWriter stdout)
     {
         var ctx = DdlContext.For(snapshot, Keywords.IsKeyword, stubs: args.OutDir is null, layout);
         var dump = Collector.Walk(snapshot, ctx);
@@ -224,11 +224,11 @@ public static class Cli
 
         // The tree, replaced whole. A path collision is the tree's own refusal (nothing is written,
         // --allow-partial does not override it); a refused target is infrastructure, which Run maps.
-        var written = args.OutDir;
+        var outDir = args.OutDir;
         try
         {
-            var count = Writer.ReplaceTree(dump.Files(), written, layout.ToToml(), args.Force, layout);
-            Log.Info($"Done: {count.ToString(CultureInfo.InvariantCulture)} file(s) written to {written}"
+            var count = Writer.ReplaceTree(dump.Files(), outDir, layout.ToToml(), args.Force, layout);
+            Log.Info($"Done: {count.ToString(CultureInfo.InvariantCulture)} file(s) written to {outDir}"
                 + (dump.Complete ? "" : "; " + dump.Describe()));
             return dump.Complete ? ExitCode.Success : ExitCode.Incomplete;
         }
@@ -273,7 +273,7 @@ public static class Cli
         }
         catch (Exception)
         {
-            // Nothing left to report it on.
+            // Belt-and-braces: Tolerant already keeps stderr writes from throwing.
         }
         return code;
     }

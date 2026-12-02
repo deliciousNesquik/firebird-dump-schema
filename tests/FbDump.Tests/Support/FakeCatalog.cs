@@ -116,32 +116,32 @@ internal sealed class FakeCatalog
     FakeTable Answer(string sql) => sql switch
     {
         // No column anywhere: a Firebird 3 server, so every version-dependent query runs its FB3 form.
-        _ when sql == Queries.CatalogColumns => FakeTable.Empty,
-        _ when sql == Queries.Dialect => Table([FakeColumn.SmallInt("MON$SQL_DIALECT")], [(short)3]),
-        _ when sql == Queries.Database => Table(
+        _ when sql == Queries.CatalogColumns => Throwable(sql, []),
+        _ when sql == Queries.Dialect => Throwable(sql, [FakeColumn.SmallInt("MON$SQL_DIALECT")], [(short)3]),
+        _ when sql == Queries.Database => Throwable(sql,
             [FakeColumn.TextBlob("RDB$DESCRIPTION"), FakeColumn.Char("RDB$CHARACTER_SET_NAME"), FakeColumn.Char("RDB$OWNER_NAME")],
             [null, CatalogRows.Char("UTF8"), CatalogRows.Char("SYSDBA")]),
         _ when sql == Queries.Roles => Throwable(sql,
             [FakeColumn.Char("RDB$ROLE_NAME"), FakeColumn.Char("RDB$OWNER_NAME"), FakeColumn.TextBlob("RDB$DESCRIPTION"),
                 FakeColumn.SmallInt("RDB$SYSTEM_FLAG")], [.. roles]),
-        _ when sql == Queries.TablesFirebird3 => Table(
+        _ when sql == Queries.TablesFirebird3 => Throwable(sql,
             [FakeColumn.Char("RDB$RELATION_NAME"), FakeColumn.SmallInt("RDB$RELATION_TYPE"), FakeColumn.Char("RDB$EXTERNAL_FILE"),
                 FakeColumn.Char("RDB$OWNER_NAME"), FakeColumn.TextBlob("RDB$DESCRIPTION"), FakeColumn.SmallInt("RDB$SYSTEM_FLAG")], [.. tables]),
         _ when sql == Queries.TableColumns => Throwable(sql, ColumnShape, [.. columns]),
-        _ when sql == Queries.ProceduresFirebird3 => Table(
+        _ when sql == Queries.ProceduresFirebird3 => Throwable(sql,
             [FakeColumn.Char("RDB$PROCEDURE_NAME"), FakeColumn.Char("RDB$PACKAGE_NAME"), FakeColumn.SmallInt("RDB$PROCEDURE_TYPE"),
                 FakeColumn.TextBlob("RDB$PROCEDURE_SOURCE"), FakeColumn.Char("RDB$ENGINE_NAME"), FakeColumn.VarChar("RDB$ENTRYPOINT"),
                 FakeColumn.Char("RDB$OWNER_NAME"), FakeColumn.TextBlob("RDB$DESCRIPTION"), FakeColumn.SmallInt("RDB$SYSTEM_FLAG")], [.. procedures]),
-        _ when sql == Queries.PackagesFirebird3 => Table(
+        _ when sql == Queries.PackagesFirebird3 => Throwable(sql,
             [FakeColumn.Char("RDB$PACKAGE_NAME"), FakeColumn.TextBlob("RDB$PACKAGE_HEADER_SOURCE"), FakeColumn.TextBlob("RDB$PACKAGE_BODY_SOURCE"),
                 FakeColumn.SmallInt("RDB$VALID_BODY_FLAG"), FakeColumn.Char("RDB$OWNER_NAME"), FakeColumn.TextBlob("RDB$DESCRIPTION"),
                 FakeColumn.SmallInt("RDB$SYSTEM_FLAG")], [.. packages]),
-        _ when sql == Queries.Privileges => Table(PrivilegeShape, [.. privileges]),
-        // Every collection a test did not name: the correctly-shaped nothing.
-        _ => FakeTable.Empty,
+        _ when sql == Queries.Privileges => Throwable(sql, PrivilegeShape, [.. privileges]),
+        // Every collection a test did not name: the correctly-shaped nothing — still through
+        // Throwable, so a ThrowOnRead keyed on any query a run reads fires wherever a test asks it,
+        // never only where two collections happened to wire it.
+        _ => Throwable(sql, []),
     };
-
-    static FakeTable Table(FakeColumn[] columns, params object?[][] rows) => new(columns) { Rows = rows };
 
     // A scripted mid-fetch failure rides on the table the query builds: the first Read throws.
     FakeTable Throwable(string sql, FakeColumn[] columns, params object?[][] rows) =>

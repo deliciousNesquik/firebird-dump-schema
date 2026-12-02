@@ -136,8 +136,9 @@ public class CliDumpTests : IDisposable
         Assert.Equal(TableFile, File.ReadAllText(Path.Combine(out_, "07_TABLES/T.sql")));
         // The tree keeps one definition per routine: stubs are the script's.
         Assert.Equal(ProcedureFile, File.ReadAllText(Path.Combine(out_, "11_PROCEDURES/P.sql")));
-        Assert.DoesNotContain('\r', File.ReadAllText(Path.Combine(out_, "07_TABLES/T.sql")));
-        Assert.False(Encoding.UTF8.GetBytes(TableFile).AsSpan(0, 3).SequenceEqual("\uFEFF"u8), "a file starts with a BOM");
+        // The file's bytes on disk, against the constant's UTF-8: ReadAllBytes, so a BOM or a CRLF
+        // the writer ever added fails here — a check over the constant alone cannot see the disk.
+        Assert.Equal(Encoding.UTF8.GetBytes(TableFile), File.ReadAllBytes(Path.Combine(out_, "07_TABLES/T.sql")));
     }
 
     [Fact]
@@ -261,6 +262,45 @@ public class CliDumpTests : IDisposable
             r.Err);
     }
 
+    // ---- the tree's collision row: exit 3, nothing written, --allow-partial does not lift it ----
+
+    [Fact]
+    public void A_path_collision_is_incomplete_with_nothing_written_and_allow_partial_does_not_lift_it()
+    {
+        // The pin on the matrix's collision row: Files() must be evaluated inside the try that maps
+        // a CollectorException to Incomplete. Hoisted out of the try — the natural tidy-up — the same
+        // refusal would surface as exit 1, and a tree's reader would read infrastructure where the
+        // truth is "the result cannot be complete". The assertions are the exit code and the stderr
+        // line, nothing weaker; the two names differ in case only.
+        catalog.Table("ACCOUNT");
+        catalog.Table("account");
+        using var dir = new TempDirectory();
+        var out_ = dir.File("tree");
+        var collision = "[ERROR] table ACCOUNT and table account both write \"07_TABLES/ACCOUNT.sql\" and "
+            + "\"07_TABLES/account.sql\": file paths compare case-insensitively (ADR-0002)\n";
+
+        var r = Run("-o", out_);
+        Assert.Equal(ExitCode.Incomplete, r.Code);
+        Assert.Equal("", r.Out);
+        Assert.False(Directory.Exists(out_), "a refused dump must leave no tree");
+        Assert.Equal(Connecting + Reading + collision, r.Err);
+
+        // --allow-partial overrides skips, never the collision: one of two same-named files is a
+        // false record either way.
+        r = Run("-o", out_, "--allow-partial");
+        Assert.Equal(ExitCode.Incomplete, r.Code);
+        Assert.False(Directory.Exists(out_));
+        Assert.Equal(Connecting + Reading + collision, r.Err);
+
+        // The script has no paths, so no collision: the same two names print, exit 0 — the lowercase
+        // name quoted, as the renderer quotes any identifier the engine would fold.
+        var script = Run();
+        Assert.Equal(ExitCode.Success, script.Code);
+        Assert.DoesNotContain("=====", script.Out);
+        Assert.Contains("CREATE TABLE ACCOUNT", script.Out);
+        Assert.Contains("CREATE TABLE \"account\"", script.Out);
+    }
+
     // ---- the package body is no skip ----
 
     [Fact]
@@ -309,6 +349,48 @@ public class CliDumpTests : IDisposable
         var r = Run("--list", "--type", "udf");
         Assert.Equal(ExitCode.Success, r.Code);
         Assert.Equal("", r.Out);
+    }
+
+    // ---- a write that fails mid-swap: the matrix's weakest row, at the CLI ----
+
+    [Fact]
+    public void A_write_that_fails_mid_swap_exits_1_and_leaves_the_old_tree_and_no_staging()
+    {
+        using var dir = new TempDirectory();
+        var out_ = dir.File("tree");
+        Assert.Equal(ExitCode.Success, Run("-o", out_).Code);
+        var table = Path.Combine(out_, "07_TABLES/T.sql");
+        var before = Tree(out_);
+
+        // The second rename fails (a mount point, a directory in use): the rollback puts the old
+        // tree back, the staging goes, and the run is infrastructure — exit 1, the matrix's row.
+        var realMove = Writer.Move;
+        try
+        {
+            Writer.Move = (from, to) =>
+            {
+                if (Path.GetFileName(from).EndsWith(Writer.StagingSuffix, StringComparison.Ordinal))
+                {
+                    throw new IOException("the second rename failed");
+                }
+                realMove(from, to);
+            };
+            var r = Run("-o", out_);
+            Assert.Equal(ExitCode.Infrastructure, r.Code);
+            Assert.Equal("", r.Out);
+            Assert.EndsWith("[ERROR] IOException: the second rename failed\n", r.Err);
+        }
+        finally
+        {
+            Writer.Move = realMove;
+        }
+
+        Assert.Equal(before, Tree(out_));
+        Assert.Equal(Encoding.UTF8.GetBytes(TableFile), File.ReadAllBytes(table));
+        Assert.Equal(
+            ["tree"],
+            Directory.GetFileSystemEntries(dir.Path).Select(entry => Path.GetFileName(entry))
+                .Order(StringComparer.Ordinal).ToArray());
     }
 
     // ---- the target is checked before anything connects ----
@@ -382,6 +464,25 @@ public class CliDumpTests : IDisposable
             "[ERROR] The database charset is probably not UTF8: pass --charset (e.g. WIN1251), "
             + "or --fallback-charset for mixed-encoding metadata",
             lines[3]);
+    }
+
+    [Fact]
+    public void A_quiet_undecodable_blob_keeps_both_lines_of_the_charset_hint()
+    {
+        // Quiet silences the Info lines, not the errors — and both lines of the hint are errors:
+        // the diagnosis without its advice is no hint at all.
+        catalog.Role("R", [0xC0, 0xE0]);
+
+        var r = Run("-q");
+        Assert.Equal(ExitCode.Infrastructure, r.Code);
+        Assert.Equal("", r.Out);
+        var lines = r.Err.Split('\n');
+        Assert.Equal(3, lines.Length); // the two hints and the trailing empty piece
+        Assert.StartsWith("[ERROR] Cannot decode metadata: ", lines[0]);
+        Assert.Equal(
+            "[ERROR] The database charset is probably not UTF8: pass --charset (e.g. WIN1251), "
+            + "or --fallback-charset for mixed-encoding metadata\n",
+            lines[1] + "\n");
     }
 
     [Fact]
@@ -498,21 +599,11 @@ public class CliDumpTests : IDisposable
     {
         // A script reads the exit code; a stderr pipe that closed must not turn the run into a crash —
         // and must not turn a refusal into success either.
-        Assert.Equal(ExitCode.Success, Cli.Run(["-d", "DSN"], NoEnv, new StringWriter(), new Gone()));
+        Assert.Equal(ExitCode.Success, Cli.Run(["-d", "DSN"], NoEnv, new StringWriter(), new ThrowingWriter("stderr is gone")));
 
         using var dir = new TempDirectory();
         var file = dir.Write("a-file", "not a directory\n");
-        Assert.Equal(ExitCode.Infrastructure, Cli.Run(["-d", "DSN", "-o", file], NoEnv, new StringWriter(), new Gone()));
-    }
-
-    sealed class Gone : TextWriter
-    {
-        public override Encoding Encoding => Encoding.UTF8;
-
-        public override void Write(char value) => throw new IOException("stderr is gone");
-
-        public override void Write(string? value) => throw new IOException("stderr is gone");
-
-        public override void Write(char[] buffer, int index, int count) => throw new IOException("stderr is gone");
+        Assert.Equal(ExitCode.Infrastructure,
+            Cli.Run(["-d", "DSN", "-o", file], NoEnv, new StringWriter(), new ThrowingWriter("stderr is gone")));
     }
 }

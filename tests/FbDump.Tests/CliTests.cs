@@ -159,6 +159,8 @@ public class CliTests : IDisposable
     [InlineData(new[] { "--force" }, "[ERROR] --force applies to --out only\n")]
     [InlineData(new[] { "--list", "A" }, "[ERROR] --list cannot be combined with object names\n")]
     [InlineData(new[] { "--type", "table" }, "[ERROR] --type needs object names or --list\n")]
+    // The targeted export's escape hatch does not exist: partial is the full dump's alone.
+    [InlineData(new[] { "--allow-partial", "A" }, "[ERROR] --allow-partial applies to the full dump only\n")]
     // The rules are checked before the layout is read and before --print-layout is honoured.
     [InlineData(new[] { "--print-layout", "--force" }, "[ERROR] --force applies to --out only\n")]
     [InlineData(new[] { "--print-layout", "--layout", "nope", "--force" },
@@ -612,12 +614,4 @@ public class CliTests : IDisposable
         Letters.Where(letter => Refusal(["-" + letter]) != $"unrecognized arguments: \"-{letter}\"")
             .Select(letter => letter.ToString())
             .ToArray();
-
-    sealed class ThrowingWriter(string message) : TextWriter
-    {
-        public override Encoding Encoding => Encoding.UTF8;
-        public override void Write(char value) => throw new IOException(message);
-        public override void Write(string? value) => throw new IOException(message);
-        public override void Write(char[] buffer, int index, int count) => throw new IOException(message);
-    }
 }
