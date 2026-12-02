@@ -512,6 +512,49 @@ public class WriterTests : IDisposable
     }
 
     [Fact]
+    public void A_stale_previous_tree_beside_an_in_place_rebuild_is_reported()
+    {
+        // Hook 1 (the current directory inside the target) returns before the swap's step (3),
+        // where a previous tree is collected and reported — so a stale .fb-dump-old left by run N
+        // would never be named on this path, and would stand silently beside a healthy target on
+        // every run that enters through it. It is named here, exactly once, and left as it stands.
+        var tree = Tree();
+        Writer.ReplaceTree([("DATABASE.sql", "old\n")], tree, Numbered.ToToml(), layout: Numbered);
+        var stale = parent.File(".schema.fb-dump-old");
+        Directory.CreateDirectory(stale);
+        File.WriteAllText(Path.Combine(stale, ".fb-dump.toml"), Numbered.ToToml());
+        File.WriteAllText(Path.Combine(stale, "DATABASE.sql"), "old\n");
+
+        Log.SetLevel(Level.Verbose);
+        var cwd = Environment.CurrentDirectory;
+        Environment.CurrentDirectory = tree;
+        var canonical = Environment.CurrentDirectory; // the process spells its cwd canonically
+        try
+        {
+            Writer.ReplaceTree([("DATABASE.sql", "new\n")], ".", Numbered.ToToml(), layout: Numbered);
+        }
+        finally
+        {
+            // The cwd is back before the scratch parent disposes: a cwd inside it would keep the
+            // directory alive and turn a real failure into a cleanup leak.
+            Environment.CurrentDirectory = cwd;
+        }
+
+        // The warning names the previous tree as the run spelled it — through the resolved target,
+        // whose parent is the canonical spelling of the scratch root on macOS (/private/var/…).
+        var named = Path.Combine(Path.GetDirectoryName(canonical)!, ".schema.fb-dump-old");
+        Assert.Equal(
+            $"[DEBUG] {canonical} cannot be swapped (the current directory is inside it); rebuilding it in place\n"
+            + $"[WARNING] Could not remove the previous tree {named}; delete it by hand\n",
+            stderr.ToString());
+        Assert.Equal("new\n", File.ReadAllText(parent.File("schema/DATABASE.sql"))); // rebuilt in place
+        Assert.Equal([".fb-dump.toml", "DATABASE.sql"], Listing(tree));
+        Assert.Equal([".fb-dump.toml", "DATABASE.sql"], Listing(stale)); // the stale tree is untouched
+        Assert.Equal("old\n", File.ReadAllText(parent.File(".schema.fb-dump-old/DATABASE.sql")));
+        Assert.Equal([".schema.fb-dump-old", "schema"], Listing(parent.Path));
+    }
+
+    [Fact]
     public void A_link_as_the_target_swaps_the_real_directory_and_leaves_the_link()
     {
         var real = parent.File("real");

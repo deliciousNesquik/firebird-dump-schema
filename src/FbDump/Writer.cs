@@ -97,7 +97,16 @@ public static class Writer
         if (NeedsInPlace(outDir, Environment.CurrentDirectory))
         {
             Log.Debug($"{outDir} cannot be swapped (the current directory is inside it); rebuilding it in place");
-            return ReplaceInPlace(files, outDir, manifest, null);
+            var written = ReplaceInPlace(files, outDir, manifest, null);
+            // This early return retires the swap's step (7), like the staging-refusal return
+            // below: a previous tree this run could not remove — or an earlier run left standing —
+            // is never collected here, so it is reported the same way, or it would stand silently
+            // beside a healthy target on every run that enters through the current directory.
+            if (Directory.Exists(previous))
+            {
+                Log.Warning($"Could not remove the previous tree {previous}; delete it by hand");
+            }
+            return written;
         }
 
         // (3) The staging is created fresh: a leftover of an earlier run is garbage, and a previous
