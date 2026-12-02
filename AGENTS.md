@@ -21,7 +21,10 @@ A filter that matches nothing exits 8. Run the whole suite before a commit, neve
 - **Firebird transactions are read-only and NO WAIT** — begin every transaction with explicit options (`Read | ReadCommitted | RecVersion | NoWait` + the isolation the user chose, through `CatalogConnectionFactory.TransactionFactory`). The provider's parameterless begin builds a WRITABLE transaction: only the `Read` flag gives read-only, and only the isolation flags decide what the run sees. Never call `BeginTransaction()` without options.
 - **Exit codes**: `0` success, `1` infrastructure failure, `2` usage error, `3` incomplete result (one skipped object discards a full dump). stdout carries data only; every diagnostic is a `[TAG] message` line on stderr.
 - **Tests run serially** because `Log` is static state. Every test class that touches it, itself or through `Cli.Run`, holds a `LogScope` per test (`tests/FbDump.Tests/Support/LogScope.cs`): a field initializer opens it, `Dispose` restores the writer and the level.
-- **`tests/Fixtures/` holds 1.x manifests**: parsing input, never byte fixtures. They carry `-text` in `.gitattributes`, so git never touches their bytes.
+- **`tests/Fixtures/` holds 1.x manifests and 2.0's self-goldens** (under `goldens/`): the manifests
+  are parsing input, never byte fixtures, and carry `-text` in `.gitattributes`, so git never touches
+  their bytes; the goldens are the committed dump of the live fixture database — byte fixtures, and
+  any byte that changes in them is a reviewed change, never regenerated in passing.
 - **Commits carry no AI mentions** — no `Co-Authored-By`, no "generated with". Conventional commit, subject states what changed (descriptive is fine — "feat: argument parsing and validation" is the house style), body says why.
 
 ## Known restore limits
@@ -34,3 +37,23 @@ A filter that matches nothing exits 8. Run the whole suite before a commit, neve
   statements of the DDL/database triggers that follow it within phase 19.
   Whether that residual deserves reordering is a Phase 4 writer decision
   (ADR to follow); no INACTIVE workaround is required for restore.
+- **A computed column that calls a PSQL routine cannot apply.** `COMPUTED BY`
+  is emitted in `Phase.Table` (8), before `Phase.RoutineStub` (11), and Firebird
+  resolves the function at CREATE TABLE time — a routine that does not exist
+  yet is a refusal. No ALTER path preserves the column's position, so the
+  create cannot be deferred or patched afterwards. The fixture avoids such a
+  column by design.
+- **A computed column referencing another table cannot apply.** The plan's
+  round-trip limit: the partner table is created later in the walk (tables are
+  ordinal within the category), and the expression needs it in place. The
+  fixture avoids one by design.
+- **A view over another view may re-dump unequal.** The plan's round-trip
+  limit: what the re-dumped view spells depends on the underlying view's
+  engine-assigned ordinal column names, so the second dump can differ from the
+  first with nothing wrong on either side. The fixture avoids one by design.
+- **A package whose header was altered without its body is dumped as its
+  header alone.** `RDB$VALID_BODY_FLAG` false says the body no longer matches
+  the header, and the engine refuses a `RECREATE PACKAGE BODY` whose body does
+  not match the header it loads — the statement would be dead on apply. The
+  generator skips it with a warning naming the package (ViewsPackagesTriggers);
+  a null flag (Firebird 3) and a true flag keep the body as before.
