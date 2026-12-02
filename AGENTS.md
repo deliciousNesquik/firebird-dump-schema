@@ -51,9 +51,11 @@ A filter that matches nothing exits 8. Run the whole suite before a commit, neve
   limit: what the re-dumped view spells depends on the underlying view's
   engine-assigned ordinal column names, so the second dump can differ from the
   first with nothing wrong on either side. The fixture avoids one by design.
-- **A package whose header was altered without its body is dumped as its
-  header alone.** `RDB$VALID_BODY_FLAG` false says the body no longer matches
-  the header, and the engine refuses a `RECREATE PACKAGE BODY` whose body does
-  not match the header it loads — the statement would be dead on apply. The
-  generator skips it with a warning naming the package (ViewsPackagesTriggers);
-  a null flag (Firebird 3) and a true flag keep the body as before.
+- **A package whose header was altered after its body was written is dumped
+  as stored, with a warning.** The engine sets `RDB$VALID_BODY_FLAG` false on
+  every header ALTER — it says "altered since the body was written", not
+  "body does not match": a `RECREATE PACKAGE BODY` is refused only where the
+  header changed a routine signature or added one (PackageNodes.epp). The
+  body is dumped with an apply warning naming the package
+  (ViewsPackagesTriggers); a NULL flag means no body at all — `DROP PACKAGE
+  BODY` nulls the source — so nothing is dumped for it.

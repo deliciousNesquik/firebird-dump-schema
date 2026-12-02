@@ -106,7 +106,7 @@ public sealed record ExternalFunctionRecord(string Name, string ModuleName, stri
 /// <c>RDB$SQL_SECURITY</c> (Firebird 4 and later) of the header: true <c>DEFINER</c>, false <c>INVOKER</c> —
 /// the body takes no clause of its own. Null when none was declared, and on a Firebird 3 server.
 /// </param>
-/// <param name="HasValidBody"><c>RDB$VALID_BODY_FLAG</c>: false when the body no longer matches the header.</param>
+/// <param name="HasValidBody"><c>RDB$VALID_BODY_FLAG</c>: false when the header was altered since the body was written — the flag gates CREATE-versus-RECREATE in the engine, not the body's fate — and it exists on Firebird 3 as well; null for a package without a body (<c>DROP PACKAGE BODY</c> nulls the source).</param>
 /// <param name="OwnerName"><c>RDB$OWNER_NAME</c>.</param>
 /// <param name="Description"><c>RDB$DESCRIPTION</c>.</param>
 /// <param name="SystemFlag"><c>RDB$SYSTEM_FLAG</c>; null means user-defined.</param>
