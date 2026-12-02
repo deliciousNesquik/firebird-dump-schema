@@ -13,6 +13,7 @@ import pytest
 from parity_check import (
     FROZEN_KINDS,
     ObjectRecord,
+    _FOLD_TABLE,
     classify,
     normalize,
     parse_tree,
@@ -432,6 +433,59 @@ def test_normalize_identity_start_fold_is_anchored_to_identity():
     assert normalize("ALTER SEQUENCE LC_S RESTART (START WITH 1)") == (
         "ALTER SEQUENCE LC_S RESTART (START WITH 1)"
     )
+
+
+# --------------------------------------------------- the folds' literal guards
+# One guard row per fold in parity_check.py's _FOLD_TABLE: the fold's trigger
+# words sit inside a string literal, and a literal's contents are values — the
+# fold must leave them exactly as written (uppercased only, as normalize() is
+# allowed to be). These are regression pins, one per fold id, in the table's
+# own order.
+
+FOLD_LITERAL_GUARDS = [
+    ("paren-padding",
+     "COMMENT ON TABLE LC_T IS '( padded )'",
+     "( PADDED )"),
+    ("param-default",
+     "COMMENT ON TABLE LC_T IS 'x = y'",
+     "'X = Y'"),
+    ("array-space",
+     "COMMENT ON TABLE LC_T IS 'x [n]'",
+     "'X [N]'"),
+    ("array-bounds",
+     "COMMENT ON TABLE LC_T IS 'a[3, 4]'",
+     "'A[3, 4]'"),
+    ("blob-subtype-text",
+     "COMMENT ON TABLE LC_T IS ' SUB_TYPE TEXT '",
+     "' SUB_TYPE TEXT '"),
+    ("blob-subtype-binary",
+     "COMMENT ON TABLE LC_T IS ' SUB_TYPE BINARY SEGMENT SIZE 80 '",
+     "' SUB_TYPE BINARY SEGMENT SIZE 80 '"),
+    ("segment-size-default",
+     "COMMENT ON TABLE LC_T IS ' SEGMENT SIZE 80 '",
+     "' SEGMENT SIZE 80 '"),
+    ("charset-default-clause",
+     "COMMENT ON TABLE LC_T IS ' CHARACTER SET UTF8 COLLATE X '",
+     "' CHARACTER SET UTF8 COLLATE X '"),
+    ("identity-start-one",
+     "COMMENT ON TABLE LC_T IS 'AS IDENTITY (START WITH 1)'",
+     "'AS IDENTITY (START WITH 1)'"),
+    ("identity-not-null",
+     "COMMENT ON TABLE LC_T IS 'AS IDENTITY NOT NULL'",
+     "'AS IDENTITY NOT NULL'"),
+]
+
+
+@pytest.mark.parametrize(("fold_id", "statement", "must_keep"), FOLD_LITERAL_GUARDS,
+                         ids=[row[0] for row in FOLD_LITERAL_GUARDS])
+def test_the_fold_keeps_a_literal_that_carries_its_words(fold_id, statement, must_keep):
+    assert must_keep in normalize(statement), fold_id
+
+
+def test_the_literal_guard_table_covers_every_fold():
+    # One guard per fold id, in the table's order — a fold added without its
+    # guard row fails here.
+    assert [row[0] for row in FOLD_LITERAL_GUARDS] == [fold_id for fold_id, _p, _r in _FOLD_TABLE]
 
 
 # ------------------------------------------------------------------ classify
