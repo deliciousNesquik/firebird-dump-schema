@@ -351,6 +351,318 @@ public class CliDumpTests : IDisposable
         Assert.Equal("", r.Out);
     }
 
+    // ---- the targeted export ----
+
+    [Fact]
+    public void A_targeted_export_prints_the_matched_objects_file_and_exits_0()
+    {
+        // Firebird folds unquoted identifiers to upper case: the spelling on the command line is not
+        // the name in the catalog. The match is case-insensitive; the output spells the catalog's.
+        catalog.Table("ACCOUNT");
+
+        var r = Run("account");
+        Assert.Equal(ExitCode.Success, r.Code);
+        // The listing form — the tree golden's own — and nothing else: no preamble file, no blank
+        // line after the last block.
+        Assert.Equal("-- ===== 07_TABLES/ACCOUNT.sql =====\nCREATE TABLE ACCOUNT (\n  ID SMALLINT\n);\n", r.Out);
+        Assert.False(r.Out.EndsWith("\n\n", StringComparison.Ordinal), "stdout ends in a blank line");
+        Assert.Equal(Connecting + Reading
+            + "[INFO] Done: 1 file(s) printed, 0 unchanged; 1 object(s), 0 skipped, 0 not found\n", r.Err);
+    }
+
+    [Fact]
+    public void The_type_narrows_the_names_to_its_category()
+    {
+        var r = Run("P", "--type", "proc");
+        Assert.Equal(ExitCode.Success, r.Code);
+        Assert.Equal($"-- ===== 11_PROCEDURES/P.sql =====\n{ProcedureFile}", r.Out);
+        Assert.Equal(Connecting + Reading
+            + "[INFO] Done: 1 file(s) printed, 0 unchanged; 1 object(s), 0 skipped, 0 not found\n", r.Err);
+
+        // The same name under a type it does not have answers nothing: missing, and nothing to write.
+        r = Run("P", "--type", "table");
+        Assert.Equal(ExitCode.Incomplete, r.Code);
+        Assert.Equal("", r.Out);
+        Assert.Equal(Connecting + Reading + "[WARNING] Object not found: P\n" + "[ERROR] Nothing to write\n", r.Err);
+    }
+
+    [Fact]
+    public void A_name_in_two_categories_prints_two_blocks_in_walk_order_and_says_so_once()
+    {
+        catalog.Table("X");
+        catalog.Procedure("X");
+
+        var r = Run("X");
+        Assert.Equal(ExitCode.Success, r.Code);
+        // The walk's order: the table (phase 8) before the procedure (phase 12), each in its own file.
+        Assert.Equal(
+            "-- ===== 07_TABLES/X.sql =====\nCREATE TABLE X (\n  ID SMALLINT\n);\n\n"
+            + "-- ===== 11_PROCEDURES/X.sql =====\nSET TERM ^ ;\n\nCREATE OR ALTER PROCEDURE X\nAS\nBEGIN END\n^\n\nSET TERM ; ^\n",
+            r.Out);
+        Assert.Equal(Connecting + Reading
+            + "[INFO] \"X\" matched several categories: procedure, table\n"
+            + "[INFO] Done: 2 file(s) printed, 0 unchanged; 2 object(s), 0 skipped, 0 not found\n", r.Err);
+    }
+
+    [Fact]
+    public void A_missing_name_warns_writes_the_found_object_and_exits_3()
+    {
+        var r = Run("T", "NOPE");
+        Assert.Equal(ExitCode.Incomplete, r.Code);
+        Assert.Equal("-- ===== 07_TABLES/T.sql =====\n" + TableFile, r.Out);
+        Assert.Equal(Connecting + Reading + "[WARNING] Object not found: NOPE\n"
+            + "[INFO] Done: 1 file(s) printed, 0 unchanged; 1 object(s), 0 skipped, 1 not found\n", r.Err);
+    }
+
+    [Fact]
+    public void A_byte_identical_refresh_writes_nothing_and_touches_no_mtime()
+    {
+        using var dir = new TempDirectory();
+        var out_ = dir.File("tree");
+        Assert.Equal(ExitCode.Success, Run("-o", out_).Code);
+        var table = Path.Combine(out_, "07_TABLES/T.sql");
+        var time = new DateTime(2020, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(table, time);
+
+        var r = Run("T", "-o", out_);
+
+        Assert.Equal(ExitCode.Success, r.Code);
+        Assert.Equal("", r.Out);
+        Assert.Equal(Connecting + Reading
+            + $"[INFO] Done: 0 file(s) written to {out_}, 1 unchanged; 1 object(s), 0 skipped, 0 not found\n", r.Err);
+        // The time the test set is the proof nothing was written at all.
+        Assert.Equal(time, File.GetLastWriteTimeUtc(table));
+    }
+
+    [Fact]
+    public void A_no_op_refresh_is_a_no_op_on_disk()
+    {
+        using var dir = new TempDirectory();
+        var out_ = dir.File("tree");
+        Assert.Equal(ExitCode.Success, Run("-o", out_).Code);
+        var before = Directory.GetFileSystemEntries(dir.Path, "*", SearchOption.AllDirectories)
+            .Order(StringComparer.Ordinal).ToArray();
+
+        var r = Run("T", "-o", out_);
+
+        Assert.Equal(ExitCode.Success, r.Code);
+        // Not one entry appeared, changed, or went: no staging beside the tree, no rewrite inside it.
+        Assert.Equal(before, Directory.GetFileSystemEntries(dir.Path, "*", SearchOption.AllDirectories)
+            .Order(StringComparer.Ordinal).ToArray());
+    }
+
+    [Fact]
+    public void A_hand_edited_file_is_rewritten_to_the_dump_s_bytes_and_the_rest_is_untouched()
+    {
+        using var dir = new TempDirectory();
+        var out_ = dir.File("tree");
+        Assert.Equal(ExitCode.Success, Run("-o", out_).Code);
+        File.AppendAllText(Path.Combine(out_, "07_TABLES/T.sql"), "/* edit */\n");
+        var database = Path.Combine(out_, "DATABASE.sql");
+        var role = Path.Combine(out_, "01_ROLES/R.sql");
+        var procedure = Path.Combine(out_, "11_PROCEDURES/P.sql");
+        var manifest = Path.Combine(out_, Layout.ManifestName);
+        var time = new DateTime(2020, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        foreach (var path in new[] { database, role, procedure, manifest })
+        {
+            File.SetLastWriteTimeUtc(path, time);
+        }
+
+        var r = Run("T", "-o", out_);
+
+        Assert.Equal(ExitCode.Success, r.Code);
+        Assert.Equal(Connecting + Reading
+            + $"[INFO] Done: 1 file(s) written to {out_}, 0 unchanged; 1 object(s), 0 skipped, 0 not found\n", r.Err);
+        // The edit is gone: the file is the full dump's bytes again — and only that file changed.
+        Assert.Equal(Encoding.UTF8.GetBytes(TableFile), File.ReadAllBytes(Path.Combine(out_, "07_TABLES/T.sql")));
+        Assert.Equal(Encoding.UTF8.GetBytes(DatabaseFile), File.ReadAllBytes(database));
+        Assert.Equal(Encoding.UTF8.GetBytes(RoleFile), File.ReadAllBytes(role));
+        Assert.Equal(Encoding.UTF8.GetBytes(ProcedureFile), File.ReadAllBytes(procedure));
+        Assert.Equal(Encoding.UTF8.GetBytes(Layout.Preset("numbered").ToToml()), File.ReadAllBytes(manifest));
+        foreach (var path in new[] { database, role, procedure, manifest })
+        {
+            Assert.Equal(time, File.GetLastWriteTimeUtc(path));
+        }
+    }
+
+    [Fact]
+    public void A_targeted_export_to_a_foreign_target_is_refused_before_anything_connects()
+    {
+        using var dir = new TempDirectory();
+        var out_ = dir.File("tree");
+        Directory.CreateDirectory(out_);
+        File.WriteAllText(Path.Combine(out_, "precious.txt"), "keep\n");
+
+        var r = Run("T", "-o", out_);
+
+        Assert.Equal(ExitCode.Infrastructure, r.Code);
+        Assert.Equal("", r.Out);
+        Assert.Equal(
+            $"[ERROR] {Path.GetFullPath(out_)} is not empty and was not written by fb-dump (no {Layout.ManifestName}); "
+            + "refusing to touch it — pass --force to override\n",
+            r.Err);
+        Assert.Empty(catalog.Calls); // the precheck runs before the connection, targeted or not
+        Assert.Equal("keep\n", File.ReadAllText(Path.Combine(out_, "precious.txt")));
+    }
+
+    [Fact]
+    public void A_forced_foreign_target_takes_the_files_and_stays_unmarked()
+    {
+        using var dir = new TempDirectory();
+        var out_ = dir.File("tree");
+        Directory.CreateDirectory(out_);
+        File.WriteAllText(Path.Combine(out_, "precious.txt"), "keep\n");
+
+        var r = Run("T", "-o", out_, "--force");
+
+        Assert.Equal(ExitCode.Success, r.Code);
+        Assert.Equal("", r.Out);
+        Assert.Equal(Connecting + Reading
+            + $"[WARNING] {Path.GetFullPath(out_)} was not written by fb-dump; files were added but the directory stays unmarked (no {Layout.ManifestName})\n"
+            + $"[INFO] Done: 1 file(s) written to {out_}, 0 unchanged; 1 object(s), 0 skipped, 0 not found\n", r.Err);
+        Assert.Equal("keep\n", File.ReadAllText(Path.Combine(out_, "precious.txt")));
+        Assert.Equal(Encoding.UTF8.GetBytes(TableFile), File.ReadAllBytes(Path.Combine(out_, "07_TABLES/T.sql")));
+        Assert.False(File.Exists(Path.Combine(out_, Layout.ManifestName)), "a forced entry stays unmarked");
+    }
+
+    [Fact]
+    public void A_new_directory_gets_the_manifest()
+    {
+        using var dir = new TempDirectory();
+        var out_ = dir.File("fresh");
+
+        var r = Run("T", "-o", out_);
+
+        Assert.Equal(ExitCode.Success, r.Code);
+        Assert.Equal(Connecting + Reading
+            + $"[INFO] Done: 1 file(s) written to {out_}, 0 unchanged; 1 object(s), 0 skipped, 0 not found\n", r.Err);
+        Assert.Equal([".fb-dump.toml", "07_TABLES", "07_TABLES/T.sql"], Tree(out_));
+        Assert.Equal(Encoding.UTF8.GetBytes(Layout.Preset("numbered").ToToml()),
+            File.ReadAllBytes(Path.Combine(out_, Layout.ManifestName)));
+    }
+
+    [Fact]
+    public void A_targeted_export_writes_the_recorded_layout_and_refuses_a_mismatch()
+    {
+        catalog.Table("ACCOUNT");
+        using var dir = new TempDirectory();
+        var out_ = dir.File("tree");
+        Directory.CreateDirectory(out_);
+        var flat = Layout.Preset("flat");
+        File.WriteAllBytes(Path.Combine(out_, Layout.ManifestName), Encoding.UTF8.GetBytes(flat.ToToml()));
+
+        var r = Run("ACCOUNT", "-o", out_);
+        Assert.Equal(ExitCode.Success, r.Code);
+        // The tree's own layout decides where the file goes: a refresh does not re-lay-out the tree.
+        Assert.Equal([".fb-dump.toml", "ACCOUNT.table.sql"], Tree(out_));
+        Assert.Equal(Encoding.UTF8.GetBytes("CREATE TABLE ACCOUNT (\n  ID SMALLINT\n);\n"),
+            File.ReadAllBytes(Path.Combine(out_, "ACCOUNT.table.sql")));
+        Assert.Equal(Encoding.UTF8.GetBytes(flat.ToToml()), File.ReadAllBytes(Path.Combine(out_, Layout.ManifestName)));
+
+        // An explicit --layout must be the recorded one — the Phase 1 usage error, before any connection.
+        var manifest = Path.Combine(out_, Layout.ManifestName);
+        var callsBefore = catalog.Calls.Count;
+        r = Run("ACCOUNT", "-o", out_, "--layout", "plain");
+        Assert.Equal(ExitCode.Usage, r.Code);
+        Assert.Equal("", r.Out);
+        Assert.Equal($"[ERROR] --layout differs from the layout recorded in {manifest}; "
+            + "drop --layout to reuse it, or run a full dump to rebuild the tree\n", r.Err);
+        Assert.Equal(callsBefore, catalog.Calls.Count);
+    }
+
+    [Fact]
+    public void A_targeted_export_of_every_name_missing_writes_nothing_and_exits_3()
+    {
+        using var dir = new TempDirectory();
+        var out_ = dir.File("tree");
+
+        var r = Run("NOPE", "ALSO_NOPE", "-o", out_);
+
+        Assert.Equal(ExitCode.Incomplete, r.Code);
+        Assert.Equal("", r.Out);
+        Assert.Equal(Connecting + Reading
+            + "[WARNING] Object not found: NOPE\n"
+            + "[WARNING] Object not found: ALSO_NOPE\n"
+            + "[ERROR] Nothing to write\n", r.Err);
+        Assert.False(Directory.Exists(out_), "nothing to write means nothing on disk");
+    }
+
+    [Fact]
+    public void A_broken_matched_object_writes_the_others_and_exits_3()
+    {
+        catalog.BrokenTable("BROKEN");
+
+        var r = Run("T", "BROKEN");
+
+        Assert.Equal(ExitCode.Incomplete, r.Code);
+        // BROKEN is dropped by the walk; the match that survived is written.
+        Assert.Equal("-- ===== 07_TABLES/T.sql =====\n" + TableFile, r.Out);
+        Assert.Equal(Connecting + Reading
+            + "[WARNING] Skipping table BROKEN: table BROKEN column ID is an identity column with a default, which no declaration makes\n"
+            + "[INFO] Done: 1 file(s) printed, 0 unchanged; 2 object(s), 1 skipped, 0 not found\n", r.Err);
+    }
+
+    [Fact]
+    public void A_targeted_export_connects_once_reads_once_and_walks_once()
+    {
+        catalog.BrokenTable("BROKEN");
+        catalog.Package("PKG", "package header", "package body", validBody: false);
+
+        // The package is named first; the walk's order puts the tables first anyway.
+        var r = Run("PKG", "T", "BROKEN");
+
+        Assert.Equal(ExitCode.Incomplete, r.Code);
+        Assert.Equal(1, catalog.Calls.Count(call => call == "open"));
+        Assert.Equal(1, catalog.Calls.Count(call => call == "begin"));
+        // The read-only transaction ends by rollback — there is nothing to keep.
+        Assert.Equal(1, catalog.Calls.Count(call => call == "rollback"));
+        Assert.Equal(1, catalog.Calls.Count(call => call == "dispose"));
+        // One read: the same collections the full dump reads, in the same order — the names narrow
+        // the walk, never the read.
+        Assert.Equal(
+        [
+            Queries.Dialect, Queries.Database,
+            Queries.Roles, Queries.Collations,
+            Queries.CatalogColumns, Queries.FunctionsFirebird3, Queries.FunctionArguments,
+            Queries.Generators, Queries.Exceptions, Queries.Domains, Queries.FieldDimensions,
+            Queries.TablesFirebird3, Queries.TableColumns, Queries.FieldDimensions,
+            Queries.IndicesFirebird4, Queries.IndexSegments,
+            Queries.ViewsFirebird3, Queries.ViewColumns,
+            Queries.ProceduresFirebird3, Queries.ProcedureParameters,
+            Queries.PackagesFirebird3, Queries.TriggersFirebird3,
+            Queries.Privileges, Queries.CharacterSets,
+            Queries.Constraints, Queries.ConstraintSegments, Queries.CheckSources, Queries.NotNullColumns,
+        ], catalog.Commands.Select(command => command.CommandText).ToArray());
+        // One walk, so the walk's warnings once each — and the listing carries only the matches'
+        // files, in the walk's order (the table before the package, BROKEN dropped), never the
+        // command line's.
+        Assert.Equal(1, r.Err.Split("[WARNING] Skipping table BROKEN").Length - 1);
+        Assert.Equal(1, r.Err.Split("[WARNING] package").Length - 1);
+        Assert.StartsWith("-- ===== 07_TABLES/T.sql =====\n", r.Out);
+        Assert.DoesNotContain("DATABASE.sql", r.Out);
+        Assert.True(r.Out.IndexOf("07_TABLES/T.sql", StringComparison.Ordinal)
+            < r.Out.IndexOf("12_PACKAGES/PKG.sql", StringComparison.Ordinal), "the walk's order, not the given order");
+        Assert.EndsWith("[INFO] Done: 2 file(s) printed, 0 unchanged; 3 object(s), 1 skipped, 0 not found\n", r.Err);
+    }
+
+    [Fact]
+    public void A_collision_between_matched_objects_is_incomplete_and_writes_nothing()
+    {
+        catalog.Table("ACCOUNT");
+        catalog.Table("account");
+        using var dir = new TempDirectory();
+        var out_ = dir.File("tree");
+
+        var r = Run("ACCOUNT", "account", "-o", out_);
+
+        Assert.Equal(ExitCode.Incomplete, r.Code);
+        Assert.Equal("", r.Out);
+        Assert.False(Directory.Exists(out_));
+        Assert.Equal(Connecting + Reading
+            + "[ERROR] table ACCOUNT and table account both write \"07_TABLES/ACCOUNT.sql\" and \"07_TABLES/account.sql\": "
+            + "file paths compare case-insensitively (ADR-0002)\n", r.Err);
+    }
+
     // ---- a write that fails mid-swap: the matrix's weakest row, at the CLI ----
 
     [Fact]

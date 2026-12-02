@@ -15,7 +15,9 @@ namespace FbDump;
 /// run dispatches: <c>--list</c> prints the objects (Success), the full dump writes the script to
 /// stdout or the tree to <c>--out</c> — complete (<see cref="ExitCode.Success"/>) or, with skips,
 /// nothing at all or the incomplete result with <c>--allow-partial</c> (<see
-/// cref="ExitCode.Incomplete"/>).
+/// cref="ExitCode.Incomplete"/>) — and the targeted export walks only the objects the names answer
+/// and prints their files or refreshes the tree with them (<see cref="ExitCode.Incomplete"/> when a
+/// name is missing or the walk dropped an object).
 /// stdout carries data only — the usage text, the version, the layout, the listing, the script — and
 /// diagnostics go to stderr as <see cref="Log"/> lines: one per refusal, and under <c>--verbose</c>
 /// the trace of an unexpected failure after its line.
@@ -163,10 +165,10 @@ public static class Cli
                 return ExitCode.Success;
             }
 
-            // The full dump, or — the names given — the targeted export, which is not written yet.
+            // The full dump, or — the names given — the targeted export of just those objects.
             return args.Names.Count == 0
                 ? Full(snapshot, args, layout, stdout)
-                : throw new InvalidOperationException("the targeted export is not implemented in this build");
+                : Targeted(snapshot, args, layout, type, stdout);
         }
         finally
         {
@@ -237,6 +239,72 @@ public static class Cli
             Log.Error(ex.Message);
             return ExitCode.Incomplete;
         }
+    }
+
+    // The targeted export: the objects the names answer, walked alone, as a listing on stdout or as a
+    // refresh of the files at --out. The context is the tree's own — no stubs (each file keeps one
+    // definition per routine) and no preamble (the database's file belongs to a full dump, never to
+    // a refresh, so the listing carries the matched objects' files only). A missing name and a
+    // dropped object both taint the exit, and what matched is written anyway — there is no
+    // --allow-partial here: the validator refused the combination before anything connected.
+    private static ExitCode Targeted(CatalogSnapshot snapshot, Args args, Layout layout, CategoryKey? type, TextWriter stdout)
+    {
+        // The names against the walk; every name nothing answers is a warning, spelled as it was given.
+        var selection = Selection.Resolve(snapshot, args.Names, type);
+        foreach (var name in selection.Missing)
+        {
+            Log.Warning($"Object not found: {name}");
+        }
+
+        // One walk of the matches, in the walk's own order — never re-sorted to the command line's.
+        var ctx = DdlContext.For(snapshot, Keywords.IsKeyword, stubs: false, layout);
+        var dump = Collector.Walk(snapshot, ctx, selection.Matches, preamble: false);
+
+        // The tree view may refuse — two matched objects whose paths differ in case only. Nothing is
+        // written, and the refusal is the message's own.
+        IReadOnlyList<(string Path, string Content)> files;
+        try
+        {
+            files = dump.Files();
+        }
+        catch (CollectorException ex)
+        {
+            Log.Error(ex.Message);
+            return ExitCode.Incomplete;
+        }
+
+        // Not an empty output: nothing answered, and the exit says the result is not there.
+        if (files.Count == 0)
+        {
+            Log.Error("Nothing to write");
+            return ExitCode.Incomplete;
+        }
+
+        int written;
+        int unchanged;
+        if (args.OutDir is null)
+        {
+            // stdout: the listing form, byte for byte the tree golden's own.
+            stdout.Write(Writer.Listing(files));
+            written = files.Count;
+            unchanged = 0;
+        }
+        else
+        {
+            // The refresh: only the files whose bytes differ, nothing deleted, the manifest kept —
+            // or written when the target is new. A refused target is infrastructure (WriterException,
+            // which Run maps); a failed write propagates as the exception it is.
+            (written, unchanged) = Writer.UpdateTree(files, args.OutDir, layout.ToToml(), args.Force);
+        }
+
+        Log.Info(
+            $"Done: {written.ToString(CultureInfo.InvariantCulture)} file(s) "
+            + (args.OutDir is null ? "printed" : $"written to {args.OutDir}")
+            + $", {unchanged.ToString(CultureInfo.InvariantCulture)} unchanged; "
+            + $"{selection.Matches.Count.ToString(CultureInfo.InvariantCulture)} object(s), "
+            + $"{dump.ObjectsSkipped.Count.ToString(CultureInfo.InvariantCulture)} skipped, "
+            + $"{selection.Missing.Count.ToString(CultureInfo.InvariantCulture)} not found");
+        return dump.Complete && selection.Missing.Count == 0 ? ExitCode.Success : ExitCode.Incomplete;
     }
 
     // The layout of the run. --layout names one — a preset or a file — and it is read first, so a
