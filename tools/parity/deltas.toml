@@ -164,3 +164,115 @@ that fold: the identical anchored patterns pin the table, the constraint's name,
 lists and the rules that survive the fold (CASCADE / SET NULL / SET DEFAULT, each captured),
 so a pair whose action genuinely differs — CASCADE against SET NULL — can neither match nor
 agree and surfaces UNEXPECTED. Canonical format: docs/adr/0002-no-parity-canonical-csharp.md."""
+
+# ---- grown from the first live differential run (2026-12-02, 32 observed pairs) ----
+# The spelling-level pairs that sit INSIDE one CREATE TABLE / CREATE DOMAIN statement —
+# the array bounds, the BLOB clauses, the default charset before a COLLATE, the identity
+# column's start and its NOT NULL, the routine signatures' padding and `=` defaults —
+# cannot ride rows: the differ pairs whole statements, and one table pair carries several
+# of those spellings at once. They are normalize()'s folds, cited at the fold regexes in
+# parity_check.py. What remained after the folds is below: a row per pair shape, each
+# citing its document.
+
+[[delta]]
+id = "collation-pad-space"
+python = '^CREATE COLLATION (\S+) FOR (\S+) FROM (\S+) PAD SPACE (.+)$'
+csharp = '^CREATE COLLATION (\S+) FOR (\S+) FROM (\S+) (.+)$'
+kind = "create-collation"
+reason = """a collation's padding: 1.x spells PAD SPACE — the usual attributes, bit 0 of
+RDB$COLLATION_ATTRIBUTES set — whatever the catalog carries (fb_dump/categories.py,
+firebird-lib); 2.0 spells an attribute only when it is not the inherited default
+(src/FbDump/Ddl/SimpleCategories.cs:104 — PAD SPACE, case- and accent-sensitive).
+The captures pin the name, the base set, the from-collation and the attributes that
+survive, so a differing attribute or a NO PAD spelling can neither match nor agree.
+Canonical format: docs/adr/0002-no-parity-canonical-csharp.md."""
+
+[[delta]]
+id = "comment-external-function-spelling"
+python = '^COMMENT ON EXTERNAL FUNCTION (\S+) IS (.+)$'
+csharp = '^COMMENT ON FUNCTION (\S+) IS (.+)$'
+kind = "comment"
+reason = """the object-type word in a legacy UDF's comment: the catalog row is RDB$FUNCTIONS and
+the engine applies the plain FUNCTION form (the round-trip applies this very comment,
+tools/live-check/README.md); 2.0 spells COMMENT ON FUNCTION (src/FbDump/Ddl/SimpleCategories.cs:176),
+1.x spells COMMENT ON EXTERNAL FUNCTION (fb_dump/categories.py's category name). The name
+and the text are captured on both sides, so only the type word differs. Canonical format:
+docs/adr/0002-no-parity-canonical-csharp.md."""
+
+[[delta]]
+id = "index-direction-spelling"
+python = '^CREATE (UNIQUE )?ASCENDING INDEX (\S+) ON (.+)$'
+csharp = '^CREATE (UNIQUE )?INDEX (\S+) ON (.+)$'
+kind = "create-index"
+reason = """an index's direction: 1.x spells ASCENDING whatever the catalog carries (firebird-lib
+Index._get_create_sql), 2.0 spells a direction only when it is not the default — ASCENDING
+says nothing (src/FbDump/Ddl/Indices.cs:20). The uniqueness prefix, the name and the ON
+tail (the column list, a COMPUTED BY body, a WHERE clause) are captured on both sides, so
+a differing name or body can neither match nor agree; a descending pair is spelled alike
+by both tools and needs no row. Canonical format:
+docs/adr/0002-no-parity-canonical-csharp.md."""
+
+[[delta]]
+id = "package-sql-security"
+python = '^CREATE (?:OR ALTER )?PACKAGE (\S+) AS BEGIN (.+)$'
+csharp = '^CREATE (?:OR ALTER )?PACKAGE (\S+) (?:SQL SECURITY (?:DEFINER|INVOKER) )?AS BEGIN (.+)$'
+kind = "create-package"
+reason = """SQL SECURITY on a package header: 2.0 spells the clause a declaration made (true
+DEFINER, false INVOKER, nothing when null) after the name — the header's clause, the body
+never carries one (src/FbDump/Ddl/Packages.cs, tools/live-check/README.md); 1.x
+(firebird-lib Package._get_create_sql) never writes it. The clause rides the CONSTRAINED
+DEFINER|INVOKER group and the name and the header's routine declarations are captured in
+matching slots, so a differing header surfaces UNEXPECTED. Canonical format:
+docs/adr/0002-no-parity-canonical-csharp.md."""
+
+[[delta]]
+id = "procedure-sql-security"
+python = '^CREATE (?:OR ALTER )?PROCEDURE (\S+) \((.+)\) RETURNS \((.+)\) AS (.+)$'
+csharp = '^CREATE (?:OR ALTER )?PROCEDURE (\S+) \((.+)\) RETURNS \((.+)\)(?: SQL SECURITY (?:DEFINER|INVOKER))? AS (.+)$'
+kind = "create-procedure"
+reason = """SQL SECURITY on a procedure: 2.0 spells the clause a declaration made (true DEFINER,
+false INVOKER, nothing when null) right before the AS of the body
+(src/FbDump/Ddl/Routines.cs:38, the shape at :12); 1.x (firebird-lib
+Procedure._get_create_sql) never writes it. The clause rides the CONSTRAINED
+DEFINER|INVOKER group on the csharp side; the name, the parameter list, the returns list
+and the body are captured in matching slots — the parameter spellings (the `=` default
+form, the padded parens) are normalize()'s folds, so the captures agree, and a differing
+body or signature can neither match nor agree. Canonical format:
+docs/adr/0002-no-parity-canonical-csharp.md."""
+
+[[delta]]
+id = "function-sql-security"
+python = '^CREATE (?:OR ALTER )?FUNCTION (\S+) \((.+)\) RETURNS (.+) AS (.+)$'
+csharp = '^CREATE (?:OR ALTER )?FUNCTION (\S+) \((.+)\) RETURNS (.+?)(?: SQL SECURITY (?:DEFINER|INVOKER))? AS (.+)$'
+kind = "create-function"
+reason = """SQL SECURITY on a function: as the procedure's — 2.0 spells the clause a declaration
+made between the returns and the AS (src/FbDump/Ddl/Routines.cs:38, the function's shape
+at :16); 1.x (firebird-lib Function._get_create_sql) never writes it. The returns capture
+is lazy on both sides and the clause CONSTRAINED to DEFINER|INVOKER, so a differing
+returns or body cannot ride the clause. Canonical format:
+docs/adr/0002-no-parity-canonical-csharp.md."""
+
+[[delta]]
+id = "fk-support-index"
+python = '^ALTER TABLE (\S+) ADD CONSTRAINT (\S+) FOREIGN KEY \(([^)]+)\) REFERENCES (\S+) \(([^)]+)\)((?: ON DELETE (?:CASCADE|SET NULL|SET DEFAULT))?(?: ON UPDATE (?:CASCADE|SET NULL|SET DEFAULT))?) USING (?:ASCENDING|DESCENDING) INDEX \S+$'
+csharp = '^ALTER TABLE (\S+) ADD CONSTRAINT (\S+) FOREIGN KEY \(([^)]+)\) REFERENCES (\S+) \(([^)]+)\)((?: ON DELETE (?:CASCADE|SET NULL|SET DEFAULT))?(?: ON UPDATE (?:CASCADE|SET NULL|SET DEFAULT))?)$'
+kind = "constraint-fk"
+reason = """a foreign key's support index: 1.x spells the index the engine keeps to back the
+constraint (USING ASCENDING|DESCENDING INDEX name, firebird-lib
+Constraint._get_create_sql), 2.0 omits the clause — the engine names and keeps its own
+support index, and a re-dump converges without spelling it
+(src/FbDump/Ddl/Constraints.cs:31). The table, the constraint's name, both column lists
+and the rules that survive the NO ACTION fold are captured and must agree; the index
+name rides a bare constrained tail, never a capture — a differing rule or column list
+surfaces UNEXPECTED. Canonical format: docs/adr/0002-no-parity-canonical-csharp.md."""
+
+[[delta]]
+id = "unique-support-index"
+python = '^ALTER TABLE (\S+) ADD CONSTRAINT (\S+) UNIQUE \(([^)]+)\) USING (?:ASCENDING|DESCENDING) INDEX \S+$'
+csharp = '^ALTER TABLE (\S+) ADD CONSTRAINT (\S+) UNIQUE \(([^)]+)\)$'
+kind = "constraint-unique"
+reason = """a unique constraint's support index: as the foreign key's — 1.x spells the backing
+index (USING ASCENDING|DESCENDING INDEX name, firebird-lib Constraint._get_create_sql),
+2.0 omits the clause (src/FbDump/Ddl/Constraints.cs:31). The table, the constraint's name
+and the column list are captured and must agree — a reordered column list can neither
+match nor agree. Canonical format: docs/adr/0002-no-parity-canonical-csharp.md."""

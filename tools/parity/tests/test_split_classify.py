@@ -307,6 +307,111 @@ def test_normalize_folds_no_action_outside_string_literals_only():
     )
 
 
+# ------------------------------------------------- normalize: the live-run folds
+# Grown from the first live differential run (2026-12-02): the spelling-level pairs
+# that sit inside one CREATE TABLE / CREATE DOMAIN / routine statement, where the
+# differ's whole-statement pairing cannot carry a row. Each fold is symmetric (both
+# sides fold alike, so equality is preserved) and literal-guarded (a value is never
+# rewritten). Sources cited at the fold regexes in parity_check.py.
+
+def test_normalize_unpads_routine_signature_parens():
+    # 1.x pads `( A, B )` (firebird-lib's list rendering), 2.0 does not — both
+    # fold to the unpadded form, so a padded CREATE TABLE list folds identically
+    # on both sides.
+    assert normalize("CREATE OR ALTER PROCEDURE LC_P ( A INTEGER, B INTEGER ) "
+                     "RETURNS ( R VARCHAR(10) ) AS BEGIN END") == (
+        "CREATE OR ALTER PROCEDURE LC_P (A INTEGER, B INTEGER) "
+        "RETURNS (R VARCHAR(10)) AS BEGIN END"
+    )
+    assert normalize("CREATE TABLE LC_T ( A INTEGER )") == "CREATE TABLE LC_T (A INTEGER)"
+
+
+def test_normalize_unpad_stops_at_string_literals():
+    assert normalize("COMMENT ON TABLE LC_T IS '( padded )'") == (
+        "COMMENT ON TABLE LC_T IS '( PADDED )'"
+    )
+
+
+def test_normalize_folds_the_parameter_default_spelling():
+    # 1.x spells `= v` (firebird-lib), 2.0 `DEFAULT v` (Routines.cs:330); `= :var`
+    # is spared — a default can never reference a variable, so a body's `= :`
+    # comparisons survive verbatim.
+    assert normalize("CREATE OR ALTER PROCEDURE LC_P (A INTEGER = 1) AS BEGIN END") == (
+        normalize("CREATE OR ALTER PROCEDURE LC_P (A INTEGER DEFAULT 1) AS BEGIN END")
+    )
+    assert normalize("CREATE OR ALTER PROCEDURE LC_P (A INTEGER) AS BEGIN X = :A; END") == (
+        "CREATE OR ALTER PROCEDURE LC_P (A INTEGER) AS BEGIN X = :A; END"
+    )
+    # a differing value is still a differing value
+    assert normalize("CREATE OR ALTER PROCEDURE LC_P (A INTEGER = 1) AS BEGIN END") != (
+        normalize("CREATE OR ALTER PROCEDURE LC_P (A INTEGER DEFAULT 2) AS BEGIN END")
+    )
+
+
+def test_normalize_folds_array_bounds_to_the_spelled_form():
+    # 1.x omits a lower bound of 1 (`INTEGER[3, 0:4]`, `[10]`) and puts no blank
+    # before the bracket; 2.0 spells both bounds always (TypeSpeller.cs:245) after
+    # a blank. `[0:4]` keeps its 0 — only a bare upper bound folds.
+    assert normalize("CREATE DOMAIN LC_D AS INTEGER[3, 0:4]") == (
+        normalize("CREATE DOMAIN LC_D AS INTEGER [1:3, 0:4]")
+    )
+    assert normalize("CREATE DOMAIN LC_D AS VARCHAR(10)[10]") == (
+        normalize("CREATE DOMAIN LC_D AS VARCHAR(10) [1:10]")
+    )
+    assert normalize("CREATE DOMAIN LC_D AS INTEGER [0:4]") == "CREATE DOMAIN LC_D AS INTEGER[0:4]"
+    assert normalize("CREATE DOMAIN LC_D AS INTEGER [5:8]") == "CREATE DOMAIN LC_D AS INTEGER[5:8]"
+
+
+def test_normalize_folds_the_blob_spellings():
+    # 1.x writes the text subtype as the keyword and names the binary subtype and
+    # the default segment size; 2.0 spells SUB_TYPE 1 and omits the defaults
+    # (TypeSpeller.cs). A non-default segment size survives, a differing subtype
+    # stays loud, and a literal keeps its words.
+    assert normalize("BLOB SUB_TYPE TEXT SEGMENT SIZE 100") == "BLOB SUB_TYPE 1 SEGMENT SIZE 100"
+    assert normalize("BLOB SUB_TYPE BINARY SEGMENT SIZE 80") == "BLOB"
+    assert normalize("BLOB SUB_TYPE -5 SEGMENT SIZE 80") == "BLOB SUB_TYPE -5"
+    assert normalize("BLOB SUB_TYPE BINARY SEGMENT SIZE 100") == "BLOB SEGMENT SIZE 100"
+    assert normalize("BLOB SUB_TYPE TEXT") != normalize("BLOB SUB_TYPE 2")
+    assert normalize("COMMENT ON TABLE LC_T IS ' SUB_TYPE BINARY SEGMENT SIZE 80 '") == (
+        "COMMENT ON TABLE LC_T IS ' SUB_TYPE BINARY SEGMENT SIZE 80 '"
+    )
+
+
+def test_normalize_folds_the_default_charset_clause_before_a_collate():
+    # 1.x spells `CHARACTER SET UTF8` whenever it spells a COLLATE (firebird-lib);
+    # 2.0 writes a type of the database's default character set without its
+    # CHARACTER SET clause (DdlContext.cs:113). Only the clause before a COLLATE
+    # folds: a comment keeps its words, WIN1251 is never touched.
+    assert normalize("VARCHAR(40) CHARACTER SET UTF8 COLLATE UNICODE_CI_AI") == (
+        normalize("VARCHAR(40) COLLATE UNICODE_CI_AI")
+    )
+    assert normalize("VARCHAR(40) CHARACTER SET UTF8 NOT NULL COLLATE UNICODE_CI_AI") == (
+        normalize("VARCHAR(40) NOT NULL COLLATE UNICODE_CI_AI")
+    )
+    assert normalize("VARCHAR(10) CHARACTER SET WIN1251") == "VARCHAR(10) CHARACTER SET WIN1251"
+    assert normalize("COMMENT ON CHARACTER SET UTF8 IS 'x'") == "COMMENT ON CHARACTER SET UTF8 IS 'X'"
+    assert normalize("ALTER CHARACTER SET WIN1251 SET DEFAULT COLLATION PXW_CYRL") == (
+        "ALTER CHARACTER SET WIN1251 SET DEFAULT COLLATION PXW_CYRL"
+    )
+
+
+def test_normalize_folds_the_identity_clauses():
+    # 1.x spells the identity's default start `(START WITH 1)` and never spells the
+    # implicit NOT NULL; 2.0 omits the default start (Tables.cs:23) and spells the
+    # NOT NULL. A start that is not the default survives, and a plain column's own
+    # NOT NULL is untouched.
+    assert normalize("ID INTEGER GENERATED BY DEFAULT AS IDENTITY (START WITH 1)") == (
+        normalize("ID INTEGER GENERATED BY DEFAULT AS IDENTITY NOT NULL")
+    )
+    assert normalize("ID INTEGER GENERATED BY DEFAULT AS IDENTITY (START WITH 100)") == (
+        "ID INTEGER GENERATED BY DEFAULT AS IDENTITY (START WITH 100)"
+    )
+    assert normalize("ID INTEGER GENERATED BY DEFAULT AS IDENTITY (START WITH 100) NOT NULL") == (
+        normalize("ID INTEGER GENERATED BY DEFAULT AS IDENTITY (START WITH 100)")
+    )
+    assert normalize("V VARCHAR(10) NOT NULL") == "V VARCHAR(10) NOT NULL"
+
+
 # ------------------------------------------------------------------ classify
 
 # The frozen kind table — one row per kind, both tools' real shapes side by side.

@@ -886,10 +886,114 @@ def test_the_committed_deltas_table_loads_and_every_row_cites():
         "index-deactivate-spelling",
         "generator-start-with",
         "fk-referential-rules",
+        "collation-pad-space",
+        "comment-external-function-spelling",
+        "index-direction-spelling",
+        "package-sql-security",
+        "procedure-sql-security",
+        "function-sql-security",
+        "fk-support-index",
+        "unique-support-index",
     ]
     for row in rows:
         assert row.python and row.csharp and row.kind and row.reason
         assert row.python_re.pattern == row.python and row.csharp_re.pattern == row.csharp
+
+
+# ------------------------------------------- rows grown from the live run (2026-12-02)
+# Each row below carries one pair shape the first live differential run actually
+# showed (the run's 32 UNEXPECTED pairs: 8 row shapes, the rest normalize()'s
+# folds). The py statements are the oracle's spellings as firebird-lib writes
+# them, the cs statements the committed golden's. The red probes pin the
+# differ's guard: captures must agree, so a differing body, name or column list
+# can neither match nor agree.
+
+LIVE_PAIRS = [
+    # (row id, kind, py statement, cs statement) — the run's real pairs, abridged
+    # to one pair per row (the run showed: LC_COLL; LC_UDF_ABS; the six LC_IX_*;
+    # LC_PKG_DEF, LC_PKG_INV; LC_PROC_DEF, LC_PROC_SEL; LC_FN_SQLSEC; the five
+    # USING-INDEX foreign keys; the three LC_UQ_*).
+    ("collation-pad-space", "create-collation",
+     "CREATE COLLATION LC_COLL FOR UTF8 FROM UNICODE PAD SPACE "
+     "CASE INSENSITIVE ACCENT INSENSITIVE 'COLL-VERSION=153.112;ICU-VERSION=71.1'",
+     "CREATE COLLATION LC_COLL FOR UTF8 FROM UNICODE "
+     "CASE INSENSITIVE ACCENT INSENSITIVE 'COLL-VERSION=153.112;ICU-VERSION=71.1'"),
+    ("comment-external-function-spelling", "comment",
+     "COMMENT ON EXTERNAL FUNCTION LC_UDF_ABS IS 'A LEGACY UDF, DECLARED AGAINST IB_UDF'",
+     "COMMENT ON FUNCTION LC_UDF_ABS IS 'A LEGACY UDF, DECLARED AGAINST IB_UDF'"),
+    ("index-direction-spelling", "create-index",
+     "CREATE ASCENDING INDEX LC_IX_EXPR_PARTIAL ON LC_PARENT COMPUTED BY (LOWER(CODE)) WHERE CODE IS NOT NULL",
+     "CREATE INDEX LC_IX_EXPR_PARTIAL ON LC_PARENT COMPUTED BY (LOWER(CODE)) WHERE CODE IS NOT NULL"),
+    ("package-sql-security", "create-package",
+     "CREATE OR ALTER PACKAGE LC_PKG_DEF AS BEGIN PROCEDURE P1(A INTEGER) RETURNS (B INTEGER); END",
+     "CREATE OR ALTER PACKAGE LC_PKG_DEF SQL SECURITY DEFINER AS BEGIN PROCEDURE P1(A INTEGER) RETURNS (B INTEGER); END"),
+    ("procedure-sql-security", "create-procedure",
+     "CREATE OR ALTER PROCEDURE LC_PROC_SEL ( A_NN INTEGER NOT NULL, A_ID INTEGER = 1, "
+     "A_NAME TYPE OF COLUMN LC_PARENT.NAME = NULL ) RETURNS ( R_ID INTEGER, R_CNT INTEGER ) "
+     "AS BEGIN FOR SELECT ID FROM LC_PARENT WHERE ID = :A_ID INTO :R_ID DO SUSPEND; END",
+     "CREATE OR ALTER PROCEDURE LC_PROC_SEL (A_NN INTEGER NOT NULL, A_ID INTEGER DEFAULT 1, "
+     "A_NAME TYPE OF COLUMN LC_PARENT.NAME DEFAULT NULL) RETURNS (R_ID INTEGER, R_CNT INTEGER) "
+     "SQL SECURITY INVOKER AS BEGIN FOR SELECT ID FROM LC_PARENT WHERE ID = :A_ID INTO :R_ID DO SUSPEND; END"),
+    ("function-sql-security", "create-function",
+     "CREATE OR ALTER FUNCTION LC_FN_SQLSEC ( A INTEGER NOT NULL ) RETURNS DECIMAL(12, 2) NOT NULL "
+     "AS BEGIN RETURN A; END",
+     "CREATE OR ALTER FUNCTION LC_FN_SQLSEC (A INTEGER NOT NULL) RETURNS DECIMAL(12, 2) NOT NULL "
+     "SQL SECURITY INVOKER AS BEGIN RETURN A; END"),
+    ("fk-support-index", "constraint-fk",
+     "ALTER TABLE LC_CHILD ADD CONSTRAINT LC_FK_PARENT FOREIGN KEY (PARENT_ID) "
+     "REFERENCES LC_PARENT (ID) ON DELETE CASCADE ON UPDATE NO ACTION USING ASCENDING INDEX LC_FK_PARENT",
+     "ALTER TABLE LC_CHILD ADD CONSTRAINT LC_FK_PARENT FOREIGN KEY (PARENT_ID) "
+     "REFERENCES LC_PARENT (ID) ON DELETE CASCADE"),
+    ("unique-support-index", "constraint-unique",
+     "ALTER TABLE LC_PARENT ADD CONSTRAINT LC_UQ_CODE UNIQUE (CODE) USING ASCENDING INDEX LC_UQ_CODE",
+     "ALTER TABLE LC_PARENT ADD CONSTRAINT LC_UQ_CODE UNIQUE (CODE)"),
+]
+
+
+@pytest.mark.parametrize(("row_id", "kind", "py_stmt", "cs_stmt"), LIVE_PAIRS,
+                         ids=[pair[0] for pair in LIVE_PAIRS])
+def test_the_live_run_pairs_are_excused_by_their_rows(row_id, kind, py_stmt, cs_stmt):
+    deltas = load_deltas(DELTAStoml)
+    excusing = delta_excuses(deltas, normalize(py_stmt), normalize(cs_stmt), kind)
+    assert excusing is not None and excusing.id == row_id
+
+
+@pytest.mark.parametrize(("row_id", "kind", "py_stmt", "cs_stmt"), LIVE_PAIRS,
+                         ids=[f"{pair[0]}-diff" for pair in LIVE_PAIRS])
+def test_a_live_run_pair_whole_statement_round_trips_through_the_differ(row_id, kind, py_stmt, cs_stmt):
+    # The pair as diff_trees sees it: one differing spelling on each side, excused
+    # — and the same statement against ITSELF makes no diff at all (the folds keep
+    # equal spellings equal).
+    deltas = load_deltas(DELTAStoml)
+    py = {("table", "LC_T"): record("table", "LC_T", [py_stmt])}
+    cs = {("table", "LC_T"): record("table", "LC_T", [cs_stmt])}
+    diffs = diff_trees(py, cs, deltas)
+    assert len(diffs) == 1 and diffs[0].row == row_id
+    assert diff_trees(py, {("table", "LC_T"): record("table", "LC_T", [py_stmt])}, deltas) == []
+
+
+@pytest.mark.parametrize(("kind", "py_stmt", "cs_stmt"), [
+    ("create-procedure",
+     "CREATE OR ALTER PROCEDURE LC_PROC_DEF (A INTEGER) RETURNS (B VARCHAR(10)) AS BEGIN B = 'X'; END",
+     "CREATE OR ALTER PROCEDURE LC_PROC_DEF (A INTEGER) RETURNS (B VARCHAR(10)) SQL SECURITY DEFINER AS BEGIN B = 'OTHER'; END"),
+    ("create-index",
+     "CREATE ASCENDING INDEX LC_IX_COMP ON LC_CHILD (PARENT_ID, QTY)",
+     "CREATE INDEX LC_IX_OTHER ON LC_CHILD (PARENT_ID, QTY)"),
+    ("constraint-unique",
+     "ALTER TABLE LC_PARENT ADD CONSTRAINT LC_UQ_CODE UNIQUE (CODE) USING ASCENDING INDEX LC_UQ_CODE",
+     "ALTER TABLE LC_PARENT ADD CONSTRAINT LC_UQ_CODE UNIQUE (NAME)"),
+    ("constraint-fk",
+     "ALTER TABLE LC_SELF ADD CONSTRAINT LC_FK_SELF FOREIGN KEY (PARENT_ID) REFERENCES LC_SELF (ID) "
+     "ON DELETE SET NULL USING ASCENDING INDEX LC_FK_SELF",
+     "ALTER TABLE LC_SELF ADD CONSTRAINT LC_FK_SELF FOREIGN KEY (PARENT_ID) REFERENCES LC_SELF (ID) "
+     "ON DELETE CASCADE"),
+    ("create-package",
+     "CREATE OR ALTER PACKAGE LC_PKG_DEF AS BEGIN PROCEDURE P1(A INTEGER) RETURNS (B INTEGER); END",
+     "CREATE OR ALTER PACKAGE LC_PKG_DEF SQL SECURITY DEFINER AS BEGIN PROCEDURE P2(A INTEGER) RETURNS (B INTEGER); END"),
+], ids=["procedure-body", "index-name", "unique-columns", "fk-rule", "package-header"])
+def test_red_pairs_stay_unexpected(kind, py_stmt, cs_stmt):
+    deltas = load_deltas(DELTAStoml)
+    assert delta_excuses(deltas, normalize(py_stmt), normalize(cs_stmt), kind) is None
 
 
 def test_loaded_rows_keep_kinds_inside_the_frozen_table():

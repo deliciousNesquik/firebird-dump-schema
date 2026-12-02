@@ -31,32 +31,11 @@ public class GoldensTests
         throw new DirectoryNotFoundException($"The repository root (FbDump.sln) was not found above {AppContext.BaseDirectory}");
     }
 
-    static readonly (string Path, string Content)[] Files = Tree
-        .Split("\n-- ===== ", StringSplitOptions.RemoveEmptyEntries)
-        .Skip(1)
-        .Select(block =>
-        {
-            var end = block.IndexOf(" =====\n", StringComparison.Ordinal);
-            return (block[..end], block[(end + " =====\n".Length)..]);
-        })
-        .ToArray();
-
-    // The header line the first file is named by: the split above dropped its leading "-- ===== ".
-    static readonly string FirstPath = Tree["-- ===== ".Length..]
-        .Split(" =====\n", StringSplitOptions.RemoveEmptyEntries)[0];
-
-    // Every file of the tree golden, in its order — the files Listing must reassemble it from. The
-    // split's separator is the join's newline, so each content keeps its trailing one; the first
-    // block keeps the "-- ===== " prefix the later blocks lost to the separator.
-    static readonly (string Path, string Content)[] ListedFiles = Tree
-        .Split("\n-- ===== ", StringSplitOptions.RemoveEmptyEntries)
-        .Select((block, index) => index == 0 ? block["-- ===== ".Length..] : block)
-        .Select(block =>
-        {
-            var end = block.IndexOf(" =====\n", StringComparison.Ordinal);
-            return (block[..end], block[(end + " =====\n".Length)..]);
-        })
-        .ToArray();
+    // Every file of the tree golden, in its order — one shared parse (GoldenTree.Parse, the
+    // Task 37 rider) instead of the two block-splitting field initializers this file used to
+    // carry. Files[0] is DATABASE.sql; Writer.Listing over the whole array gives the golden
+    // back byte for byte.
+    static readonly (string Path, string Content)[] Files = GoldenTree.Parse(Tree);
 
     // The statements of the script, in its order: consecutive PSQL statements share one SET TERM block,
     // which the renderer opened and closed; what a statement is, the phase order alone cannot say — so
@@ -82,7 +61,7 @@ public class GoldensTests
     [Fact]
     public void The_tree_carries_every_category_in_canonical_order()
     {
-        var paths = new[] { FirstPath }.Concat(Files.Select(file => file.Path)).ToList();
+        var paths = Files.Select(file => file.Path).ToList();
         Assert.Equal("DATABASE.sql", paths[0]);
         Assert.Equal(
         [
@@ -103,7 +82,7 @@ public class GoldensTests
     {
         // Every file's content is what Renderer.Render wrote: statements terminated, blanks between
         // them, the SET TERM blocks of the PSQL ones closed before the next header.
-        foreach (var (path, content) in new[] { (FirstPath, Files[0].Content) }.Concat(Files.Skip(1)))
+        foreach (var (path, content) in Files)
         {
             Assert.True(content.EndsWith('\n'), $"{path} does not end in a line feed");
             Assert.False(content.Contains('\r'), $"{path} carries a carriage return");
@@ -119,7 +98,7 @@ public class GoldensTests
         // Writer.Listing is the form the tree golden is committed in and the form a targeted export
         // prints through (R5): listing the golden's own files must give the golden back, byte for
         // byte — the bridge the CLI's stdout stands on.
-        var listed = Writer.Listing(ListedFiles);
+        var listed = Writer.Listing(Files);
         Assert.Equal(Tree, listed);
         Assert.Equal(Encoding.UTF8.GetBytes(Tree), Encoding.UTF8.GetBytes(listed));
     }
@@ -132,7 +111,7 @@ public class GoldensTests
         // is the file's own create — its first line that begins one. (A PSQL file's first statement is
         // the renderer's SET TERM block, which the script carries of its own and would match vacuously;
         // the database file opens with the dialect line instead.)
-        foreach (var (path, content) in new[] { (FirstPath, Files[0].Content) }.Concat(Files.Skip(1)))
+        foreach (var (path, content) in Files)
         {
             if (path == DatabaseFile)
             {

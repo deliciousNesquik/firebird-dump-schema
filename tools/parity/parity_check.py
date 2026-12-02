@@ -231,6 +231,59 @@ _EVENT_LIST = re.compile(r"\b(BEFORE|AFTER) (.+?)(?= (?:POSITION|ON|AS)\b|[;\n]|
 # makes a genuinely different action a loud diff (deltas.toml fk-referential-rules).
 _NO_ACTION_RULES = (" ON DELETE NO ACTION", " ON UPDATE NO ACTION")
 
+# The folds the first live differential run (2026-12-02) showed and this table of
+# regexes carries out, each outside string literals. Grown from observed pairs — a
+# fold for a diff nobody saw is not here.
+#
+# 1.x pads the inside of a routine signature's parens (`( A INTEGER, B INTEGER )`,
+# firebird-lib's list rendering) and 2.0 does not (Routines.cs). Layout, not
+# semantics — and symmetric: both sides' CREATE TABLE lists are padded and fold
+# together.
+_FOLD_PAREN_SPACING = re.compile(r"\(\s+|\s+\)")
+
+
+def _paren_unpad(match: "re.Match[str]") -> str:
+    """The fold's replacement: `(` keeps its paren and drops the padding; so does
+    `)` — one regex, two branches, one callback."""
+    return "(" if match.group(0).startswith("(") else ")"
+# 1.x spells a routine parameter's default `= v` (firebird-lib, RDB$DEFAULT_SOURCE's
+# `=` form), 2.0 `DEFAULT v` (Routines.cs:330). The fold spells both `DEFAULT v`;
+# `= :var` is spared — a default can never reference a variable, so the `= :`
+# comparisons of a body are left exactly as both tools wrote them.
+_FOLD_PARAM_DEFAULT = re.compile(r" = (?!:)")
+# 1.x omits an array dimension's lower bound when it is the engine's default 1
+# (`INTEGER[3, 0:4]`, `[10]`) and puts no blank before the bracket; 2.0 spells both
+# bounds always (`INTEGER [1:3, 0:4]`, TypeSpeller.cs:245) after a blank. Both fold
+# to the spelled-bounds form: ` [1:N`-style bounds pass untouched, `[0:4]` keeps its 0.
+_FOLD_ARRAY_SPACE = re.compile(r"(?<=\S) (?=\[)")
+_FOLD_ARRAY_LOWER = re.compile(r"\[(\d+),")
+_FOLD_ARRAY_UPPER = re.compile(r"\[(\d+)\]")
+# BLOB spellings: 1.x writes the text subtype as the keyword (`SUB_TYPE TEXT`,
+# firebird-lib) where 2.0 writes the number (`SUB_TYPE 1`, TypeSpeller.cs); 1.x names
+# the binary subtype explicitly and spells the default segment size (`SUB_TYPE BINARY
+# SEGMENT SIZE 80`) where 2.0 omits both defaults (TypeSpeller.cs:37 — written when
+# the catalog says otherwise). The value that remains is pinned: SUB_TYPE 1 vs -5
+# still disagrees loudly, SEGMENT SIZE 100 survives both sides.
+_FOLD_SUBTYPE_TEXT = re.compile(r"\bSUB_TYPE TEXT\b")
+_FOLD_SUBTYPE_BINARY = re.compile(r" SUB_TYPE BINARY\b")
+_FOLD_SEGMENT_DEFAULT = re.compile(r" SEGMENT SIZE 80\b")
+# The database's default character set: 1.x spells `CHARACTER SET UTF8` on a column
+# or domain whenever it spells a COLLATE (firebird-lib), 2.0 writes a type of the
+# database's default character set without its CHARACTER SET clause
+# (DdlContext.cs:113). The fold drops the default-set clause only where a COLLATE
+# follows — `COMMENT ON CHARACTER SET UTF8` and the charset note keep their words,
+# and a genuinely differing set (WIN1251) is never touched.
+_FOLD_CHARSET_DEFAULT = re.compile(r"CHARACTER SET UTF8 (?=(?:NOT NULL )?COLLATE )")
+# The identity column's start and its NOT NULL: 1.x spells `(START WITH 1)` (the
+# engine's default start, under truthiness) and never spells the implicit NOT NULL;
+# 2.0 omits the default start (Tables.cs:23 — "(START WITH n)" when the engine kept
+# a start that is not its default) and spells the NOT NULL every identity column
+# carries. Each side's extra clause folds away; a start that is not 1 or 100-scale
+# games — `(START WITH 100)` — is untouched, and START WITH 0 keeps the sequence
+# fold's handling.
+_FOLD_IDENTITY_START_ONE = re.compile(r" \(START WITH 1\)")
+_FOLD_IDENTITY_NOT_NULL = re.compile(r"( AS IDENTITY(?: \(START WITH \d+\))?) NOT NULL")
+
 
 def _canon_events(match: re.Match[str]) -> str:
     events = sorted(set(match.group(2).split(" OR ")))
@@ -298,6 +351,37 @@ def _drop_rules_outside_literals(text: str, rules: tuple[str, ...]) -> str:
     return "".join(parts)
 
 
+def _sub_outside_literals(text: str, pattern: "re.Pattern[str]", replacement) -> str:
+    """pattern.sub(replacement) applied to the text OUTSIDE string literals — the
+    same string-state walk the comma fold uses (quote state, the doubled-quote
+    escape). A literal's contents are values, never rewritten: the walk emits every
+    literal untouched and the fold stops at the quote, so a comment whose text
+    merely carries the words keeps them."""
+    parts: list[str] = []
+    in_string = False
+    segment_start = 0
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if in_string:
+            if ch == "'":
+                if i + 1 < n and text[i + 1] == "'":  # the doubled-quote escape
+                    i += 2
+                    continue
+                parts.append(text[segment_start:i + 1])  # the literal, verbatim
+                segment_start = i + 1
+                in_string = False
+            i += 1
+            continue
+        if ch == "'":
+            parts.append(pattern.sub(replacement, text[segment_start:i]))
+            segment_start = i
+            in_string = True
+        i += 1
+    parts.append(pattern.sub(replacement, text[segment_start:]))
+    return "".join(parts)
+
+
 def normalize(statement: str) -> str:
     """The parity spelling of a statement, identical for both tools: identifiers
     unquoted and uppercased (firebird-lib quotes everything, the C# side quotes
@@ -315,6 +399,19 @@ def normalize(statement: str) -> str:
     the same string-state walk the comma fold uses, so a literal carrying the
     words is not emptied).
 
+    The folds the first live run (2026-12-02) added — each outside string literals,
+    sources cited at the regexes above: a routine signature's paren padding (1.x
+    pads `( A, B )`, 2.0 does not); a parameter default's `=` spelling (1.x) folded
+    to `DEFAULT` (2.0), sparing `= :var` so a body's comparisons survive verbatim;
+    an array dimension's omitted lower bound 1 and missing pre-bracket blank (1.x)
+    folded to 2.0's always-spelled `[1:N` bounds; the BLOB subtype keyword TEXT (1.x)
+    folded to the number 1 (2.0), the explicit binary subtype and the default
+    SEGMENT SIZE 80 (1.x) folded to 2.0's omission of the defaults; the database
+    default character set's clause (`CHARACTER SET UTF8` before a COLLATE, 1.x)
+    folded to 2.0's omission; an identity column's default start `(START WITH 1)`
+    (1.x) folded to 2.0's omission and the implicit identity NOT NULL (2.0) folded
+    to 1.x's omission.
+
     Deliberately lossy: string-literal contents may be uppercased, and a literal
     containing double quotes or the words POSITION/BEFORE/AFTER could be touched —
     kinds do not read literals, and neither do the documented deltas.
@@ -326,6 +423,17 @@ def normalize(statement: str) -> str:
     text = _START_WITH_ZERO.sub(" ", text)
     text = _fold_commas_outside_literals(text)
     text = _drop_rules_outside_literals(text, _NO_ACTION_RULES)
+    text = _sub_outside_literals(text, _FOLD_PAREN_SPACING, _paren_unpad)
+    text = _sub_outside_literals(text, _FOLD_PARAM_DEFAULT, " DEFAULT ")
+    text = _sub_outside_literals(text, _FOLD_ARRAY_SPACE, "")
+    text = _sub_outside_literals(text, _FOLD_ARRAY_LOWER, r"[1:\1,")
+    text = _sub_outside_literals(text, _FOLD_ARRAY_UPPER, r"[1:\1]")
+    text = _sub_outside_literals(text, _FOLD_SUBTYPE_TEXT, "SUB_TYPE 1")
+    text = _sub_outside_literals(text, _FOLD_SUBTYPE_BINARY, "")
+    text = _sub_outside_literals(text, _FOLD_SEGMENT_DEFAULT, "")
+    text = _sub_outside_literals(text, _FOLD_CHARSET_DEFAULT, "")
+    text = _sub_outside_literals(text, _FOLD_IDENTITY_START_ONE, "")
+    text = _sub_outside_literals(text, _FOLD_IDENTITY_NOT_NULL, r"\1")
     return " ".join(text.split())
 
 
