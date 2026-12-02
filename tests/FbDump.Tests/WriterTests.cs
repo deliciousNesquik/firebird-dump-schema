@@ -418,4 +418,302 @@ public class WriterTests : IDisposable
         Assert.Equal([".fb-dump.toml", "README.md", "precious.txt"], Listing(tree));
         Assert.Equal("", stderr.ToString());
     }
+
+    // ---- the in-place rebuild ----
+
+    // A link this test can create: where the platform refuses one (Windows without the symlink
+    // privilege), the test says why and skips — the link cases are what these tests pin.
+    static void SymLink(string path, string target)
+    {
+        try
+        {
+            if (Directory.Exists(target))
+            {
+                Directory.CreateSymbolicLink(path, target);
+            }
+            else
+            {
+                File.CreateSymbolicLink(path, target);
+            }
+        }
+        catch (Exception ex)
+        {
+            Assert.Skip($"this platform refuses to create a symlink ({CatalogText.OneLine(ex.Message)})");
+        }
+    }
+
+    [Fact]
+    public void NeedsInPlace_answers_the_path_relationship_not_the_process()
+    {
+        // The cwd rides in as a parameter, so the rows need no process state: the target itself,
+        // a directory under it — in place; a sibling, the parent, another root — the swap stands.
+        var tree = parent.File("tree");
+        Assert.True(Writer.NeedsInPlace(tree, tree));
+        Assert.True(Writer.NeedsInPlace(tree, parent.File("tree/under")));
+
+        Assert.False(Writer.NeedsInPlace(tree, parent.File("outside")));
+        Assert.False(Writer.NeedsInPlace(tree, parent.Path));
+        Assert.False(Writer.NeedsInPlace(tree, "/"));
+
+        // A prefix look-alike is not "inside": a culture- or prefix-based check would answer wrong.
+        Assert.False(Writer.NeedsInPlace(parent.File("tree2"), tree));
+        Assert.False(Writer.NeedsInPlace(parent.File("tree-long"), tree));
+    }
+
+    [Fact]
+    public void The_directory_holding_the_current_directory_is_rebuilt_in_place()
+    {
+        var tree = Tree();
+        Writer.ReplaceTree([("DATABASE.sql", "old\n")], tree, Numbered.ToToml(), layout: Numbered);
+
+        Log.SetLevel(Level.Verbose);
+        var cwd = Environment.CurrentDirectory;
+        Environment.CurrentDirectory = tree;
+        var canonical = Environment.CurrentDirectory; // the process spells its cwd canonically
+        try
+        {
+            // "." — the shell's spelling of where the process stands; the run resolves it, and the
+            // Debug line names the resolved path (on macOS the temp root's canonical /private/...).
+            Writer.ReplaceTree([("DATABASE.sql", "new\n")], ".", Numbered.ToToml(), layout: Numbered);
+        }
+        finally
+        {
+            // The cwd is back before the scratch parent disposes: a cwd inside it would keep the
+            // directory alive and turn a real failure into a cleanup leak.
+            Environment.CurrentDirectory = cwd;
+        }
+
+        Assert.Equal($"[DEBUG] {canonical} cannot be renamed (the current directory is inside it); rebuilding it in place\n",
+            stderr.ToString());
+        Assert.True(Directory.Exists(tree)); // the directory the process stands in survives
+        Assert.Equal("new\n", File.ReadAllText(parent.File("schema/DATABASE.sql"))); // the old file gone
+        Assert.Equal([".fb-dump.toml", "DATABASE.sql"], Listing(tree)); // no .fb-dump-new left inside
+        Assert.Equal(["schema"], Listing(parent.Path)); // no .fb-dump-old, no staging beside the tree
+    }
+
+    [Fact]
+    public void A_link_as_the_target_swaps_the_real_directory_and_leaves_the_link()
+    {
+        var real = parent.File("real");
+        Writer.ReplaceTree([("DATABASE.sql", "old\n")], real, Numbered.ToToml(), layout: Numbered);
+        var link = parent.File("link");
+        SymLink(link, real);
+
+        Writer.ReplaceTree([("DATABASE.sql", "new\n")], link, Numbered.ToToml(), layout: Numbered);
+
+        Assert.Equal("new\n", File.ReadAllText(parent.File("real/DATABASE.sql")));
+        Assert.Equal([".fb-dump.toml", "DATABASE.sql"], Listing(real));
+        Assert.NotNull(Directory.ResolveLinkTarget(link, returnFinalTarget: false)); // the link is still a link
+        Assert.Equal(["link", "real"], Listing(parent.Path)); // no .link.fb-dump-* anywhere
+        Assert.Equal("", stderr.ToString());
+    }
+
+    [Fact]
+    public void A_link_to_a_file_is_refused_as_not_a_directory()
+    {
+        var data = parent.Write("data.txt", "x\n");
+        var link = parent.File("schema");
+        SymLink(link, data);
+
+        var error = Assert.Throws<WriterException>(() =>
+            Writer.ReplaceTree([("DATABASE.sql", "x\n")], link, Numbered.ToToml(), layout: Numbered));
+
+        // The link resolves to its target, and the target — a file — is what the refusal names.
+        Assert.Equal($"{data} exists and is not a directory", error.Message);
+        Assert.Equal("x\n", File.ReadAllText(data)); // the file untouched
+        Assert.NotNull(Directory.ResolveLinkTarget(link, returnFinalTarget: false)); // the link left in place
+        Assert.Equal(["data.txt", "schema"], Listing(parent.Path));
+        Assert.Equal("", stderr.ToString());
+    }
+
+    [Fact]
+    public void Remove_unlinks_a_link_and_never_its_target()
+    {
+        var file = parent.Write("target.txt", "data\n");
+        var fileLink = parent.File("file.link");
+        SymLink(fileLink, file);
+        Directory.CreateDirectory(parent.File("target-dir"));
+        File.WriteAllText(parent.File("target-dir/inner.txt"), "keep\n");
+        var dirLink = parent.File("dir.link");
+        SymLink(dirLink, parent.File("target-dir"));
+
+        Writer.Remove(fileLink);
+        Writer.Remove(dirLink);
+
+        Assert.False(Path.Exists(fileLink)); // the link goes
+        Assert.True(File.Exists(file)); // the file it named stays
+        Assert.False(Path.Exists(dirLink)); // the link goes
+        Assert.Equal(["inner.txt"], Listing(parent.File("target-dir"))); // the directory's content stays
+        Assert.Equal(["target-dir", "target.txt"], Listing(parent.Path));
+        Assert.Equal("", stderr.ToString());
+    }
+
+    [Fact]
+    public void Remove_of_a_missing_path_is_a_no_op()
+    {
+        var tree = Tree();
+        Writer.ReplaceTree([("DATABASE.sql", "x\n")], tree, Numbered.ToToml(), layout: Numbered);
+
+        Writer.Remove(parent.File("never-was"));
+
+        Assert.Equal(["schema"], Listing(parent.Path));
+        Assert.Equal([".fb-dump.toml", "DATABASE.sql"], Listing(tree));
+        Assert.Equal("", stderr.ToString());
+    }
+
+    [Fact]
+    public void A_parent_that_cannot_take_the_staging_rebuilds_in_place()
+    {
+        if (!OperatingSystem.IsWindows() && Environment.UserName != "root")
+        {
+            // A 0o555 parent is only unwritable where the file mode is honored.
+            var tree = Tree();
+            Writer.ReplaceTree([("DATABASE.sql", "old\n")], tree, Numbered.ToToml(), layout: Numbered);
+            File.SetUnixFileMode(parent.Path, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+
+            try
+            {
+                Log.SetLevel(Level.Verbose);
+                Writer.ReplaceTree([("DATABASE.sql", "new\n")], tree, Numbered.ToToml(), layout: Numbered);
+
+                // The OS message is what the Debug line carries — folded to one line — so the
+                // parent's refusal is reported without a diagnosis the exception does not name.
+                var line = stderr.ToString();
+                Assert.StartsWith($"[DEBUG] {tree} cannot be renamed (", line);
+                Assert.EndsWith("); rebuilding it in place\n", line);
+                Assert.Contains("denied", line);
+                Assert.Equal("new\n", File.ReadAllText(parent.File("schema/DATABASE.sql")));
+                Assert.Equal([".fb-dump.toml", "DATABASE.sql"], Listing(tree));
+                Assert.Equal(["schema"], Listing(parent.Path)); // no staging anywhere
+            }
+            finally
+            {
+                // The scratch parent has to be deletable again, whatever the assertions said.
+                File.SetUnixFileMode(parent.Path,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+        else
+        {
+            Assert.Skip("a 0o555 parent is only unwritable where the file mode is honored: Windows has no mode, and root ignores it");
+        }
+    }
+
+    [Fact]
+    public void A_target_that_cannot_be_renamed_is_rebuilt_in_place_from_the_supplied_staging()
+    {
+        var tree = Tree();
+        Writer.ReplaceTree([("DATABASE.sql", "old\n")], tree, Numbered.ToToml(), layout: Numbered);
+
+        // The mount-point / directory-in-use case, through the seam: the first rename fails.
+        var realMove = Writer.Move;
+        Log.SetLevel(Level.Verbose);
+        Writer.Move = (from, to) =>
+        {
+            if (from == tree)
+            {
+                throw new IOException("the target is a mount point");
+            }
+            realMove(from, to);
+        };
+        try
+        {
+            Writer.ReplaceTree(
+                [("DATABASE.sql", "new\n"), ("07_TABLES/T.sql", "x\n")], tree, Numbered.ToToml(), layout: Numbered);
+        }
+        finally
+        {
+            Writer.Move = realMove;
+        }
+
+        Assert.Equal($"[DEBUG] {tree} cannot be renamed (the target is a mount point); rebuilding it in place\n",
+            stderr.ToString());
+        Assert.Equal("new\n", File.ReadAllText(parent.File("schema/DATABASE.sql"))); // old gone
+        Assert.Equal("x\n", File.ReadAllText(parent.File("schema/07_TABLES/T.sql"))); // from the supplied staging
+        Assert.Equal([".fb-dump.toml", "07_TABLES", "DATABASE.sql"], Listing(tree));
+        Assert.Equal(["schema"], Listing(parent.Path)); // staging consumed, no previous ever stood
+    }
+
+    [Fact]
+    public void A_failure_while_writing_the_in_place_staging_leaves_the_old_tree_and_no_staging()
+    {
+        var tree = Tree();
+        Writer.ReplaceTree([("DATABASE.sql", "old\n")], tree, Numbered.ToToml(), layout: Numbered);
+
+        var cwd = Environment.CurrentDirectory;
+        Environment.CurrentDirectory = tree;
+        try
+        {
+            // "X" is written as a file; "X/Y.sql" then needs a directory by that name — fails
+            // inside the tree's own staging, before anything of the tree has been touched.
+            Assert.Throws<IOException>(() =>
+                Writer.ReplaceTree([("X", "a\n"), ("X/Y.sql", "b\n")], ".", Numbered.ToToml(), layout: Numbered));
+        }
+        finally
+        {
+            Environment.CurrentDirectory = cwd;
+        }
+
+        Assert.Equal("old\n", File.ReadAllText(parent.File("schema/DATABASE.sql"))); // the old tree, intact
+        Assert.Equal([".fb-dump.toml", "DATABASE.sql"], Listing(tree)); // no .fb-dump-new inside
+        Assert.Equal(["schema"], Listing(parent.Path));
+        Assert.Equal("", stderr.ToString());
+    }
+
+    [Fact]
+    public void An_undeletable_previous_tree_falls_back_in_place_and_names_what_happened()
+    {
+        if (!OperatingSystem.IsWindows() && Environment.UserName != "root")
+        {
+            // A 0o500 directory is only undeletable where the file mode is honored.
+            var tree = Tree();
+            var previous = parent.File(".schema.fb-dump-old");
+            Writer.ReplaceTree([("07_TABLES/A.sql", "old\n")], tree, Numbered.ToToml(), layout: Numbered);
+
+            // Run N leaves an undeletable previous behind: the 0o500 directory goes with the old
+            // tree under `previous`, where its contents cannot be deleted.
+            File.SetUnixFileMode(parent.File("schema/07_TABLES"), UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            try
+            {
+                Writer.ReplaceTree([("DATABASE.sql", "mid\n")], tree, Numbered.ToToml(), layout: Numbered);
+                Assert.Equal($"[WARNING] Could not remove the previous tree {previous}; delete it by hand\n",
+                    stderr.ToString());
+                stderr.GetStringBuilder().Clear();
+
+                // Run N+1: Remove(previous) in the staging's setup denies. That is run N's
+                // leftover, not "the parent is not writable" — the Debug line must not assert a
+                // diagnosis the exception does not name, so the OS message is what it carries.
+                Log.SetLevel(Level.Verbose);
+                Writer.ReplaceTree([("DATABASE.sql", "new\n")], tree, Numbered.ToToml(), layout: Numbered);
+
+                var line = stderr.ToString();
+                Assert.StartsWith($"[DEBUG] {tree} cannot be renamed (", line);
+                Assert.EndsWith("); rebuilding it in place\n", line);
+                Assert.Contains("denied", line);
+                Assert.DoesNotContain("the parent is not writable", line);
+
+                Assert.Equal("new\n", File.ReadAllText(parent.File("schema/DATABASE.sql"))); // in place
+                Assert.Equal([".fb-dump.toml", "DATABASE.sql"], Listing(tree));
+                Assert.Equal([".schema.fb-dump-old", "schema"], Listing(parent.Path)); // the old previous stands
+            }
+            finally
+            {
+                // Whatever the assertions said, both candidates for the 0o500 directory go back
+                // to 0o755: one stands in the old tree after run N, the other in the live tree
+                // before it — a mid-act regression must not leak an r-x directory onto
+                // TempDirectory.Dispose and mask the real failure.
+                foreach (var path in new[] { parent.File(".schema.fb-dump-old/07_TABLES"), parent.File("schema/07_TABLES") })
+                {
+                    if (Directory.Exists(path))
+                    {
+                        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                    }
+                }
+            }
+        }
+        else
+        {
+            Assert.Skip("a 0o500 directory is only undeletable where the file mode is honored: Windows has no mode, and root ignores it");
+        }
+    }
 }

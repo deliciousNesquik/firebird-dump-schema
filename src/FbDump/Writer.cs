@@ -17,8 +17,10 @@ public sealed class WriterException(string message) : Exception(message);
 /// deleted last — a reader sees the old tree or the new one, except for the two syscalls between
 /// the renames, and a crash there is recovered on the next run. A failure before the swap leaves
 /// the old tree intact and no staging anywhere; a failure of the second rename restores the
-/// previous tree before rethrowing. The in-place rebuild — the target that cannot be renamed —
-/// lands with Task 28; this commit's writer carries the checks and the swap.
+/// previous tree before rethrowing. A target that cannot be renamed — the current directory
+/// stands inside it, the parent refuses the staging, the rename itself fails — is rebuilt in
+/// place (<see cref="ReplaceInPlace"/>): the fallback is chosen before any cleanup can run, so
+/// the staging that holds the only copy of the new tree is never removed behind it.
 /// </summary>
 public static class Writer
 {
@@ -56,9 +58,12 @@ public static class Writer
     /// count of files written (the manifest excluded). The swap, in order: a crashed run's previous
     /// tree put back; the target checked; the staging created fresh; the files and then the
     /// manifest written into it; the rename — whole when the target is absent, both renames when
-    /// it is not. The in-place rebuild that replaces the renames when the target cannot be renamed
-    /// lands with Task 28. As in <see cref="Precheck"/>, a null <paramref name="layout"/> skips the
-    /// strangers check (a targeted export deletes nothing).
+    /// it is not. When the target cannot be renamed the swap is replaced by the in-place rebuild:
+    /// the current directory inside the target (decided by <see cref="NeedsInPlace"/>), a parent
+    /// that refuses the staging, or the first rename failing — then the new tree goes in from the
+    /// staging the swap already holds, or from the target's own when no staging was built. As in
+    /// <see cref="Precheck"/>, a null <paramref name="layout"/> skips the strangers check (a
+    /// targeted export deletes nothing).
     /// </summary>
     /// <exception cref="WriterException">The target is refused — before anything is touched.</exception>
     /// <exception cref="IOException">A write or a rename failed: the old tree stands, no staging is left.</exception>
@@ -83,14 +88,38 @@ public static class Writer
         CheckTarget(outDir, force);
         CheckUnownedEntries(outDir, layout, force);
 
+        // The target that holds the current directory cannot be renamed aside — the process would
+        // stand in a path that no longer exists — so it is rebuilt where it stands, with no
+        // staging beside it.
+        if (NeedsInPlace(outDir, Environment.CurrentDirectory))
+        {
+            Log.Debug($"{outDir} cannot be renamed (the current directory is inside it); rebuilding it in place");
+            return ReplaceInPlace(files, outDir, manifest, null);
+        }
+
         // (3) The staging is created fresh: a leftover of an earlier run is garbage, and a previous
-        // tree standing beside a live target is one too.
-        Directory.CreateDirectory(parent);
-        Remove(staging);
-        Remove(previous);
-        Directory.CreateDirectory(staging);
+        // tree standing beside a live target is one too. Both a parent that is not writable and a
+        // previous tree a crashed run could not delete deny these steps, and the exception does not
+        // say which — so the Debug line carries the OS message, folded to one line, instead of a
+        // diagnosis it was never given. In place, with no staging beside the target.
+        try
+        {
+            Directory.CreateDirectory(parent);
+            Remove(staging);
+            Remove(previous);
+            Directory.CreateDirectory(staging);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            Log.Debug($"{outDir} cannot be renamed ({CatalogText.OneLine(ex.Message)}); rebuilding it in place");
+            return ReplaceInPlace(files, outDir, manifest, null);
+        }
 
         int count;
+        // The fallback's choice: made in the first-rename's catch, consumed after the try/catch
+        // that removes the staging on failure — the staging holds the only copy of the new tree,
+        // and it is not cleaned up behind a fallback that still needs it.
+        bool inPlace = false;
         try
         {
             // (4) The files first, the manifest last — a staging without the manifest is never
@@ -105,27 +134,49 @@ public static class Writer
                 return count;
             }
 
-            // (6) The old tree aside, the new one in. The second rename is the swap's atom: if it
-            // fails, the old tree goes back before the writer gives up — a reader is never left
-            // without a tree.
-            Move(outDir, previous);
+            // (6) The old tree aside, the new one in. The first rename is the detector of what no
+            // probe can ask beforehand — a mount point, a directory in use; its failure is what
+            // chooses the fallback, and everything but the filesystem's own refusals propagates.
             try
             {
-                Move(staging, outDir);
+                Move(outDir, previous);
             }
-            catch (Exception)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Move(previous, outDir);
-                throw;
+                Log.Debug($"{outDir} cannot be renamed ({CatalogText.OneLine(ex.Message)}); rebuilding it in place");
+                inPlace = true;
+            }
+
+            if (!inPlace)
+            {
+                // The second rename is the swap's atom: if it fails, the old tree goes back
+                // before the writer gives up — a reader is never left without a tree.
+                try
+                {
+                    Move(staging, outDir);
+                }
+                catch (Exception)
+                {
+                    Move(previous, outDir);
+                    throw;
+                }
             }
         }
         catch (Exception)
         {
             // A failure before the swap leaves the old tree intact and no staging anywhere. The
             // rollback has run already when the second rename failed, so the staging holds no
-            // copy anyone needs.
+            // copy anyone needs — and the fallback's path leaves this handler through no
+            // exception at all: its choice is made below, where no cleanup can undo it.
             Remove(staging);
             throw;
+        }
+
+        if (inPlace)
+        {
+            // Now that no cleanup can run first: the rebuild goes in from the staging the swap
+            // already wrote — the only copy there is of the new tree.
+            return ReplaceInPlace(files, outDir, manifest, staging);
         }
 
         // (7) The previous tree is of the past: gone if the filesystem allows, reported by name if
@@ -144,6 +195,74 @@ public static class Writer
             Log.Warning($"Could not remove the previous tree {previous}; delete it by hand");
         }
         return count;
+    }
+
+    /// <summary>
+    /// Whether the target cannot be renamed aside at all: <paramref name="cwd"/> — taken as a
+    /// parameter, so a test owes the process no state — is the target or a directory under it.
+    /// A path comparison, not a culture's: the relative path from the target to the cwd is empty,
+    /// or neither fully qualified (another root, a Windows drive) nor starting with ".." (outside).
+    /// </summary>
+    internal static bool NeedsInPlace(string outDir, string cwd)
+    {
+        var relative = Path.GetRelativePath(outDir, cwd);
+        return relative == ""
+            || (!Path.IsPathFullyQualified(relative) && !relative.StartsWith("..", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The target's rebuild without a rename: the new tree lands in <paramref name="staging"/> —
+    /// supplied, when the swap's staging already holds it, or the target's own
+    /// <c>.fb-dump-new</c>, written whole first (any failure there removes it and rethrows:
+    /// nothing of the target has been touched). Then every entry of the target but the staging is
+    /// removed and every staging entry is renamed in — the tree is mixed only between the old
+    /// entries' removal and the new ones' move — and the staging goes last: deleted as the empty
+    /// directory it is when it was the writer's own, through <see cref="Remove"/> when supplied.
+    /// Returns the count of files written (the manifest excluded).
+    /// </summary>
+    internal static int ReplaceInPlace(IReadOnlyList<(string Path, string Content)> files, string outDir,
+        string manifest, string? staging)
+    {
+        bool own = staging is null;
+        staging ??= Path.Combine(outDir, InPlaceStaging);
+        if (own)
+        {
+            try
+            {
+                Remove(staging);
+                Directory.CreateDirectory(staging);
+                WriteFiles(files, staging);
+                File.WriteAllBytes(Path.Combine(staging, Layout.ManifestName), Encoding.UTF8.GetBytes(manifest));
+            }
+            catch (Exception)
+            {
+                // The old tree stands untouched, and no staging is left anywhere.
+                Remove(staging);
+                throw;
+            }
+        }
+
+        foreach (var entry in Directory.GetFileSystemEntries(outDir))
+        {
+            if (string.Equals(entry, staging, StringComparison.Ordinal))
+            {
+                continue;
+            }
+            Remove(entry);
+        }
+        foreach (var entry in Directory.GetFileSystemEntries(staging))
+        {
+            Move(entry, Path.Combine(outDir, Path.GetFileName(entry)));
+        }
+        if (own)
+        {
+            Directory.Delete(staging);
+        }
+        else
+        {
+            Remove(staging);
+        }
+        return files.Count;
     }
 
     /// <summary>
