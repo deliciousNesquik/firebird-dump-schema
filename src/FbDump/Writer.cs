@@ -313,7 +313,9 @@ public static class Writer
     /// The targeted refresh: writes only the files whose bytes differ — a byte-identical file is
     /// not touched at all (its mtime stands) — and leaves stale files alone (a full dump prunes
     /// them). A file that changes is written under a <c>.fb-dump-new</c> temporary name beside it
-    /// and renamed over its name, so no half-written file is ever visible under it. The checks are
+    /// and renamed over its name, so no half-written file is ever visible under it; a write or a
+    /// rename that fails deletes its temporary before rethrowing, so nothing is left beside the
+    /// target (a process kill still leaves it, like the swap's <c>.fb-dump-old</c>). The checks are
     /// <see cref="CheckTarget"/>'s alone: a targeted export deletes nothing, so there is no
     /// unowned-entries check. A foreign directory is refused without <paramref name="force"/>; a
     /// foreign directory entered with it takes the files but no manifest — it stays unmarked, so a
@@ -343,8 +345,26 @@ public static class Writer
             var dir = Path.GetDirectoryName(path)!;
             Directory.CreateDirectory(dir);
             var temp = Path.Combine(dir, "." + Path.GetFileName(path) + StagingSuffix);
-            File.WriteAllBytes(temp, bytes);
-            File.Move(temp, path, overwrite: true);
+            try
+            {
+                WriteAllBytes(temp, bytes);
+                File.Move(temp, path, overwrite: true);
+            }
+            catch
+            {
+                // The half-written temporary goes, so a failed write leaves nothing beside its
+                // target — the per-file counterpart of the swap's staging cleanup. A process kill
+                // still leaves it, like the swap's .fb-dump-old.
+                try
+                {
+                    File.Delete(temp);
+                }
+                catch
+                {
+                    // Nothing the run can do about a temp it cannot delete; the throw speaks.
+                }
+                throw;
+            }
             written++;
         }
         if (foreign)
@@ -364,6 +384,13 @@ public static class Writer
     /// </summary>
     public static string Listing(IReadOnlyList<(string Path, string Content)> files) =>
         string.Join("\n", files.Select(file => $"-- ===== {file.Path} =====\n{file.Content}"));
+
+    /// <summary>
+    /// The seam over the targeted export's per-file write — the step a test must be able to fail
+    /// (a disk that filled mid-write). Static state like <see cref="Move"/>; a test that replaces
+    /// it restores it in finally.
+    /// </summary>
+    internal static Action<string, byte[]> WriteAllBytes { get; set; } = File.WriteAllBytes;
 
     /// <summary>
     /// The one remover of tree entries — the in-place rebuild's loop included. A link (to a file,

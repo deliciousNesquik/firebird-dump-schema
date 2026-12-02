@@ -12,8 +12,9 @@ namespace FbDump.Tests;
 /// target cannot be swapped — the current directory inside it, a parent that refuses the staging,
 /// a rename that fails — the tree is rebuilt in place instead, and a previous tree the run could
 /// not remove is reported by name on every path that left it standing. Every test asserts the
-/// parent's listing exactly: what a run leaves behind is part of the contract. The seam
-/// <see cref="Writer.Move"/> is what a test fails on purpose.
+/// parent's listing exactly: what a run leaves behind is part of the contract. The seams —
+/// <see cref="Writer.Move"/> and <see cref="Writer.WriteAllBytes"/> — are what a test fails on
+/// purpose.
 /// </summary>
 public class WriterTests : IDisposable
 {
@@ -584,6 +585,38 @@ public class WriterTests : IDisposable
         Assert.Equal(["T.sql"], Listing(parent.File("schema/07_TABLES/deep")));
         Assert.Equal([".fb-dump.toml", "01_ROLES", "07_TABLES"], Listing(tree));
         Assert.Equal(["schema"], Listing(parent.Path));
+        Assert.Equal("", stderr.ToString());
+    }
+
+    [Fact]
+    public void A_failed_write_leaves_no_temporary_beside_its_target()
+    {
+        // A write that dies halfway — the disk filled under it — leaves the half-written .fb-dump-new
+        // beside its target; the writer deletes it before giving up, the per-file counterpart of the
+        // swap's staging cleanup. (A process kill still leaves it: that residue is the filesystem's,
+        // accepted like .fb-dump-old.)
+        var tree = Tree();
+        var realWrite = Writer.WriteAllBytes;
+        Writer.WriteAllBytes = (path, bytes) =>
+        {
+            if (Path.GetFileName(path) == ".B.sql.fb-dump-new") // only B's temporary fails
+            {
+                File.WriteAllBytes(path, bytes[..1]); // the disk filled mid-write
+                throw new IOException("No space left on device");
+            }
+            File.WriteAllBytes(path, bytes);
+        };
+        try
+        {
+            Assert.Throws<IOException>(() => Writer.UpdateTree(
+                [("A.sql", "first\n"), ("B.sql", "second\n")], tree, Numbered.ToToml()));
+        }
+        finally
+        {
+            Writer.WriteAllBytes = realWrite;
+        }
+
+        Assert.Equal(["A.sql"], Listing(tree)); // the file before it stands — no .B.sql.fb-dump-new beside it
         Assert.Equal("", stderr.ToString());
     }
 
