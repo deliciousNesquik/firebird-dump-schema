@@ -268,6 +268,36 @@ def _fold_commas_outside_literals(text: str) -> str:
     return "".join(parts)
 
 
+def _drop_rules_outside_literals(text: str, rules: tuple[str, ...]) -> str:
+    """Each rule sequence dropped where it sits OUTSIDE string literals — the
+    same string-state walk the comma fold uses (quote state, the doubled-quote
+    escape). A literal's contents are values: the plain str.replace this walk
+    replaces would empty a comment whose text merely carries the words — not a
+    spelling fold, so the fold stops at the quote."""
+    parts: list[str] = []
+    in_string = False
+    i, n = 0, len(text)
+    while i < n:
+        if not in_string:
+            matched = next((r for r in rules if text.startswith(r, i)), None)
+            if matched is not None:
+                i += len(matched)
+                continue
+        ch = text[i]
+        parts.append(ch)
+        if in_string:
+            if ch == "'":
+                if i + 1 < n and text[i + 1] == "'":  # the doubled-quote escape
+                    parts.append("'")
+                    i += 2
+                    continue
+                in_string = False
+        elif ch == "'":
+            in_string = True
+        i += 1
+    return "".join(parts)
+
+
 def normalize(statement: str) -> str:
     """The parity spelling of a statement, identical for both tools: identifiers
     unquoted and uppercased (firebird-lib quotes everything, the C# side quotes
@@ -279,9 +309,11 @@ def normalize(statement: str) -> str:
     categories.py:_ddl_trigger_event); `POSITION n` dropped (1.x always spells
     `POSITION {n or 0}`, categories.py:352, 2.0 only when nonzero); `START WITH 0`
     dropped (1.x emits it under `if start:` truthiness, 2.0 under != 0); a
-    referential rule NO ACTION folded from both sides (Constraints.cs writes the
-    rules always, RESTRICT spelled NO ACTION, firebird-lib omits RESTRICT-equal
-    ones — see _NO_ACTION_RULES).
+    referential rule NO ACTION folded from both sides, outside string literals
+    (Constraints.cs writes the rules always, RESTRICT spelled NO ACTION,
+    firebird-lib omits RESTRICT-equal ones — see _NO_ACTION_RULES; the fold is
+    the same string-state walk the comma fold uses, so a literal carrying the
+    words is not emptied).
 
     Deliberately lossy: string-literal contents may be uppercased, and a literal
     containing double quotes or the words POSITION/BEFORE/AFTER could be touched —
@@ -293,8 +325,7 @@ def normalize(statement: str) -> str:
     text = _POSITION.sub(" ", text)
     text = _START_WITH_ZERO.sub(" ", text)
     text = _fold_commas_outside_literals(text)
-    for rule in _NO_ACTION_RULES:
-        text = text.replace(rule, "")
+    text = _drop_rules_outside_literals(text, _NO_ACTION_RULES)
     return " ".join(text.split())
 
 
@@ -443,8 +474,10 @@ class DeltaRow:
     """One loaded [[delta]] row of deltas.toml: a difference 1.x and 2.0 may
     show, with the document that decides it (R4). The regexes match a pair's
     NORMALIZED spellings (normalize()) and are anchored ^…$ on both ends; `kind`
-    is the literal shared token both sides name by matching at all. The compiled
-    forms ride along for the differ; the raw fields stay for the tests."""
+    is the frozen token naming the bucket the row's pair must come from — the
+    differ enforces it, a create-trigger row never excuses a stub-external pair.
+    The compiled forms ride along for the differ; the raw fields stay for the
+    tests."""
 
     id: str
     python: str
@@ -557,12 +590,15 @@ def _captures_agree(match_py: "re.Match[str]", match_cs: "re.Match[str]") -> boo
     return True
 
 
-def delta_excuses(deltas, py_stmt: str, cs_stmt: str) -> "DeltaRow | None":
-    """The delta row excusing this PAIR of differing (normalized) spellings, or
-    None. A row excuses when its python regex matches the python statement, its
-    csharp regex the csharp statement, and every capture group agrees — the
-    row's kind is a literal token both sides name by matching at all."""
+def delta_excuses(deltas, py_stmt: str, cs_stmt: str, kind: str) -> "DeltaRow | None":
+    """The delta row excusing this PAIR of differing (normalized) spellings of
+    one `kind`, or None. A row excuses when its own kind names that pair's
+    bucket — a row cannot excuse a pair its kind does not name, whatever its
+    regexes match — its python regex matches the python statement, its csharp
+    regex the csharp statement, and every capture group agrees."""
     for row in deltas:
+        if row.kind != kind:
+            continue
         match_py = row.python_re.search(py_stmt)
         if match_py is None:
             continue
@@ -634,7 +670,7 @@ def diff_trees(py: dict, cs: dict, deltas) -> list[Diff]:
                         py_pool.remove(stmt)
                         cs_pool.remove(stmt)
                 for py_stmt, cs_stmt in zip(py_pool, cs_pool):
-                    row = delta_excuses(deltas, py_stmt, cs_stmt)
+                    row = delta_excuses(deltas, py_stmt, cs_stmt, kind)
                     diffs.append(Diff(
                         key=key, kind=kind,
                         detail=f"python: {py_stmt} || csharp: {cs_stmt}",

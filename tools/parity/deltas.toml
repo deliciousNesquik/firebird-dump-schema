@@ -11,12 +11,13 @@
 # Patterns match the pair's NORMALIZED spellings — normalize(): identifiers unquoted and
 # uppercased, whitespace and comma spacing canonicalized (outside string literals), trigger
 # events sorted + deduped, POSITION n and START WITH 0 dropped, and a referential rule
-# NO ACTION folded from both sides (2.0 writes the rules always, spelling the catalog's
-# RESTRICT as NO ACTION — src/FbDump/Ddl/Constraints.cs; 1.x omits a RESTRICT-equal rule —
-# firebird-lib schema.py Constraint._get_create_sql). EVERY capture group must agree on
-# both sides, so a row mapping PK to CHECK is a hole, not a mapping; where one side writes
-# text the other omits, the difference rides a CONSTRAINED non-capturing group, never a
-# free tail.
+# NO ACTION folded from both sides, outside string literals (2.0 writes the rules always,
+# spelling the catalog's RESTRICT as NO ACTION — src/FbDump/Ddl/Constraints.cs; 1.x omits a
+# RESTRICT-equal rule — firebird-lib schema.py Constraint._get_create_sql). Each row's kind
+# is enforced: a row excuses only a pair whose statements classify into that kind. EVERY
+# capture group must agree on both sides, so a row mapping PK to CHECK is a hole, not a
+# mapping; where one side writes text the other omits, the difference rides a CONSTRAINED
+# non-capturing group, never a free tail.
 #
 # Seeded from code reading (fb_dump/categories.py, firebird-lib schema.py,
 # src/FbDump/Ddl/*.cs); Task 37 grows the table only from observed live diffs — a row for a
@@ -103,6 +104,24 @@ carrying the clause — and the clause rides the CONSTRAINED DEFINER|INVOKER gro
 side, never a free tail; the captures pin the name, the state, the relation, the events and
 the body in matching slots. A DML pair without the clause is trigger-event-order's. Canonical
 format: docs/adr/0002-no-parity-canonical-csharp.md."""
+
+[[delta]]
+id = "trigger-external-stub"
+python = '^CREATE (?:OR ALTER )?TRIGGER (\S+) (?=FOR \S+ (ACTIVE|INACTIVE) )FOR (\S+) \2 ((?:BEFORE|AFTER) .+?) (EXTERNAL NAME .+ ENGINE \S+)$'
+csharp = '^CREATE (?:OR ALTER )?TRIGGER (\S+) (ACTIVE|INACTIVE) (?=.{0,150}? ON (\S+) EXTERNAL NAME .+ ENGINE \S+$)((?:BEFORE|AFTER) .+?) ON \3 (EXTERNAL NAME .+ ENGINE \S+)$'
+kind = "stub-external"
+reason = """an external (UDR) trigger: the pair sits in the stub-external bucket — both spellings end
+EXTERNAL NAME ... ENGINE UDR, which classify stubs — so with the kind gate trigger-event-order
+(a create-trigger row) cannot excuse it and the stub pair carries a row of its own kind. The
+spellings differ exactly as the DML headers do: 1.x spells `FOR {relation} {state}` + bit-order
+events + always POSITION (fb_dump/categories.py _trigger, firebird-lib
+Trigger.get_type_as_string), 2.0 spells `{state} {events} ON {relation}` in declared order,
+POSITION only when nonzero (src/FbDump/Ddl/ViewsPackagesTriggers.cs, TriggerTypes.cs);
+normalize() folds events and POSITION to one spelling, and the captures pin the name, the
+state, the relation, the events and the external tail, so a differing name or engine surfaces
+UNEXPECTED. The fixture's real pair is LC_TRG_UDR ('udrcpp_example!replicate_persons'
+ENGINE UDR, tools/live-check/README.md). Canonical format:
+docs/adr/0002-no-parity-canonical-csharp.md."""
 
 [[delta]]
 id = "index-deactivate-spelling"

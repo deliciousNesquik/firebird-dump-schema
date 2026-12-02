@@ -291,6 +291,22 @@ def test_normalize_folds_the_no_action_rules_from_both_sides():
     )
 
 
+def test_normalize_folds_no_action_outside_string_literals_only():
+    # The re-review's probe: a literal may carry the fold's exact words — a
+    # literal's contents are values, and the fold must not empty it (the same
+    # rule the comma fold keeps). Outside literals the fold is unchanged.
+    assert normalize("COMMENT ON TABLE LC_T IS ' ON UPDATE NO ACTION'") == (
+        "COMMENT ON TABLE LC_T IS ' ON UPDATE NO ACTION'"
+    )
+    assert normalize("COMMENT ON TABLE LC_T IS 'x ON DELETE NO ACTION y'") == (
+        "COMMENT ON TABLE LC_T IS 'X ON DELETE NO ACTION Y'"
+    )
+    assert normalize("ALTER TABLE T ADD FOREIGN KEY (A) REFERENCES P (B) "
+                     "ON UPDATE NO ACTION") == (
+        "ALTER TABLE T ADD FOREIGN KEY (A) REFERENCES P (B)"
+    )
+
+
 # ------------------------------------------------------------------ classify
 
 # The frozen kind table — one row per kind, both tools' real shapes side by side.

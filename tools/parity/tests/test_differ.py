@@ -116,6 +116,7 @@ def test_delta_row_capture_disagreement_is_a_hole_not_a_mapping():
         deltas,
         "ALTER TABLE LC_T ADD PRIMARY KEY (ID)",
         "ALTER TABLE LC_T ADD CHECK (ID > 0)",
+        "constraint-pk",
     ) is None
 
 
@@ -139,6 +140,7 @@ def test_a_reordered_column_list_is_unexpected():
         deltas,
         "ALTER TABLE LC_T ADD UNIQUE (CODE, NAME)",
         "ALTER TABLE LC_T ADD UNIQUE (NAME, CODE)",
+        "constraint-unique",
     ) is None
 
 
@@ -235,14 +237,18 @@ def test_presence_diff_names_the_statements_of_the_present_side():
     assert "GRANT SELECT ON LC_T TO USER LC_USER1" in detail
 
 
-# ------------------------------------------------------------- the bite proof
-# The fixture's real LC_FK_PARENT texts, one per tool's shape as the sources
-# dictate: 1.x (firebird-lib Constraint._get_create_sql) writes a referential rule
-# only when it is not RESTRICT, so the ON UPDATE the seed left undeclared is
-# omitted; 2.0 (Constraints.cs ForeignKey/Rule) writes both rules always,
-# spelling the catalog's RESTRICT as NO ACTION. normalize() folds NO ACTION from
-# BOTH sides, so the real pair is equal and the fk row is the citation of record
-# for that fold; a genuinely different action cannot fold and must bite.
+# ------------------------------------------- the fk pair: mechanism, red pair
+# Not the bite proof. The fixture's real LC_FK_PARENT texts, one per tool's
+# shape as the sources dictate: 1.x (firebird-lib Constraint._get_create_sql)
+# writes a referential rule only when it is not RESTRICT, so the ON UPDATE the
+# seed left undeclared is omitted; 2.0 (Constraints.cs ForeignKey/Rule) writes
+# both rules always, spelling the catalog's RESTRICT as NO ACTION. normalize()
+# folds NO ACTION from BOTH sides, so the real pair is EQUAL — quiet with or
+# without the fk row, which is documentation pinning that shared spelling. What
+# this test proves is the mechanism, independent of the table: a red pair —
+# CASCADE against SET NULL — can neither match nor agree, and the harness
+# refuses it through the whole CLI chain whether the table carries the row or
+# not.
 
 PY_FK_PARENT = ("ALTER TABLE LC_CHILD ADD CONSTRAINT LC_FK_PARENT FOREIGN KEY (PARENT_ID) "
                 "REFERENCES LC_PARENT (ID) ON DELETE CASCADE")
@@ -256,28 +262,28 @@ FK_TREE_CS = {"07_TABLES/LC_CHILD.sql": f"{CS_FK_PARENT};\n"}
 FK_TREE_CS_WRONG = {"07_TABLES/LC_CHILD.sql": f"{CS_FK_WRONG_ACTION};\n"}
 
 
-def deltas_without_fk_row(tmp_path):
-    """The committed table minus the fk-referential-rules row, as a loadable
-    toml under a fake repo root whose cited documents exist."""
+def deltas_without_row(tmp_path, row_id: str) -> Path:
+    """The committed table minus one named row, as a loadable toml under a fake
+    repo root whose cited documents exist."""
     root = tmp_path / "repo"
-    (root / "tools" / "parity").mkdir(parents=True)
+    (root / "tools" / "parity").mkdir(parents=True, exist_ok=True)
     for doc in ("docs/adr/0002-no-parity-canonical-csharp.md",
                 "tools/live-check/README.md", "docs/applying-the-script.md"):
         path = root / doc
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("the cited document\n", encoding="utf-8", newline="\n")
     blocks = DELTAStoml.read_text(encoding="utf-8").split("[[delta]]")
-    body = "[[delta]]".join(b for b in blocks if 'id = "fk-referential-rules"' not in b)
+    body = "[[delta]]".join(b for b in blocks if f'id = "{row_id}"' not in b)
     toml = root / "tools" / "parity" / "deltas.toml"
     toml.write_text(body, encoding="utf-8", newline="\n")
     return toml
 
 
-def test_bite_proof_the_real_fk_pair_is_quiet_and_a_wrong_action_bites(tmp_path):
-    # Both directions, through the whole CLI chain (R3): with the committed table
-    # the real pair is quiet (the fold leaves it equal), and the review's red
-    # probe — CASCADE against SET NULL — is UNEXPECTED, exit 1, with or without
-    # the row (the row's captured rules refuse to excuse it).
+def test_mechanism_the_real_fk_pair_is_quiet_and_a_wrong_action_is_refused_regardless_of_the_table(tmp_path):
+    # The mechanism, both directions of the red pair (R3): the real pair is
+    # quiet because the fold leaves the spellings equal — no row engaged; the
+    # red probe — CASCADE against SET NULL — is UNEXPECTED, exit 1, with or
+    # without the row (the row's captured rules refuse to excuse it either way).
     def case(diffs):
         return CaseResult(name="livecheck", comparable=True, note=None, py_objects=1,
                           cs_objects=1, only_python=[], only_csharp=[], diffs=diffs)
@@ -311,7 +317,7 @@ def test_bite_proof_the_real_fk_pair_is_quiet_and_a_wrong_action_bites(tmp_path)
     })
     assert main(ARGS + ["--skip-d1", "--report", str(tmp_path / "r3.txt")],
                 runner=runner, facts=FACTS,
-                deltas_path=deltas_without_fk_row(tmp_path)) == 1
+                deltas_path=deltas_without_row(tmp_path, "fk-referential-rules")) == 1
 
 
 # ------------------------------------------------ the generator and trigger rows
@@ -328,10 +334,11 @@ def test_bite_proof_the_real_fk_pair_is_quiet_and_a_wrong_action_bites(tmp_path)
 
 def test_the_generator_pair_is_excused_and_the_increment_is_pinned():
     deltas = load_deltas(DELTAStoml)
-    excusing = delta_excuses(deltas, "CREATE SEQUENCE LC_G START WITH 1", "CREATE SEQUENCE LC_G")
+    excusing = delta_excuses(deltas, "CREATE SEQUENCE LC_G START WITH 1", "CREATE SEQUENCE LC_G",
+                             "create-sequence")
     assert excusing is not None and excusing.id == "generator-start-with"
     excusing = delta_excuses(deltas, "CREATE SEQUENCE LC_G START WITH 1 INCREMENT BY 5",
-                             "CREATE SEQUENCE LC_G INCREMENT BY 5")
+                             "CREATE SEQUENCE LC_G INCREMENT BY 5", "create-sequence")
     assert excusing is not None and excusing.id == "generator-start-with"
 
 
@@ -340,7 +347,7 @@ def test_a_wrong_increment_is_unexpected():
     # pair whose INCREMENT BY disagrees can neither match nor agree.
     deltas = load_deltas(DELTAStoml)
     assert delta_excuses(deltas, "CREATE SEQUENCE LC_G START WITH 1 INCREMENT BY 5",
-                         "CREATE SEQUENCE LC_G INCREMENT BY 7") is None
+                         "CREATE SEQUENCE LC_G INCREMENT BY 7", "create-sequence") is None
 
 
 def test_a_start_with_10_pair_is_equal_and_needs_no_row():
@@ -387,36 +394,129 @@ def test_the_real_dml_trigger_pairs_are_excused():
     # All the fixture's DML shapes: with and without POSITION (normalize drops it
     # from both headers), INACTIVE, the declared-order events after the mask
     # (bit order vs declared order fold to one spelling), the SQL SECURITY
-    # variant, and the external tail with no AS at all.
+    # variant (its own test below), and the external tail — whose pair is
+    # stub-external bucketed, so it rides its own stub row, never a
+    # create-trigger row.
     deltas = load_deltas(DELTAStoml)
-    for py_raw, cs_raw in (
-        (PY_BI_RAW, CS_BI_RAW),
-        (PY_AU_RAW, CS_AU_RAW),
-        (PY_UIOU_RAW, CS_UIOU_RAW),
-        (PY_INACTIVE_RAW, CS_INACTIVE_RAW),
-        (PY_UDR_RAW, CS_UDR_RAW),
+    for py_raw, cs_raw, row_id in (
+        (PY_BI_RAW, CS_BI_RAW, "trigger-event-order"),
+        (PY_AU_RAW, CS_AU_RAW, "trigger-event-order"),
+        (PY_UIOU_RAW, CS_UIOU_RAW, "trigger-event-order"),
+        (PY_INACTIVE_RAW, CS_INACTIVE_RAW, "trigger-event-order"),
+        (PY_UDR_RAW, CS_UDR_RAW, "trigger-external-stub"),
     ):
-        excusing = delta_excuses(deltas, _normalized(py_raw), _normalized(cs_raw))
+        kind = classify("trigger", py_raw)
+        excusing = delta_excuses(deltas, _normalized(py_raw), _normalized(cs_raw), kind)
         assert excusing is not None, (py_raw, cs_raw)
-        assert excusing.kind == "create-trigger"
+        assert excusing.id == row_id, (py_raw, excusing.id)
 
 
 def test_the_sql_security_pair_is_excused_by_its_own_row():
     deltas = load_deltas(DELTAStoml)
-    excusing = delta_excuses(deltas, _normalized(PY_AIOUD_RAW), _normalized(CS_AIOUD_RAW))
+    excusing = delta_excuses(deltas, _normalized(PY_AIOUD_RAW), _normalized(CS_AIOUD_RAW),
+                             "create-trigger")
     assert excusing is not None and excusing.id == "trigger-sql-security"
+
+
+def test_the_external_trigger_pair_is_excused_by_its_own_stub_row():
+    # LC_TRG_UDR's pair sits in the stub-external bucket — both spellings end
+    # `EXTERNAL NAME ... ENGINE UDR`, which classify stubs — not create-trigger:
+    # with the kind gate, trigger-event-order (a create-trigger row) can no
+    # longer excuse it, and the stub pair rides a row of its own kind.
+    deltas = load_deltas(DELTAStoml)
+    excusing = delta_excuses(deltas, _normalized(PY_UDR_RAW), _normalized(CS_UDR_RAW),
+                             "stub-external")
+    assert excusing is not None and excusing.id == "trigger-external-stub"
+    assert excusing.kind == "stub-external"
+
+
+def test_a_row_whose_kind_is_not_the_pairs_bucket_excuses_nothing():
+    # The kind gate: delta_excuses is told the pair's bucket, and a row whose
+    # kind names another bucket is skipped even when both its regexes match —
+    # a row cannot excuse a pair its kind does not name.
+    lying = make_row(
+        "lying-kind",
+        r"^GRANT SELECT ON (\S+) TO USER LC_USER1$", r"^GRANT SELECT ON (\S+) TO USER LC_USER1$",
+        "comment",
+    )
+    assert delta_excuses([lying], "GRANT SELECT ON LC_T TO USER LC_USER1",
+                         "GRANT SELECT ON LC_T TO USER LC_USER1", "grant") is None
+    honest = make_row(
+        "honest-kind",
+        r"^GRANT SELECT ON (\S+) TO USER LC_USER1$", r"^GRANT SELECT ON (\S+) TO USER LC_USER1$",
+        "grant",
+    )
+    assert delta_excuses([honest], "GRANT SELECT ON LC_T TO USER LC_USER1",
+                         "GRANT SELECT ON LC_T TO USER LC_USER1", "grant") is honest
 
 
 def test_a_differing_trigger_body_is_unexpected():
     deltas = load_deltas(DELTAStoml)
     other_body = _normalized(CS_BI_RAW.replace("'unnamed'", "'other'"))
-    assert delta_excuses(deltas, _normalized(PY_BI_RAW), other_body) is None
+    assert delta_excuses(deltas, _normalized(PY_BI_RAW), other_body, "create-trigger") is None
 
 
 def test_a_differing_trigger_relation_is_unexpected():
     deltas = load_deltas(DELTAStoml)
     other_relation = _normalized(CS_BI_RAW.replace("ON LC_PARENT", "ON LC_OTHER"))
-    assert delta_excuses(deltas, _normalized(PY_BI_RAW), other_relation) is None
+    assert delta_excuses(deltas, _normalized(PY_BI_RAW), other_relation, "create-trigger") is None
+
+
+# ------------------------------------------------------------- the bite proof
+# The proof of record (the re-review's probe of the real fixture pairs): with
+# the committed table the fixture shows seven EXPECTED diffs — six
+# trigger-event-order (LC_TRG_AU, BI, INACTIVE, UDR, UIOU, VIEW) and one
+# trigger-sql-security (LC_TRG_AIOUD). The bite is those pairs: through the
+# whole CLI chain, the real LC_TRG_BI pair rides trigger-event-order and the
+# real LC_TRG_AIOUD pair rides trigger-sql-security — and removing that one row
+# from the loaded table flips the very same pair to UNEXPECTED, exit 1, the
+# pair named.
+
+def trigger_tree(name: str, raw: str) -> dict[str, str]:
+    """One trigger file as the tools write it: the PSQL body rides a SET TERM
+    block, so the splitter keeps it one statement."""
+    return {f"13_TRIGGERS/{name}.sql": f"SET TERM ^ ;\n{raw}\n^\nSET TERM ; ^\n"}
+
+
+BI_PY_TREE = trigger_tree("LC_TRG_BI", PY_BI_RAW)
+BI_CS_TREE = trigger_tree("LC_TRG_BI", CS_BI_RAW)
+AIOUD_PY_TREE = trigger_tree("LC_TRG_AIOUD", PY_AIOUD_RAW)
+AIOUD_CS_TREE = trigger_tree("LC_TRG_AIOUD", CS_AIOUD_RAW)
+
+
+def test_bite_proof_the_real_trigger_pairs_flip_when_their_row_leaves(tmp_path):
+    # Both directions, both rows, one CLI run each (R3). With the committed
+    # table both real pairs are EXPECTED and the run exits 0; removing the
+    # row from the loaded table flips its pair to UNEXPECTED, exit 1, the
+    # pair named in the report — while the other row's pair stays EXPECTED,
+    # so the flip is that row's, not the table's mere presence.
+    sides = {
+        ("localhost/30550:livecheck", "python"): (0, BI_PY_TREE | AIOUD_PY_TREE),
+        ("localhost/30550:livecheck", "csharp"): (0, BI_CS_TREE | AIOUD_CS_TREE),
+    }
+
+    runner = scripted_runner(sides)
+    assert main(ARGS + ["--skip-d1", "--report", str(tmp_path / "r0.txt")],
+                runner=runner, facts=FACTS) == 0
+    report = (tmp_path / "r0.txt").read_text(encoding="utf-8")
+    assert "EXPECTED(trigger-event-order) [trigger LC_TRG_BI create-trigger]" in report
+    assert "EXPECTED(trigger-sql-security) [trigger LC_TRG_AIOUD create-trigger]" in report
+
+    runner = scripted_runner(sides)
+    assert main(ARGS + ["--skip-d1", "--report", str(tmp_path / "r1.txt")],
+                runner=runner, facts=FACTS,
+                deltas_path=deltas_without_row(tmp_path, "trigger-event-order")) == 1
+    report = (tmp_path / "r1.txt").read_text(encoding="utf-8")
+    assert "UNEXPECTED [trigger LC_TRG_BI create-trigger]" in report
+    assert "EXPECTED(trigger-sql-security) [trigger LC_TRG_AIOUD create-trigger]" in report
+
+    runner = scripted_runner(sides)
+    assert main(ARGS + ["--skip-d1", "--report", str(tmp_path / "r2.txt")],
+                runner=runner, facts=FACTS,
+                deltas_path=deltas_without_row(tmp_path, "trigger-sql-security")) == 1
+    report = (tmp_path / "r2.txt").read_text(encoding="utf-8")
+    assert "UNEXPECTED [trigger LC_TRG_AIOUD create-trigger]" in report
+    assert "EXPECTED(trigger-event-order) [trigger LC_TRG_BI create-trigger]" in report
 
 
 # ------------------------------------------------------------------- (d) report
@@ -782,6 +882,7 @@ def test_the_committed_deltas_table_loads_and_every_row_cites():
         "unnamed-constraint-check",
         "trigger-event-order",
         "trigger-sql-security",
+        "trigger-external-stub",
         "index-deactivate-spelling",
         "generator-start-with",
         "fk-referential-rules",
