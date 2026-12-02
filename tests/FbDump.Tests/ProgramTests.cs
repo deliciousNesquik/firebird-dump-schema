@@ -79,6 +79,9 @@ public class ProgramTests : IDisposable
         Assert.Equal(1, run.Code);
         Assert.Equal("", Encoding.UTF8.GetString(run.Stdout));
         Assert.Equal(expected.Err, run.Stderr);
+        // One [ERROR] line: the precheck refusal, folded to a single line on stderr.
+        Assert.StartsWith("[ERROR] ", run.Stderr);
+        Assert.Equal(1, run.Stderr.Count(ch => ch == '\n'));
         Assert.Equal("keep\n", File.ReadAllText(Path.Combine(foreign, "precious.txt")));
     }
 

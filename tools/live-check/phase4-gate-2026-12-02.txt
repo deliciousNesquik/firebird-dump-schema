@@ -1,0 +1,201 @@
+fb-dump — Phase 4 exit gate, 2026-12-02
+Commit under test: 624442c (riders applied; working tree clean)
+Product: the NativeAOT binary (osx-arm64), src/FbDump/bin/Release/net10.0/osx-arm64/publish/fb-dump
+Server: private Firebird 5.0.3 on 127.0.0.1:30550, root /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/root — restarted for the gate; livecheck.fdb and spike_charset.fdb are the pinned files (no re-seed: the seed database was present; step 1 proves its bytes)
+T=/private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34  ROOT=.../spike-fb/root  DSN=localhost/30550:livecheck  ISC_PASSWORD=masterkey
+
+## dotnet publish src/FbDump -r osx-arm64 -p:PublishAot=true
+  Determining projects to restore...
+  Restored /Users/ugly-rizz/Projects/firebird-dump-schema/src/FbDump/FbDump.csproj (in 1.02 sec).
+  FbDump -> /Users/ugly-rizz/Projects/firebird-dump-schema/src/FbDump/bin/Release/net10.0/osx-arm64/fb-dump.dll
+  Generating native code
+  FbDump -> /Users/ugly-rizz/Projects/firebird-dump-schema/src/FbDump/bin/Release/net10.0/osx-arm64/publish/
+exit 0
+
+## 1. the script = the committed golden, bytes
+$ $BIN -d $DSN -u SYSDBA -q > $T/script.sql 2> $T/script.err; echo "exit $?"; wc -c $T/script.err
+exit 0
+       0 /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/script.err
+$ cmp $T/script.sql tests/Fixtures/goldens/livecheck.script.sql
+[cmp exit 0 — 0 means byte-identical, no output above]
+bytes:   338513 script,   338513 golden
+
+## 2. the tree = the committed tree golden's files (+ the manifest)
+$ rm -rf $T/tree $T/golden; mkdir -p $T/golden
+$ awk … tests/Fixtures/goldens/livecheck.tree.txt   # the committed tree golden split into its files
+awk: can't open file /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/golden/DATABASE.sql
+ input record number 3, file tests/Fixtures/goldens/livecheck.tree.txt
+ source line number 2
+[awk exit 2 — golden tree files split out: 1 files]
+$ $BIN -d $DSN -u SYSDBA -q -o $T/tree; echo "exit $?"
+exit 0
+$ diff -r $T/tree $T/golden
+Only in /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/tree: .fb-dump.toml
+Only in /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/tree: 01_ROLES
+Only in /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/tree: 02_COLLATIONS
+Only in /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/tree: 03_EXTERNAL_FUNCTIONS
+Only in /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/tree: 04_GENERATORS
+Only in /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/tree: 05_EXCEPTIONS
+Only in /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/tree: 06_DOMAINS
+Only in /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/tree: 07_TABLES
+Only in /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/tree: 08_INDICES
+Only in /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/tree: 09_FUNCTIONS
+Only in /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/tree: 10_VIEWS
+Only in /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/tree: 11_PROCEDURES
+Only in /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/tree: 12_PACKAGES
+Only in /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/tree: 13_TRIGGERS
+File /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/tree/DATABASE.sql is a regular file while file /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/golden/DATABASE.sql is a directory
+[diff exit 1 — expected exactly one line: Only in /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/tree: .fb-dump.toml]
+$ cmp $T/tree/.fb-dump.toml <($BIN --print-layout)
+[cmp exit 0 — 0 means the manifest is --print-layout's bytes, no output above]
+
+### deviation 1 — the recipe's golden-splitting awk, flagged
+The plan's awk, as written, cannot split the tree golden on this platform: for the root
+file DATABASE.sql the path has no directory part, `sub(/\/[^\/]*$/, "", dir)` does not match,
+and `system("mkdir -p " d "/" dir)` creates a DIRECTORY named DATABASE.sql; one-true-awk then
+dies on the first `print held > f` into it ("can't open file …/golden/DATABASE.sql", exit 2)
+and the split produces nothing. The failure is the helper's, not the product's and not the
+goldens' (nothing under tests/Fixtures/goldens/ moved; step 1 above already proved the script
+bytes). The helper is corrected to mkdir only when the path carries a directory part; the
+product's commands below are unchanged, and step 2 is re-run from scratch as one pass:
+$ rm -rf $T/tree $T/golden; mkdir -p $T/golden
+$ awk -v d="$T/golden" '
+  function flush() { if (h) { print held > f; h = 0 } }
+  /^-- ===== / { if (h && held != "") print held > f; h = 0; p = substr($0, 10, length($0) - 15); f = d "/" p
+                 dir = p; if (sub(/\/[^\/]*$/, "", dir)) system("mkdir -p " d "/" dir); next }
+  { flush(); held = $0; h = 1 }
+  END { flush() }' tests/Fixtures/goldens/livecheck.tree.txt
+[awk exit 0 — golden tree files split out: 75 files, 13 dirs]
+$ $BIN -d $DSN -u SYSDBA -q -o $T/tree; echo "exit $?"
+exit 0
+$ diff -r $T/tree $T/golden
+Only in /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/tree: .fb-dump.toml
+[diff exit 1 — expected exactly one line: Only in /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/tree: .fb-dump.toml]
+$ cmp $T/tree/.fb-dump.toml <($BIN --print-layout)
+[cmp exit 0 — 0 means the manifest is --print-layout's bytes, no output above]
+
+## 3. determinism: another directory, then over the first (the swap)
+$ $BIN -d $DSN -u SYSDBA -q -o $T/tree2 && diff -r $T/tree $T/tree2
+[exit 0 — no diff output above: the two trees are identical]
+$ cp -R $T/tree $T/before; $BIN -d $DSN -u SYSDBA -q -o $T/tree && diff -r --exclude=.fb-dump.toml $T/before $T/tree
+[exit 0 — no diff output above: the re-dump over the first tree changed nothing]
+
+## 4. the targeted refresh: a no-op, then a repair
+$ $BIN -d $DSN -u SYSDBA LC_PARENT -o $T/tree
+[INFO] Connecting (read-committed, read-only, NO WAIT)...
+[INFO] Reading the schema...
+[INFO] Done: 0 file(s) written to /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/tree, 1 unchanged; 1 object(s), 0 skipped, 0 not found
+[exit 0 — expected: Done: 0 file(s) written to …, 1 unchanged; 1 object(s), 0 skipped, 0 not found]
+$ echo '/* edit */' >> $T/tree/07_TABLES/LC_PARENT.sql; $BIN -d $DSN -u SYSDBA LC_PARENT -o $T/tree
+[INFO] Connecting (read-committed, read-only, NO WAIT)...
+[INFO] Reading the schema...
+[INFO] Done: 1 file(s) written to /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/tree, 0 unchanged; 1 object(s), 0 skipped, 0 not found
+[exit 0 — expected: 1 written, 0 unchanged]
+$ cmp $T/tree/07_TABLES/LC_PARENT.sql $T/golden/07_TABLES/LC_PARENT.sql
+[cmp exit 0 — the repair is the dump's bytes again; no output above]
+
+## 5. --list, and the exit codes live
+$ $BIN -d $DSN -u SYSDBA -q --list | wc -l
+      74
+$ $BIN -d $DSN -u SYSDBA -q --list --type trigger
+trigger	LC_TRG_AIOUD
+trigger	LC_TRG_ANY_DDL
+trigger	LC_TRG_AU
+trigger	LC_TRG_BI
+trigger	LC_TRG_CONN
+trigger	LC_TRG_DDL
+trigger	LC_TRG_DISC
+trigger	LC_TRG_INACTIVE
+trigger	LC_TRG_TSTART
+trigger	LC_TRG_UDR
+trigger	LC_TRG_UIOU
+trigger	LC_TRG_VIEW
+$ mkdir $T/foreign; touch $T/foreign/notes.txt; $BIN -d $DSN -u SYSDBA -q -o $T/foreign; echo "exit $?"
+[ERROR] /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/foreign is not empty and was not written by fb-dump (no .fb-dump.toml); refusing to touch it — pass --force to override
+exit 1
+notes.txt still there: yes
+$ $BIN -d $DSN -u SYSDBA -q -o $T/foreign --force; echo "exit $?"
+exit 0
+$ mkdir $T/tree/.git; $BIN -d $DSN -u SYSDBA -q -o $T/tree; echo "exit $?"
+[ERROR] /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/tree contains entries a full dump would delete: .git — move them out (keep the tree in its own directory) or pass --force
+exit 1
+.git still there: yes
+$ $BIN -d $DSN -u SYSDBA -q NO_SUCH_OBJECT -o $T/tree; echo "exit $?"
+[ERROR] Nothing to write
+exit 3
+
+## 6. the in-place path, and snapshot isolation — the same bytes
+$ rmdir $T/tree/.git                  # the stranger of step 5 goes before any dump is allowed again
+$ (cd $T/tree && $BIN -d $DSN -u SYSDBA -v -o . 2>&1 | grep -c "rebuilding it in place")
+1
+[grep -c exit 0 — expected exactly 1 above]
+$ diff -r --exclude=.fb-dump.toml $T/tree $T/golden
+[diff exit 0 — no output above: the in-place rebuild is the golden's files]
+$ $BIN -d $DSN -u SYSDBA -q --isolation snapshot > $T/snap.sql; cmp $T/snap.sql $T/script.sql
+[cmp exit 0 — snapshot isolation reads the same bytes; no output above]
+
+## 7. the round-trip through the product — with the ADR's switch, and once without it
+$ for mode in "-nodbtriggers" ""; do — this pass: mode='-nodbtriggers'
+$ rm -f "$ROOT/db/t34-roundtrip.fdb"; printf "CREATE DATABASE … ;quit;" > $T/create.sql; isql -b -q -i $T/create.sql
+$ isql -nodbtriggers -b -user SYSDBA -password masterkey -ch UTF8 "localhost/30550:$ROOT/db/t34-roundtrip.fdb" -i $T/script.sql > $T/apply.log 2>&1; echo "apply exit ($mode): $?"
+[create exit 0]
+apply exit (-nodbtriggers): 0
+$ grep -c SQLSTATE $T/apply.log; echo "SQLSTATE lines above: 0"
+0
+SQLSTATE lines above: 0
+$ $BIN -d "localhost/30550:$ROOT/db/t34-roundtrip.fdb" -u SYSDBA -q > $T/redump.sql; cmp $T/redump.sql tests/Fixtures/goldens/livecheck.script.sql
+[cmp exit 0 — the product's re-dump of the restored database equals the golden; no output above]
+$ wc -c $T/apply.log   # the apply log, for the record
+       0 /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/apply.log
+$ for mode in "-nodbtriggers" ""; do — this pass: mode=''
+$ rm -f "$ROOT/db/t34-roundtrip.fdb"; printf "CREATE DATABASE … ;quit;" > $T/create.sql; isql -b -q -i $T/create.sql
+$ isql  -b -user SYSDBA -password masterkey -ch UTF8 "localhost/30550:$ROOT/db/t34-roundtrip.fdb" -i $T/script.sql > $T/apply.log 2>&1; echo "apply exit ($mode): $?"
+[create exit 0]
+apply exit (): 0
+$ grep -c SQLSTATE $T/apply.log; echo "SQLSTATE lines above: 0"
+0
+SQLSTATE lines above: 0
+$ $BIN -d "localhost/30550:$ROOT/db/t34-roundtrip.fdb" -u SYSDBA -q > $T/redump.sql; cmp $T/redump.sql tests/Fixtures/goldens/livecheck.script.sql
+[cmp exit 0 — the product's re-dump of the restored database equals the golden; no output above]
+$ wc -c $T/apply.log   # the apply log, for the record
+       0 /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/apply.log
+
+## 8. the fallback charset through the product
+$ rm -rf $T/cs; $BIN -d localhost/30550:spike_charset -u SYSDBA --charset WIN1251 --fallback-charset UTF8 -o $T/cs; echo "exit $?"
+[INFO] Connecting (read-committed, read-only, NO WAIT)...
+[INFO] Reading the schema...
+[WARNING] collection "tables" could not be read on the primary connection (WIN1251): Cannot transliterate character between character sets; it is re-read through the fallback connection (UTF8)
+[WARNING] collection "triggers" could not be read on the primary connection (WIN1251): Cannot transliterate character between character sets; it is re-read through the fallback connection (UTF8)
+[INFO] Privileges on 70 object(s) not in the dump (system objects) were not written
+[INFO] Done: 3 file(s) written to /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/t34/cs
+exit 0
+[the tree: 3 files; the manifest: present]
+
+
+## AGENTS.md sweep
+$ grep -rn "not implemented" src tests   # source only; bin/obj are gitignored build output
+grep exit: 1
+
+## the gate's verdict — every comparison above is the observed output
+
+- script bytes ✓ (step 1: exit 0, 0 bytes on stderr, cmp == the committed golden, 338 513 bytes both)
+- tree files ✓ (step 2: diff -r shows only "Only in $T/tree: .fb-dump.toml"; the manifest cmp's equal to --print-layout)
+- determinism ✓ (step 3: tree2 equals tree; the re-dump over the first — the swap — changes nothing)
+- no-op + repair ✓ (step 4: 0 written / 1 unchanged, then 1 written / 0 unchanged; cmp == the dump's bytes again)
+- exit codes ✓ (step 5: --list 74 lines, --type trigger 12; foreign 1 with notes.txt intact; --force 0; .git 1 with it intact; missing name 3)
+- in-place ✓ (step 6: exactly one "rebuilding it in place"; the rebuilt tree is the golden's files; --isolation snapshot == the default run's bytes)
+- round-trip ✓ both modes (step 7: -nodbtriggers and plain — apply exit 0, 0 SQLSTATE lines, the product's re-dump == the golden each time)
+- fallback ✓ (step 8: exit 0, exactly two [WARNING] collection lines (tables, triggers), the tree written with its manifest)
+
+One deviation (flagged above, in step 2): the recipe's golden-splitting awk cannot run as
+written — its mkdir treats the root file DATABASE.sql as a directory and one-true-awk dies
+on the first print into it. Corrected in the helper only (mkdir when the path has a
+directory part); the product's commands are verbatim, and no byte under
+tests/Fixtures/goldens/ moved at any point of the gate.
+
+## the suite and the publish at the commit
+
+dotnet test — the whole suite: 1673/1673, 0 failed, 0 skipped (run before the commit).
+dotnet publish src/FbDump -r osx-arm64 -p:PublishAot=true — exit 0, no diagnostic line (above);
+the gate itself is the publish's proof the whole dump is reachable: the binary it built ran
+every step of this recipe.

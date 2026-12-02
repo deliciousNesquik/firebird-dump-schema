@@ -196,6 +196,75 @@ database description without the legacy UDFs and the package texts — 26 rows, 
 byte-identical + 3 `both null`) and the same 3 layout-only diffs. Everything else — the 323 389-byte
 LC_PROC_LONG among it, the Cyrillic-and-emoji database comment — re-stores byte-for-byte.
 
+### The product (Phase 4)
+
+The NativeAOT binary against the live fixture — the Phase 4 exit gate. The committed evidence of
+the last run: `phase4-gate-2026-12-02.txt` (the file's own header names the commit under test).
+The private server runs per this README; no re-seed — the gate re-proves the seed database's
+bytes at step 1, so a missing `livecheck.fdb` is re-seeded only from `seed.sql` and step 1
+becomes the proof the re-seed reproduces the goldens.
+
+```bash
+T=<tmp>/opencode/spike-fb/t34; ROOT=<tmp>/opencode/spike-fb/root
+FB=/Library/Frameworks/firebird.framework/Versions/A/Resources
+export ISC_PASSWORD=masterkey; DSN='localhost/30550:livecheck'
+dotnet publish src/FbDump -r osx-arm64 -p:PublishAot=true          # exit 0, no diagnostic line
+BIN=$PWD/src/FbDump/bin/Release/net10.0/osx-arm64/publish/fb-dump
+# 1. the script = the committed golden, bytes
+$BIN -d $DSN -u SYSDBA -q > $T/script.sql 2> $T/script.err; echo "exit $?"; wc -c $T/script.err   # 0, then 0 bytes: no warning on the fixture
+cmp $T/script.sql tests/Fixtures/goldens/livecheck.script.sql        # no output
+# 2. the tree = the committed tree golden's files (+ the manifest)
+rm -rf $T/tree $T/golden; mkdir -p $T/golden
+# the committed tree golden split into its files (the one blank line the join puts before a
+# header is dropped; mkdir only for a path with a directory part — DATABASE.sql sits at the root)
+awk -v d="$T/golden" '
+  function flush() { if (h) { print held > f; h = 0 } }
+  /^-- ===== / { if (h && held != "") print held > f; h = 0; p = substr($0, 10, length($0) - 15); f = d "/" p
+                 dir = p; if (sub(/\/[^\/]*$/, "", dir)) system("mkdir -p " d "/" dir); next }
+  { flush(); held = $0; h = 1 }
+  END { flush() }' tests/Fixtures/goldens/livecheck.tree.txt
+$BIN -d $DSN -u SYSDBA -q -o $T/tree; echo "exit $?"                # 0
+diff -r $T/tree $T/golden                                            # only "Only in $T/tree: .fb-dump.toml"
+cmp $T/tree/.fb-dump.toml <($BIN --print-layout)                     # no output
+# 3. determinism: another directory, then over the first (the swap)
+$BIN -d $DSN -u SYSDBA -q -o $T/tree2 && diff -r $T/tree $T/tree2   # no output
+cp -R $T/tree $T/before; $BIN -d $DSN -u SYSDBA -q -o $T/tree && diff -r --exclude=.fb-dump.toml $T/before $T/tree   # no output
+# 4. the targeted refresh: a no-op, then a repair
+$BIN -d $DSN -u SYSDBA LC_PARENT -o $T/tree                          # "Done: 0 file(s) written to …, 1 unchanged; 1 object(s), 0 skipped, 0 not found"
+echo '/* edit */' >> $T/tree/07_TABLES/LC_PARENT.sql; $BIN -d $DSN -u SYSDBA LC_PARENT -o $T/tree   # 1 written, 0 unchanged
+cmp $T/tree/07_TABLES/LC_PARENT.sql $T/golden/07_TABLES/LC_PARENT.sql                                     # no output
+# 5. --list, and the exit codes live
+$BIN -d $DSN -u SYSDBA -q --list | wc -l; $BIN -d $DSN -u SYSDBA -q --list --type trigger
+mkdir $T/foreign; touch $T/foreign/notes.txt; $BIN -d $DSN -u SYSDBA -q -o $T/foreign; echo "exit $?"   # 1; notes.txt still there
+$BIN -d $DSN -u SYSDBA -q -o $T/foreign --force; echo "exit $?"                                           # 0
+mkdir $T/tree/.git; $BIN -d $DSN -u SYSDBA -q -o $T/tree; echo "exit $?"                                 # 1; .git still there
+$BIN -d $DSN -u SYSDBA -q NO_SUCH_OBJECT -o $T/tree; echo "exit $?"                                      # 3
+# 6. the in-place path, and snapshot isolation — the same bytes
+rmdir $T/tree/.git                                                  # the stranger of step 5 goes before any dump is allowed again
+(cd $T/tree && $BIN -d $DSN -u SYSDBA -v -o . 2>&1 | grep -c "rebuilding it in place")                   # 1
+diff -r --exclude=.fb-dump.toml $T/tree $T/golden                    # no output
+$BIN -d $DSN -u SYSDBA -q --isolation snapshot > $T/snap.sql; cmp $T/snap.sql $T/script.sql               # no output
+# 7. the round-trip through the product — with the ADR's switch, and once without it
+for mode in "-nodbtriggers" ""; do
+  rm -f "$ROOT/db/t34-roundtrip.fdb"; printf "CREATE DATABASE 'localhost/30550:%s' USER SYSDBA PASSWORD 'masterkey' DEFAULT CHARACTER SET UTF8;\nquit;\n" "$ROOT/db/t34-roundtrip.fdb" > $T/create.sql
+  $FB/bin/isql -b -user SYSDBA -password masterkey -q -i $T/create.sql
+  $FB/bin/isql $mode -b -user SYSDBA -password masterkey -ch UTF8 "localhost/30550:$ROOT/db/t34-roundtrip.fdb" -i $T/script.sql > $T/apply.log 2>&1; echo "apply exit ($mode): $?"   # 0
+  grep -c SQLSTATE $T/apply.log; echo "SQLSTATE lines above: 0"
+  $BIN -d "localhost/30550:$ROOT/db/t34-roundtrip.fdb" -u SYSDBA -q > $T/redump.sql; cmp $T/redump.sql tests/Fixtures/goldens/livecheck.script.sql   # no output
+done
+# 8. the fallback charset through the product
+rm -rf $T/cs; $BIN -d localhost/30550:spike_charset -u SYSDBA --charset WIN1251 --fallback-charset UTF8 -o $T/cs; echo "exit $?"   # 0, two [WARNING] collection lines
+```
+
+At the last run (2026-12-02, HEAD 624442c's product): every step at its expected line — the
+script and all 75 tree files byte-identical to the committed goldens (338 513 bytes of script,
+0 bytes of stderr), the manifest `--print-layout`'s bytes, the two trees equal, the swap and the
+in-place rebuild silent on disk, the exit codes 1/0/1/3 live with the refused targets intact,
+both round-trip modes applying with exit 0 and 0 SQLSTATE lines to re-dumps equal to the golden,
+and the fallback charset writing its tree with the two `[WARNING]` collection lines (tables,
+triggers). The fixture's residual is the DDL-trigger shape, and it is harmless: the plain apply
+fires the same 76 ON-TRANSACTION-START events the user doc describes and still dumps equal.
+
 
 `live-check` takes what fb-dump takes — `--user`, `--role`, `--charset`, `--fallback-charset`,
 `--isolation`; the password from `ISC_PASSWORD` only — and three probes: `--types` (the .NET type and
