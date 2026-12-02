@@ -422,6 +422,179 @@ public class WriterTests : IDisposable
         Assert.Equal("", stderr.ToString());
     }
 
+    // ---- the targeted refresh ----
+
+    [Fact]
+    public void An_update_touches_only_the_files_it_is_given()
+    {
+        var tree = Tree();
+        Writer.ReplaceTree(
+            [("DATABASE.sql", "SET SQL DIALECT 3;\n"), ("07_TABLES/A.sql", "old\n"), ("07_TABLES/B.sql", "keep\n")],
+            tree, Numbered.ToToml(), layout: Numbered);
+        var databaseTime = new DateTime(2020, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        var bTime = new DateTime(2020, 1, 1, 12, 30, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(parent.File("schema/DATABASE.sql"), databaseTime);
+        File.SetLastWriteTimeUtc(parent.File("schema/07_TABLES/B.sql"), bTime);
+
+        var (written, unchanged) = Writer.UpdateTree([("07_TABLES/A.sql", "new\n")], tree, Numbered.ToToml());
+
+        Assert.Equal((1, 0), (written, unchanged));
+        Assert.Equal("new\n", File.ReadAllText(parent.File("schema/07_TABLES/A.sql")));
+        // Not given: their bytes and their times stand — a targeted refresh prunes nothing.
+        Assert.Equal("keep\n", File.ReadAllText(parent.File("schema/07_TABLES/B.sql")));
+        Assert.Equal("SET SQL DIALECT 3;\n", File.ReadAllText(parent.File("schema/DATABASE.sql")));
+        Assert.Equal(databaseTime, File.GetLastWriteTimeUtc(parent.File("schema/DATABASE.sql")));
+        Assert.Equal(bTime, File.GetLastWriteTimeUtc(parent.File("schema/07_TABLES/B.sql")));
+        Assert.Equal([".fb-dump.toml", "07_TABLES", "DATABASE.sql"], Listing(tree));
+        Assert.Equal(["A.sql", "B.sql"], Listing(parent.File("schema/07_TABLES")));
+        Assert.Equal(["schema"], Listing(parent.Path));
+        Assert.Equal("", stderr.ToString());
+    }
+
+    [Fact]
+    public void A_byte_identical_file_is_not_rewritten()
+    {
+        var tree = Tree();
+        Writer.ReplaceTree([("07_TABLES/A.sql", "same\n")], tree, Numbered.ToToml(), layout: Numbered);
+        var time = new DateTime(2020, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(parent.File("schema/07_TABLES/A.sql"), time);
+
+        var (written, unchanged) = Writer.UpdateTree([("07_TABLES/A.sql", "same\n")], tree, Numbered.ToToml());
+
+        Assert.Equal((0, 1), (written, unchanged));
+        // The time the test set is the proof it was not rewritten — nothing was written at all.
+        Assert.Equal(time, File.GetLastWriteTimeUtc(parent.File("schema/07_TABLES/A.sql")));
+        Assert.Equal([".fb-dump.toml", "07_TABLES"], Listing(tree));
+        Assert.Equal(["A.sql"], Listing(parent.File("schema/07_TABLES")));
+        Assert.Equal("", stderr.ToString());
+    }
+
+    [Fact]
+    public void A_file_that_differs_by_a_byte_a_bom_or_a_crlf_is_rewritten()
+    {
+        // "Unchanged" is byte equality of the whole file against the content's UTF-8 — not length,
+        // not mtime, not a hash: a BOM or a CRLF on disk is a change, and the rewrite leaves the
+        // exact bytes the content spells (UTF-8, no BOM, LF).
+        var tree = Tree();
+        var path = parent.File("schema/07_TABLES/A.sql");
+        foreach (var (name, disk) in new (string Name, byte[] Bytes)[]
+        {
+            ("one byte", [0x6F, 0x6C, 0x63, 0x0A]), // "olc\n" — the "d" is the one byte that differs
+            ("a BOM", [(byte)0xEF, (byte)0xBB, (byte)0xBF, .. Encoding.UTF8.GetBytes("old\n")]),
+            ("a CRLF", Encoding.UTF8.GetBytes("old\r\n")),
+        })
+        {
+            Directory.CreateDirectory(parent.File("schema/07_TABLES"));
+            File.WriteAllBytes(path, disk);
+            File.WriteAllBytes(parent.File("schema/.fb-dump.toml"), Encoding.UTF8.GetBytes(Numbered.ToToml()));
+
+            var (written, unchanged) = Writer.UpdateTree([("07_TABLES/A.sql", "old\n")], tree, Numbered.ToToml());
+
+            Assert.True((written, unchanged) == (1, 0), $"{name}: expected (1, 0), got ({written}, {unchanged})");
+            Assert.True(File.ReadAllBytes(path).AsSpan().SequenceEqual(Encoding.UTF8.GetBytes("old\n")),
+                $"{name}: the file on disk must be the content's exact UTF-8 bytes");
+        }
+
+        Assert.Equal("", stderr.ToString());
+    }
+
+    [Fact]
+    public void A_new_directory_gets_the_manifest()
+    {
+        var tree = Tree(); // does not exist yet
+
+        var (written, unchanged) = Writer.UpdateTree(
+            [("DATABASE.sql", "SET SQL DIALECT 3;\n"), ("07_TABLES/A.sql", "a\n")], tree, Numbered.ToToml());
+
+        Assert.Equal((2, 0), (written, unchanged));
+        Assert.Equal(Encoding.UTF8.GetBytes(Numbered.ToToml()), File.ReadAllBytes(parent.File("schema/.fb-dump.toml")));
+        Assert.Equal([".fb-dump.toml", "07_TABLES", "DATABASE.sql"], Listing(tree));
+        Assert.Equal(["A.sql"], Listing(parent.File("schema/07_TABLES")));
+        Assert.Equal(["schema"], Listing(parent.Path)); // no staging, no temp anywhere
+        Assert.Equal("", stderr.ToString());
+    }
+
+    [Fact]
+    public void A_foreign_directory_is_refused_and_forced_it_stays_unmarked()
+    {
+        var tree = Tree();
+        Directory.CreateDirectory(tree);
+        File.WriteAllText(parent.File("schema/precious.txt"), "keep\n");
+        var manifest = parent.File("schema/.fb-dump.toml");
+
+        var error = Assert.Throws<WriterException>(() =>
+            Writer.UpdateTree([("A.sql", "a\n")], tree, Numbered.ToToml()));
+
+        Assert.Equal($"{tree} is not empty and was not written by fb-dump (no {Layout.ManifestName}); refusing to touch it — pass --force to override",
+            error.Message);
+        Assert.Equal(["precious.txt"], Listing(tree)); // refused, nothing touched
+
+        var (written, unchanged) = Writer.UpdateTree([("A.sql", "a\n")], tree, Numbered.ToToml(), force: true);
+
+        Assert.Equal((1, 0), (written, unchanged));
+        Assert.Equal(["A.sql", "precious.txt"], Listing(tree)); // files added — and no manifest among them
+        Assert.False(File.Exists(manifest)); // a foreign directory entered with force stays unmarked
+        Assert.Equal($"[WARNING] {tree} was not written by fb-dump; files were added but the directory stays unmarked (no {Layout.ManifestName})\n",
+            stderr.ToString()); // exactly one line
+
+        // And unmarked means foreign to the next full dump too: force again, or nothing.
+        error = Assert.Throws<WriterException>(() =>
+            Writer.ReplaceTree([("A.sql", "a\n")], tree, Numbered.ToToml(), layout: Numbered));
+        Assert.Equal($"{tree} is not empty and was not written by fb-dump (no {Layout.ManifestName}); refusing to touch it — pass --force to override",
+            error.Message);
+    }
+
+    [Fact]
+    public void A_tree_that_lost_its_manifest_gets_it_back()
+    {
+        // An empty directory is not foreign — nothing in it can be destroyed — so the manifest the
+        // tree lost comes back, exactly the bytes the run was given. (With anything standing in it
+        // and no manifest, the directory is foreign: refused without --force, unmarked with it.)
+        var tree = Tree();
+        Directory.CreateDirectory(tree);
+
+        var (written, unchanged) = Writer.UpdateTree([("DATABASE.sql", "SET SQL DIALECT 3;\n")], tree, Numbered.ToToml());
+
+        Assert.Equal((1, 0), (written, unchanged));
+        Assert.Equal(Encoding.UTF8.GetBytes(Numbered.ToToml()), File.ReadAllBytes(parent.File("schema/.fb-dump.toml")));
+        Assert.Equal([".fb-dump.toml", "DATABASE.sql"], Listing(tree));
+        Assert.Equal("", stderr.ToString());
+    }
+
+    [Fact]
+    public void Nested_paths_create_their_directories_and_no_temporary_file_is_left_behind()
+    {
+        var tree = Tree();
+        Writer.ReplaceTree([("07_TABLES/A.sql", "old\n")], tree, Numbered.ToToml(), layout: Numbered);
+        var time = new DateTime(2020, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(parent.File("schema/07_TABLES/A.sql"), time);
+
+        var (written, unchanged) = Writer.UpdateTree(
+            [("07_TABLES/A.sql", "old\n"), ("01_ROLES/R.role.sql", "CREATE ROLE R;\n"), ("07_TABLES/deep/T.sql", "x\n")],
+            tree, Numbered.ToToml());
+
+        Assert.Equal((2, 1), (written, unchanged));
+        Assert.Equal(time, File.GetLastWriteTimeUtc(parent.File("schema/07_TABLES/A.sql"))); // unchanged
+        Assert.Equal("CREATE ROLE R;\n", File.ReadAllText(parent.File("schema/01_ROLES/R.role.sql")));
+        Assert.Equal("x\n", File.ReadAllText(parent.File("schema/07_TABLES/deep/T.sql")));
+        // Every exact listing below is the temp assertion too: a ".fb-dump-new" beside any written
+        // file would have to appear in its directory's listing.
+        Assert.Equal(["R.role.sql"], Listing(parent.File("schema/01_ROLES")));
+        Assert.Equal(["A.sql", "deep"], Listing(parent.File("schema/07_TABLES")));
+        Assert.Equal(["T.sql"], Listing(parent.File("schema/07_TABLES/deep")));
+        Assert.Equal([".fb-dump.toml", "01_ROLES", "07_TABLES"], Listing(tree));
+        Assert.Equal(["schema"], Listing(parent.Path));
+        Assert.Equal("", stderr.ToString());
+    }
+
+    [Fact]
+    public void The_listing_form_is_a_header_line_before_each_file()
+    {
+        Assert.Equal(
+            "-- ===== DATABASE.sql =====\nSET SQL DIALECT 3;\n\n-- ===== 07_TABLES/T.sql =====\nCREATE TABLE T (A INT);\n",
+            Writer.Listing([("DATABASE.sql", "SET SQL DIALECT 3;\n"), ("07_TABLES/T.sql", "CREATE TABLE T (A INT);\n")]));
+    }
+
     // ---- the in-place rebuild ----
 
     // A link this test can create: where the platform refuses one (Windows without the symlink

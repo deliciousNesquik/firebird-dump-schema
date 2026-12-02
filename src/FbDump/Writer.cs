@@ -310,6 +310,62 @@ public static class Writer
     }
 
     /// <summary>
+    /// The targeted refresh: writes only the files whose bytes differ — a byte-identical file is
+    /// not touched at all (its mtime stands) — and leaves stale files alone (a full dump prunes
+    /// them). A file that changes is written under a <c>.fb-dump-new</c> temporary name beside it
+    /// and renamed over its name, so no half-written file is ever visible under it. The checks are
+    /// <see cref="CheckTarget"/>'s alone: a targeted export deletes nothing, so there is no
+    /// unowned-entries check. A foreign directory is refused without <paramref name="force"/>; a
+    /// foreign directory entered with it takes the files but no manifest — it stays unmarked, so a
+    /// later full dump still needs <c>--force</c> — and the refusal's warning names it. A
+    /// directory that is new, or ours and empty because it lost its manifest, gets the manifest
+    /// written with exactly the given bytes. Each file is atomic; the set is not (the full dump's
+    /// swap is the atomic one). Returns (Written, Unchanged).
+    /// </summary>
+    /// <exception cref="WriterException">The target is refused — before anything is touched.</exception>
+    public static (int Written, int Unchanged) UpdateTree(IReadOnlyList<(string Path, string Content)> files,
+        string outDir, string manifest, bool force = false)
+    {
+        outDir = Resolve(outDir);
+        CheckTarget(outDir, force);
+        var foreign = IsForeign(outDir);
+        Directory.CreateDirectory(outDir);
+        int written = 0, unchanged = 0;
+        foreach (var (relative, content) in files)
+        {
+            var path = Path.Combine([outDir, .. relative.Split('/')]);
+            var bytes = Encoding.UTF8.GetBytes(content);
+            if (File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes))
+            {
+                unchanged++;
+                continue;
+            }
+            var dir = Path.GetDirectoryName(path)!;
+            Directory.CreateDirectory(dir);
+            var temp = Path.Combine(dir, "." + Path.GetFileName(path) + StagingSuffix);
+            File.WriteAllBytes(temp, bytes);
+            File.Move(temp, path, overwrite: true);
+            written++;
+        }
+        if (foreign)
+        {
+            Log.Warning($"{outDir} was not written by fb-dump; files were added but the directory stays unmarked (no {Layout.ManifestName})");
+        }
+        else if (!File.Exists(Path.Combine(outDir, Layout.ManifestName)))
+        {
+            File.WriteAllBytes(Path.Combine(outDir, Layout.ManifestName), Encoding.UTF8.GetBytes(manifest));
+        }
+        return (written, unchanged);
+    }
+
+    /// <summary>
+    /// The files one after another, a <c>-- ===== path =====</c> line before each, joined by
+    /// <c>"\n"</c> — the form of the committed tree golden and of a targeted export to stdout.
+    /// </summary>
+    public static string Listing(IReadOnlyList<(string Path, string Content)> files) =>
+        string.Join("\n", files.Select(file => $"-- ===== {file.Path} =====\n{file.Content}"));
+
+    /// <summary>
     /// The one remover of tree entries — the in-place rebuild's loop included. A link (to a file,
     /// to a directory, to nowhere) is unlinked, never its target; a real directory goes with
     /// everything in it; nothing, no-op.

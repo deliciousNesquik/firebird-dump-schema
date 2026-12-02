@@ -45,6 +45,19 @@ public class GoldensTests
     static readonly string FirstPath = Tree["-- ===== ".Length..]
         .Split(" =====\n", StringSplitOptions.RemoveEmptyEntries)[0];
 
+    // Every file of the tree golden, in its order — the files Listing must reassemble it from. The
+    // split's separator is the join's newline, so each content keeps its trailing one; the first
+    // block keeps the "-- ===== " prefix the later blocks lost to the separator.
+    static readonly (string Path, string Content)[] ListedFiles = Tree
+        .Split("\n-- ===== ", StringSplitOptions.RemoveEmptyEntries)
+        .Select((block, index) => index == 0 ? block["-- ===== ".Length..] : block)
+        .Select(block =>
+        {
+            var end = block.IndexOf(" =====\n", StringComparison.Ordinal);
+            return (block[..end], block[(end + " =====\n".Length)..]);
+        })
+        .ToArray();
+
     // The statements of the script, in its order: consecutive PSQL statements share one SET TERM block,
     // which the renderer opened and closed; what a statement is, the phase order alone cannot say — so
     // the script is held only to the statements the tree names, as a whole.
@@ -98,6 +111,17 @@ public class GoldensTests
             var closes = content.Split("SET TERM ;", StringSplitOptions.RemoveEmptyEntries).Length - 1;
             Assert.True(opens == closes, $"{path} leaves a SET TERM block open");
         }
+    }
+
+    [Fact]
+    public void The_listing_form_reassembles_the_tree_golden_byte_for_byte()
+    {
+        // Writer.Listing is the form the tree golden is committed in and the form a targeted export
+        // prints through (R5): listing the golden's own files must give the golden back, byte for
+        // byte — the bridge the CLI's stdout stands on.
+        var listed = Writer.Listing(ListedFiles);
+        Assert.Equal(Tree, listed);
+        Assert.Equal(Encoding.UTF8.GetBytes(Tree), Encoding.UTF8.GetBytes(listed));
     }
 
     [Fact]
