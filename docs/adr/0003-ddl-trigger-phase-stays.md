@@ -1,4 +1,4 @@
-# ADR-0003: DDL triggers keep their phase — the script's tail fires nothing
+# ADR-0003: DDL triggers keep their phase — no DDL trigger fires in the tail
 
 ## Status
 

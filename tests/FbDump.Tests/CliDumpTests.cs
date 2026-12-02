@@ -482,10 +482,9 @@ public class CliDumpTests : IDisposable
         using var dir = new TempDirectory();
         var out_ = dir.File("tree");
         Assert.Equal(ExitCode.Success, Run("-o", out_).Code);
-        // Every entry, bytes included: the hex makes the proof "not one entry changed" — a
-        // name-only list would miss a byte change and a file appearing beside or inside the tree.
-        // A rewrite that produced the same bytes is invisible here on purpose; catching it is the
-        // mtime test's job.
+        // Every entry under this directory, bytes included: the scope is what sees a file appear
+        // beside or inside the tree, the hex is what adds a byte change to it. A rewrite that
+        // produced the same bytes is invisible here on purpose; catching it is the mtime test's job.
         string[] Snapshot() => Directory
             .EnumerateFiles(dir.Path, "*", SearchOption.AllDirectories)
             .Select(entry => Path.GetRelativePath(dir.Path, entry) + ":" + Convert.ToHexString(File.ReadAllBytes(entry)))
@@ -498,7 +497,7 @@ public class CliDumpTests : IDisposable
         var r = Run("T", "-o", out_);
 
         Assert.Equal(ExitCode.Success, r.Code);
-        // Not one entry appeared, changed, or went: no staging beside the tree, no rewrite inside it.
+        // Not one entry appeared, changed, or went: no staging beside the tree, no entry changed inside it.
         Assert.Equal(before, Snapshot());
     }
 
