@@ -596,6 +596,11 @@ public class WriterTests : IDisposable
         // swap's staging cleanup. (A process kill still leaves it: that residue is the filesystem's,
         // accepted like .fb-dump-old.)
         var tree = Tree();
+        Directory.CreateDirectory(tree);
+        // The tree is ours (the manifest says so): B stands in it with bytes of its own, which a
+        // failed write must leave standing.
+        File.WriteAllText(Path.Combine(tree, Layout.ManifestName), Numbered.ToToml());
+        File.WriteAllText(Path.Combine(tree, "B.sql"), "old\n");
         var realWrite = Writer.WriteAllBytes;
         Writer.WriteAllBytes = (path, bytes) =>
         {
@@ -616,7 +621,9 @@ public class WriterTests : IDisposable
             Writer.WriteAllBytes = realWrite;
         }
 
-        Assert.Equal(["A.sql"], Listing(tree)); // the file before it stands — no .B.sql.fb-dump-new beside it
+        Assert.Equal([".fb-dump.toml", "A.sql", "B.sql"], Listing(tree)); // no .B.sql.fb-dump-new beside it: A stands
+        // written, B stands as it was — the temporary that failed is gone either way.
+        Assert.Equal("old\n", File.ReadAllText(Path.Combine(tree, "B.sql"))); // the target's old bytes
         Assert.Equal("", stderr.ToString());
     }
 

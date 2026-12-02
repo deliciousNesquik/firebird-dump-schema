@@ -116,6 +116,41 @@ public class SelectionTests : IDisposable
     }
 
     [Fact]
+    public void The_several_categories_lines_come_in_the_order_the_names_were_given()
+    {
+        // Several distinct names, each of several categories: the lines follow the command line's
+        // order, not the walk's (procedure ACCOUNT precedes table DETAIL there).
+        var snapshot = CatalogSnapshot.Empty with
+        {
+            Tables =
+            [
+                new TableRecord("ACCOUNT", TableRecord.Persistent, null, null, "SYSDBA", null, 0, []),
+                new TableRecord("DETAIL", TableRecord.Persistent, null, null, "SYSDBA", null, 0, []),
+            ],
+            Procedures =
+            [
+                new ProcedureRecord("ACCOUNT", "BEGIN END", null, null, null, 1, [], [], "SYSDBA", null, 0),
+                new ProcedureRecord("DETAIL", "BEGIN END", null, null, null, 1, [], [], "SYSDBA", null, 0),
+            ],
+        };
+
+        var selection = Selection.Resolve(snapshot, ["ACCOUNT", "DETAIL"], null);
+
+        Assert.Equal(
+        [
+            (CategoryKey.Table, "ACCOUNT"),
+            (CategoryKey.Table, "DETAIL"),
+            (CategoryKey.Procedure, "ACCOUNT"),
+            (CategoryKey.Procedure, "DETAIL"),
+        ], Pairs(selection));
+        Assert.Empty(selection.Missing);
+        Assert.Equal(
+            "[INFO] \"ACCOUNT\" matched several categories: procedure, table\n"
+            + "[INFO] \"DETAIL\" matched several categories: procedure, table\n",
+            stderr.ToString());
+    }
+
+    [Fact]
     public void A_name_is_trimmed_before_it_is_matched()
     {
         var selection = Resolve(["  calc  "]);
@@ -132,6 +167,17 @@ public class SelectionTests : IDisposable
 
         Assert.Empty(selection.Matches);
         Assert.Equal(["", "   "], selection.Missing);
+        Assert.Equal("", stderr.ToString());
+    }
+
+    [Fact]
+    public void A_missing_name_keeps_the_case_it_was_given_in()
+    {
+        // Matched case-insensitively, reported as given: the spelling is the command line's.
+        var selection = Resolve(["nope"]);
+
+        Assert.Empty(selection.Matches);
+        Assert.Equal(["nope"], selection.Missing);
         Assert.Equal("", stderr.ToString());
     }
 

@@ -35,12 +35,11 @@ public static class CategoryAliases
     /// <summary>Whether <paramref name="alias"/> names a category; its key through <paramref name="key"/>.</summary>
     public static bool TryParse(string alias, out CategoryKey key) => ByAlias.TryGetValue(alias, out key);
 
+    // Derived from Groups, never spelled beside it: the parser's choices are this table's, so a new
+    // alias or key cannot drift apart from what --type accepts (ArgsTests pin the agreement).
     /// <summary>Every accepted <c>--type</c> value, sorted ordinally.</summary>
     public static readonly string[] Names =
-    [
-        "collation", "domain", "exception", "external-function", "external_function", "function", "generator",
-        "index", "package", "proc", "procedure", "role", "sequence", "table", "trigger", "udf", "view",
-    ];
+        Groups.SelectMany(group => group.Aliases).OrderBy(alias => alias, StringComparer.Ordinal).ToArray();
 }
 
 /// <summary>
