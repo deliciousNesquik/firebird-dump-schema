@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted (2026-12-02, controller — after the whole-phase review's finding, the re-review against the engine sources, and the Task 34 gate proving the `isql -nodbtriggers` switch live)
 
 ## Context
 
