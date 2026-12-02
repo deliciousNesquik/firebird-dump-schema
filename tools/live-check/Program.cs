@@ -162,11 +162,10 @@ static class Program
         }
         if (tree is { } treePath)
         {
-            // The tree: the collector's files, one after another, a header line before each — what the
-            // writer of Phase 4 lays out, pinned here for the self-goldens.
-            var parts = Collector.Collect(snapshot, Context(snapshot, stubs: false))
-                .Select(file => $"-- ===== {file.Path} =====\n{file.Content}");
-            Write(treePath, string.Join("\n", parts));
+            // The tree: the collector's files, one after another, a header line before each — the
+            // writer's own listing form (Writer.Listing), so the golden and the product cannot
+            // drift apart. Pinned for the self-goldens by the round-trip GoldensTests test.
+            Write(treePath, Writer.Listing(Collector.Collect(snapshot, Context(snapshot, stubs: false))));
         }
     }
 

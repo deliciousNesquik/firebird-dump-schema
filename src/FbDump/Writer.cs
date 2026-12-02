@@ -78,6 +78,17 @@ public static class Writer
         var staging = Path.Combine(parent, $".{Path.GetFileName(outDir)}{StagingSuffix}");
         var previous = Path.Combine(parent, $".{Path.GetFileName(outDir)}{PreviousSuffix}");
 
+        // Step (7)'s warning, from every path that can leave a previous tree standing — the two
+        // in-place early returns and the swap's own end. Run N warned about it, and every run
+        // after must too, or the stale tree stands silently beside a healthy target forever.
+        void ReportPrevious()
+        {
+            if (Directory.Exists(previous))
+            {
+                Log.Warning($"Could not remove the previous tree {previous}; delete it by hand");
+            }
+        }
+
         // (1) A crash between the two renames leaves the previous tree under `previous` with no
         // target: put it back. Anything else under that name is garbage — a manifest is what says a
         // previous tree is a dump at all — and is removed like any other leftover below.
@@ -102,10 +113,7 @@ public static class Writer
             // below: a previous tree this run could not remove — or an earlier run left standing —
             // is never collected here, so it is reported the same way, or it would stand silently
             // beside a healthy target on every run that enters through the current directory.
-            if (Directory.Exists(previous))
-            {
-                Log.Warning($"Could not remove the previous tree {previous}; delete it by hand");
-            }
+            ReportPrevious();
             return written;
         }
 
@@ -129,10 +137,7 @@ public static class Writer
         {
             Log.Debug($"{outDir} cannot be swapped ({CatalogText.OneLine(ex.Message)}); rebuilding it in place");
             var written = ReplaceInPlace(files, outDir, manifest, null);
-            if (Directory.Exists(previous))
-            {
-                Log.Warning($"Could not remove the previous tree {previous}; delete it by hand");
-            }
+            ReportPrevious();
             return written;
         }
 
@@ -211,10 +216,7 @@ public static class Writer
         {
             // Reported below, when it is still there.
         }
-        if (Directory.Exists(previous))
-        {
-            Log.Warning($"Could not remove the previous tree {previous}; delete it by hand");
-        }
+        ReportPrevious();
         return count;
     }
 
@@ -317,9 +319,10 @@ public static class Writer
     /// rename that fails deletes its temporary before rethrowing, so nothing is left beside the
     /// target (a process kill still leaves it, like the swap's <c>.fb-dump-old</c>). The checks are
     /// <see cref="CheckTarget"/>'s alone: a targeted export deletes nothing, so there is no
-    /// unowned-entries check. A foreign directory is refused without <paramref name="force"/>; a
-    /// foreign directory entered with it takes the files but no manifest — it stays unmarked, so a
-    /// later full dump still needs <c>--force</c> — and the refusal's warning names it. A
+    /// unowned-entries check. A foreign directory is refused without <paramref name="force"/> — the
+    /// writer itself stays silent on stderr, the refusal is the exception and the CLI says it — and
+    /// a foreign directory entered with it takes the files but no manifest: it stays unmarked, so a
+    /// later full dump still needs <c>--force</c>, and the forced entry's warning names it. A
     /// directory that is new, or ours and empty because it lost its manifest, gets the manifest
     /// written with exactly the given bytes. Each file is atomic; the set is not (the full dump's
     /// swap is the atomic one). Returns (Written, Unchanged).

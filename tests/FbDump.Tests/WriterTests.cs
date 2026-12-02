@@ -546,7 +546,7 @@ public class WriterTests : IDisposable
     }
 
     [Fact]
-    public void A_tree_that_lost_its_manifest_gets_it_back()
+    public void An_empty_directory_is_not_foreign_and_gets_the_manifest()
     {
         // An empty directory is not foreign — nothing in it can be destroyed — so the manifest the
         // tree lost comes back, exactly the bytes the run was given. (With anything standing in it
