@@ -1,0 +1,547 @@
+"""Split, classify and record — the parity harness's core, pinned by tests.
+
+The splitter is the render rules in reverse (fb_dump/render.py and its C#
+descendant src/FbDump/Render.cs are one renderer); the snapshot against the
+committed tests/Fixtures/goldens/livecheck.tree.txt is the fidelity proof:
+a mis-split that silently drops statements would make the whole harness vacuous.
+"""
+
+from pathlib import Path
+
+import pytest
+
+from parity_check import (
+    FROZEN_KINDS,
+    ObjectRecord,
+    classify,
+    normalize,
+    parse_tree,
+    split_statements,
+    split_tree_text,
+)
+
+GOLDEN = Path(__file__).resolve().parents[3] / "tests" / "Fixtures" / "goldens" / "livecheck.tree.txt"
+
+
+# --------------------------------------------------------------------- splitter
+
+def test_split_two_plain_statements():
+    text = "CREATE TABLE LC_A (X INTEGER);\nGRANT SELECT ON LC_A TO USER LC_USER1;\n"
+    assert split_statements(text) == [
+        "CREATE TABLE LC_A (X INTEGER)",
+        "GRANT SELECT ON LC_A TO USER LC_USER1",
+    ]
+
+
+def test_split_psql_block_shares_one_terminator():
+    text = (
+        "SET TERM ^ ;\n"
+        "\n"
+        "CREATE OR ALTER PACKAGE LC_PKG\n"
+        "AS\n"
+        "BEGIN\n"
+        "END\n"
+        "^\n"
+        "\n"
+        "RECREATE PACKAGE BODY LC_PKG AS\n"
+        "BEGIN\n"
+        "END\n"
+        "^\n"
+        "\n"
+        "SET TERM ; ^\n"
+    )
+    assert split_statements(text) == [
+        "CREATE OR ALTER PACKAGE LC_PKG\nAS\nBEGIN\nEND",
+        "RECREATE PACKAGE BODY LC_PKG AS\nBEGIN\nEND",
+    ]
+
+
+def test_split_psql_fallback_terminator():
+    # The renderer picks the first candidate (^~@#!%) absent from every PSQL body;
+    # the splitter reads the declared terminator instead of assuming '^'.
+    text = (
+        "SET TERM ~ ;\n"
+        "\n"
+        "CREATE OR ALTER TRIGGER LC_T ACTIVE BEFORE INSERT ON LC_X\n"
+        "AS\n"
+        "BEGIN END\n"
+        "~\n"
+        "\n"
+        "SET TERM ; ~\n"
+    )
+    assert split_statements(text) == [
+        "CREATE OR ALTER TRIGGER LC_T ACTIVE BEFORE INSERT ON LC_X\nAS\nBEGIN END",
+    ]
+
+
+def test_split_trailing_line_comment_stays_one_statement():
+    # A body ending in a line comment is rendered with the terminator on its own
+    # line (render.py/_ends_in_line_comment); the inverse joins them again.
+    text = "CREATE TABLE LC_T (A INTEGER) -- the a column\n;\n"
+    assert split_statements(text) == ["CREATE TABLE LC_T (A INTEGER) -- the a column"]
+
+
+def test_split_comment_statement_needs_no_terminator():
+    text = "-- Default character set: UTF8\n\nSET SQL DIALECT 3;\n"
+    assert split_statements(text) == ["-- Default character set: UTF8", "SET SQL DIALECT 3"]
+
+
+def test_split_comment_between_psql_statements_reopens_the_block():
+    # render.py closes the SET TERM block around a comment and reopens it.
+    text = (
+        "SET TERM ^ ;\n"
+        "\n"
+        "CREATE OR ALTER PROCEDURE LC_P\n"
+        "AS\n"
+        "BEGIN END\n"
+        "^\n"
+        "\n"
+        "SET TERM ; ^\n"
+        "\n"
+        "-- a comment between the blocks\n"
+        "\n"
+        "SET TERM ^ ;\n"
+        "\n"
+        "CREATE OR ALTER PROCEDURE LC_Q\n"
+        "AS\n"
+        "BEGIN END\n"
+        "^\n"
+        "\n"
+        "SET TERM ; ^\n"
+    )
+    assert split_statements(text) == [
+        "CREATE OR ALTER PROCEDURE LC_P\nAS\nBEGIN END",
+        "-- a comment between the blocks",
+        "CREATE OR ALTER PROCEDURE LC_Q\nAS\nBEGIN END",
+    ]
+
+
+def test_split_tree_join_headers_are_not_statements():
+    # The tree golden joins files with `-- ===== path =====` lines; they are not
+    # statements of any file.
+    text = (
+        "-- ===== DATABASE.sql =====\n"
+        "SET SQL DIALECT 3;\n"
+        "\n"
+        "-- ===== 01_ROLES/LC_ROLE1.sql =====\n"
+        "CREATE ROLE LC_ROLE1;\n"
+    )
+    assert split_statements(text) == ["SET SQL DIALECT 3", "CREATE ROLE LC_ROLE1"]
+
+
+def test_split_preserves_interior_blank_lines_of_a_psql_body():
+    # A PSQL body is emitted verbatim between terminator lines; interior blank
+    # lines belong to the statement, while the padding blanks around the
+    # terminator do not.
+    text = (
+        "SET TERM ^ ;\n"
+        "\n"
+        "CREATE OR ALTER PROCEDURE LC_P\n"
+        "AS\n"
+        "\n"
+        "BEGIN END\n"
+        "^\n"
+        "\n"
+        "SET TERM ; ^\n"
+    )
+    assert split_statements(text) == ["CREATE OR ALTER PROCEDURE LC_P\nAS\n\nBEGIN END"]
+
+
+def test_split_string_and_block_comment_semicolons_do_not_terminate():
+    text = "CREATE DOMAIN LC_D AS VARCHAR(10) DEFAULT 'a;b' /* c;d */;\n"
+    assert split_statements(text) == ["CREATE DOMAIN LC_D AS VARCHAR(10) DEFAULT 'a;b' /* c;d */"]
+
+
+def test_split_mismatched_terminator_raises():
+    with pytest.raises(ValueError, match="closed with"):
+        split_statements("SET TERM ^ ;\nX\n~\nSET TERM ; ~\n")
+
+
+def test_split_unterminated_statement_raises():
+    with pytest.raises(ValueError, match="unterminated"):
+        split_statements("CREATE TABLE LC_A (X INTEGER);\nGRANT SELECT ON LC_A")
+
+
+def test_split_open_psql_block_at_eof_raises():
+    with pytest.raises(ValueError, match="SET TERM"):
+        split_statements("SET TERM ^ ;\nCREATE OR ALTER PROCEDURE LC_P\nAS\nBEGIN END\n^\n")
+
+
+def test_split_tree_text_pairs():
+    text = (
+        "-- ===== DATABASE.sql =====\n"
+        "SET SQL DIALECT 3;\n"
+        "\n"
+        "-- ===== 01_ROLES/LC_ROLE1.sql =====\n"
+        "CREATE ROLE LC_ROLE1;\n"
+    )
+    assert split_tree_text(text) == [
+        ("DATABASE.sql", "SET SQL DIALECT 3;\n\n"),
+        ("01_ROLES/LC_ROLE1.sql", "CREATE ROLE LC_ROLE1;\n"),
+    ]
+
+
+def test_split_tree_text_refuses_text_before_the_first_header():
+    with pytest.raises(ValueError, match="before the first"):
+        split_tree_text("SET SQL DIALECT 3;\n-- ===== DATABASE.sql =====\n")
+
+
+# ------------------------------------------------------------------ normalize
+
+def test_normalize_unquotes_and_uppercases_identifiers():
+    assert normalize('ALTER TABLE "MiXeD Case" ADD PRIMARY KEY ("Id")') == (
+        "ALTER TABLE MIXED CASE ADD PRIMARY KEY (ID)"
+    )
+
+
+def test_normalize_drops_position_entirely():
+    # 1.x always spells `POSITION {n or 0}` (categories.py), 2.0 only when nonzero:
+    # the same rule masks both.
+    assert (
+        normalize("CREATE OR ALTER TRIGGER X ACTIVE BEFORE INSERT POSITION 0 ON T AS BEGIN END")
+        == normalize("CREATE OR ALTER TRIGGER X ACTIVE BEFORE INSERT ON T AS BEGIN END")
+        == "CREATE OR ALTER TRIGGER X ACTIVE BEFORE INSERT ON T AS BEGIN END"
+    )
+    assert "POSITION" not in normalize("CREATE OR ALTER TRIGGER X ACTIVE AFTER UPDATE POSITION 12 ON T AS BEGIN END")
+
+
+def test_normalize_sorts_and_dedupes_trigger_events():
+    # ADR-0002's declared-order spelling vs firebird-lib's bit order: both fold to
+    # the sorted token set (ViewsPackagesTriggers.cs, categories.py:_ddl_trigger_event).
+    declared = normalize("CREATE OR ALTER TRIGGER X ACTIVE AFTER INSERT OR UPDATE ON T AS BEGIN END")
+    bit_order = normalize('CREATE OR ALTER TRIGGER "X" ACTIVE AFTER UPDATE OR INSERT POSITION 0 ON T AS BEGIN END')
+    assert declared == bit_order == "CREATE OR ALTER TRIGGER X ACTIVE AFTER INSERT UPDATE ON T AS BEGIN END"
+    ddl = normalize("CREATE OR ALTER TRIGGER X ACTIVE AFTER ALTER TABLE OR CREATE TABLE AS BEGIN END")
+    assert ddl == normalize("CREATE OR ALTER TRIGGER X ACTIVE AFTER CREATE TABLE OR ALTER TABLE AS BEGIN END")
+
+
+def test_normalize_drops_start_with_zero_only():
+    # 1.x emits START WITH under `if start:` truthiness, 2.0 under != 0: zero folds away.
+    assert normalize("CREATE SEQUENCE LC_X START WITH 0") == normalize("CREATE SEQUENCE LC_X")
+    assert normalize("CREATE SEQUENCE LC_X START WITH 10") != normalize("CREATE SEQUENCE LC_X")
+
+
+def test_normalize_collapses_whitespace():
+    # 1.x breaks constraint clauses across lines ("... ADD CONSTRAINT LC_UQ\n  UNIQUE ...").
+    assert normalize('ALTER TABLE "T" ADD CONSTRAINT "LC_UQ"\n  UNIQUE ("NAME")') == (
+        "ALTER TABLE T ADD CONSTRAINT LC_UQ UNIQUE (NAME)"
+    )
+
+
+# ------------------------------------------------------------------ classify
+
+class DeltaRow:
+    """Stand-in for Task 36's loaded deltas.toml row (python/csharp regexes + kind template)."""
+
+    def __init__(self, python: str, csharp: str, kind: str):
+        self.python = python
+        self.csharp = csharp
+        self.kind = kind
+
+
+# The frozen kind table — one row per kind, both tools' real shapes side by side.
+# 2.0's shape comes from the committed golden; 1.x's from fb_dump/render.py's
+# upstreams (firebird-lib 2.0 get_sql_for, categories.py's hand-built headers).
+KIND_ROWS = [
+    ("role", "create-role", [
+        "CREATE ROLE LC_ROLE1",
+        'CREATE ROLE "lc_role1"',
+    ]),
+    ("collation", "create-collation", [
+        "CREATE COLLATION LC_COLL FOR UTF8 FROM UNICODE "
+        "CASE INSENSITIVE ACCENT INSENSITIVE 'COLL-VERSION=153.112;ICU-VERSION=71.1'",
+    ]),
+    ("external_function", "declare-udf", [
+        "DECLARE EXTERNAL FUNCTION LC_UDF_ABS RETURNS INTEGER BY VALUE "
+        "ENTRY_POINT 'ib_udf_abs' MODULE_NAME 'ib_udf'",
+        "DECLARE EXTERNAL FUNCTION LC_UDF_LOWER CSTRING(255) RETURNS CSTRING(255) FREE_IT "
+        "ENTRY_POINT 'ib_udf_lower' MODULE_NAME 'ib_udf'",
+    ]),
+    ("generator", "create-sequence", [
+        "CREATE SEQUENCE LC_GEN3",
+        "CREATE SEQUENCE LC_SEQ1 START WITH 10 INCREMENT BY 5",
+        'CREATE SEQUENCE "LC_USER2_SEQ" START WITH 7',
+    ]),
+    ("exception", "create-exception", [
+        "CREATE OR ALTER EXCEPTION LC_EX1 'something went wrong'",
+    ]),
+    ("domain", "create-domain", [
+        "CREATE DOMAIN LC_DOM_CHECK AS INTEGER CHECK (VALUE BETWEEN 1 AND 10)",
+        "CREATE DOMAIN LC_DOM_ARR AS INTEGER [1:3, 0:4]",
+    ]),
+    ("table", "create-table", [
+        "CREATE TABLE LC_PLAIN (\n  A INTEGER\n)",
+        "CREATE GLOBAL TEMPORARY TABLE LC_GTT_PRESERVE (\n  ID INTEGER NOT NULL\n)\nON COMMIT PRESERVE ROWS",
+        "CREATE TABLE LC_EXT EXTERNAL FILE '../lc_ext.txt' (\n  A INTEGER\n)",
+    ]),
+    ("table", "alter-identity", [
+        "ALTER TABLE LC_IDENT_ALWAYS ALTER COLUMN ID SET GENERATED ALWAYS",
+        'ALTER TABLE "LC_IDENT_ALWAYS" ALTER COLUMN "ID" SET GENERATED ALWAYS',
+    ]),
+    ("table", "alter-increment", [
+        "ALTER TABLE LC_PARENT ALTER COLUMN ID SET INCREMENT BY 2",
+    ]),
+    ("table", "alter-sql-security", [
+        "ALTER TABLE LC_PLAIN ALTER SQL SECURITY DEFINER",
+        'ALTER TABLE "LC_PLAIN" ALTER SQL SECURITY INVOKER',
+    ]),
+    ("table", "constraint-pk", [
+        # 1.x writes the engine's INTEG_<n>; 2.0 writes the constraint unnamed —
+        # tools/live-check/README.md, ADR-0002. The mapping lives in the default
+        # rules; deltas.toml (Task 36) records the citations.
+        "ALTER TABLE T ADD CONSTRAINT INTEG_2 PRIMARY KEY (ID)",
+        "ALTER TABLE LC_CHILD ADD PRIMARY KEY (CHILD_ID)",
+    ]),
+    ("table", "constraint-unique", [
+        'ALTER TABLE "LC_PARENT" ADD CONSTRAINT "LC_UQ_CODE_NAME"\n  UNIQUE ("CODE", "NAME")',
+        "ALTER TABLE LC_PARENT ADD CONSTRAINT LC_UQ_NAME UNIQUE (NAME)",
+    ]),
+    ("table", "constraint-check", [
+        "ALTER TABLE LC_CHILD ADD CHECK (QTY > 0)",
+        'ALTER TABLE "T" ADD CONSTRAINT "LC_CK_AMOUNT"\n  CHECK (AMOUNT >= 0)',
+    ]),
+    ("table", "constraint-fk", [
+        "ALTER TABLE LC_CHILD ADD CONSTRAINT LC_FK_PARENT FOREIGN KEY (PARENT_ID) "
+        "REFERENCES LC_PARENT (ID) ON DELETE CASCADE ON UPDATE NO ACTION",
+        'ALTER TABLE "T" ADD CONSTRAINT "INTEG_5"\n  FOREIGN KEY (B_ID)\n  '
+        'REFERENCES "LC_PARENT" (ID)\n  ON DELETE CASCADE',
+    ]),
+    ("index", "create-index", [
+        "CREATE INDEX LC_IX_COMP ON LC_CHILD (PARENT_ID, QTY)",
+        "CREATE UNIQUE DESCENDING INDEX LC_IX_CODE_DESC ON LC_PARENT (CODE)",
+        "CREATE INDEX LC_IX_EXPR_PARTIAL ON LC_PARENT COMPUTED BY (LOWER(CODE)) WHERE CODE IS NOT NULL",
+    ]),
+    ("index", "alter-index-inactive", [
+        "ALTER INDEX LC_IX_NAME INACTIVE",
+        'ALTER INDEX "LC_IX_NAME" INACTIVE',
+    ]),
+    ("procedure", "stub-external", [
+        # `... EXTERNAL NAME` — UDR routines of any kind are the stub-external kind.
+        "CREATE OR ALTER PROCEDURE LC_PROC_UDR (CNT INTEGER)\nRETURNS (ID INTEGER)\n"
+        "EXTERNAL NAME 'udrcpp_example!gen_rows'\nENGINE UDR",
+        'CREATE OR ALTER FUNCTION "LC_FN_UDR" (VAL DOUBLE PRECISION)\nRETURNS DOUBLE PRECISION\n'
+        "EXTERNAL NAME 'udf_compat!UC_frac'\nENGINE UDR",
+    ]),
+    ("function", "create-function", [
+        "CREATE OR ALTER FUNCTION LC_FN_DOUBLE (A INTEGER DEFAULT 1)\nRETURNS INTEGER\n"
+        "DETERMINISTIC\nAS\nBEGIN\n  RETURN A * 2;\nEND",
+    ]),
+    ("procedure", "create-procedure", [
+        "CREATE OR ALTER PROCEDURE LC_PROC_SEL (A_NN INTEGER NOT NULL)\nRETURNS (R_NAME VARCHAR(40))\n"
+        "AS\nBEGIN\n  R_NAME = 'x';\n  SUSPEND;\nEND",
+    ]),
+    ("view", "create-view", [
+        'CREATE OR ALTER VIEW LC_V_PARENT (ID, "NAME", AMOUNT, TOTAL) AS\n'
+        "SELECT ID, NAME, AMOUNT, TOTAL FROM LC_PARENT",
+        "CREATE OR ALTER VIEW LC_V_INV (ID, TOTAL) AS\n"
+        "SELECT ID, TOTAL2 FROM LC_PARENT WHERE ID > 0 WITH CHECK OPTION",
+    ]),
+    ("package", "create-package", [
+        "CREATE OR ALTER PACKAGE LC_PKG\nAS\nBEGIN\n  PROCEDURE P1(A INTEGER) RETURNS (B INTEGER);\nEND",
+        "CREATE OR ALTER PACKAGE LC_PKG_DEF SQL SECURITY DEFINER\n"
+        "AS\nBEGIN PROCEDURE P1(A INTEGER) RETURNS (B INTEGER); END",
+    ]),
+    ("package", "recreate-package-body", [
+        "RECREATE PACKAGE BODY LC_PKG AS\nBEGIN\n  PROCEDURE P1(A INTEGER) RETURNS (B INTEGER)\n"
+        "  AS\n  BEGIN\n    B = A;\n    SUSPEND;\n  END\nEND",
+    ]),
+    ("trigger", "create-trigger", [
+        "CREATE OR ALTER TRIGGER LC_TRG_BI ACTIVE BEFORE INSERT ON LC_PARENT\nAS\nBEGIN END",
+        # 1.x bit order + always POSITION vs 2.0 declared order — normalized to one spelling.
+        'CREATE OR ALTER TRIGGER "LC_TRG_UIOU" ACTIVE BEFORE UPDATE OR INSERT POSITION 0 ON LC_PARENT\nAS\nBEGIN END',
+        "CREATE OR ALTER TRIGGER LC_TRG_UIOU ACTIVE BEFORE INSERT OR UPDATE ON LC_PARENT\nAS\nBEGIN END",
+        # DDL and database triggers.
+        "CREATE OR ALTER TRIGGER LC_TRG_DDL ACTIVE AFTER CREATE TABLE OR ALTER TABLE\nAS\nBEGIN END",
+        'CREATE OR ALTER TRIGGER "LC_TRG_CONN" ACTIVE ON CONNECT POSITION 0\nAS\nBEGIN END',
+    ]),
+    ("table", "comment", [
+        "COMMENT ON TABLE LC_CHILD IS 'the child table'",
+        "COMMENT ON COLUMN LC_PARENT.\"NAME\" IS 'the name, case-insensitively unique'",
+        "COMMENT ON PARAMETER LC_PROC_SEL.A_ID IS 'the input'",
+        "COMMENT ON TRIGGER LC_TRG_BI IS 'the bi trigger'",
+    ]),
+    ("table", "grant", [
+        'GRANT SELECT, INSERT, UPDATE ("NAME", NOTE), DELETE, REFERENCES (ID) ON LC_PARENT TO USER LC_USER1',
+        "GRANT LC_ROLE1 TO USER LC_USER1",
+        "GRANT DEFAULT LC_ROLE1 TO USER LC_USER3",
+        "GRANT RDB$ADMIN TO USER LC_USER3",
+        "GRANT USAGE ON SEQUENCE LC_SEQ1 TO TRIGGER LC_TRG_BI",
+    ]),
+    ("database", "set-dialect", [
+        "SET SQL DIALECT 3",
+    ]),
+    ("database", "charset-note", [
+        "-- Default character set: UTF8",
+    ]),
+    ("database", "alter-charset-default", [
+        "ALTER CHARACTER SET WIN1251 SET DEFAULT COLLATION PXW_CYRL",
+    ]),
+    ("database", "comment-database", [
+        "COMMENT ON DATABASE IS 'live-check seed database'",
+    ]),
+    ("database", "comment-charset", [
+        "COMMENT ON CHARACTER SET UTF8 IS 'the default character set'",
+    ]),
+]
+
+
+@pytest.mark.parametrize(("category", "kind", "spellings"), KIND_ROWS, ids=[row[1] for row in KIND_ROWS])
+def test_kind_table_row_classifies_both_tools_shapes(category, kind, spellings):
+    for spelling in spellings:
+        assert classify(category, spelling) == kind
+
+
+def test_kind_table_is_complete_and_frozen():
+    # One test per row above (ids = kinds); this pins the table's exact token set.
+    assert set(FROZEN_KINDS) == {row[1] for row in KIND_ROWS}
+
+
+def test_classify_unknown_statement_raises():
+    with pytest.raises(ValueError, match="unclassifiable"):
+        classify("table", "DROP TABLE LC_PLAIN")
+    with pytest.raises(ValueError, match="unclassifiable"):
+        classify("table", "REVOKE SELECT ON LC_PLAIN FROM USER LC_USER1")
+
+
+def test_classify_delta_row_maps_both_spellings_to_the_shared_kind():
+    row = DeltaRow(
+        r"^ALTER TABLE (\S+) ADD CONSTRAINT INTEG_\d+ PRIMARY KEY",
+        r"^ALTER TABLE (\S+) ADD PRIMARY KEY",
+        "constraint-{1}",
+    )
+    assert classify("table", 'ALTER TABLE "T" ADD CONSTRAINT INTEG_2 PRIMARY KEY (ID)', [row]) == "constraint-T"
+    assert classify("table", "ALTER TABLE T ADD PRIMARY KEY (ID)", [row]) == "constraint-T"
+
+
+def test_classify_falls_through_to_default_rules():
+    row = DeltaRow(r"^NOMATCH", r"^NOMATCH-EITHER", "never-{1}")
+    assert classify("table", "CREATE TABLE LC_PLAIN (A INTEGER)", [row]) == "create-table"
+
+
+# ----------------------------------------------------------------- parse_tree
+
+def test_parse_tree_numbered_layout(tmp_path):
+    (tmp_path / "DATABASE.sql").write_text(
+        "-- Default character set: UTF8\n\nSET SQL DIALECT 3;\n", encoding="utf-8"
+    )
+    roles = tmp_path / "01_ROLES"
+    roles.mkdir()
+    (roles / "LC_ROLE1.sql").write_text("CREATE ROLE LC_ROLE1;\n\nCOMMENT ON ROLE LC_ROLE1 IS 'x';\n", encoding="utf-8")
+    tables = tmp_path / "07_TABLES"
+    tables.mkdir()
+    # SafeComponent keeps interior blanks: a name with a blank survives as a file.
+    (tables / "MY TABLE.sql").write_text('CREATE TABLE "MY TABLE" (A INTEGER);\n', encoding="utf-8")
+    (tmp_path / ".fb-dump.toml").write_text("version = 1\n", encoding="utf-8")
+
+    records = parse_tree(str(tmp_path))
+    assert set(records) == {
+        ("database", "DATABASE"),
+        ("role", "LC_ROLE1"),
+        ("table", "MY TABLE"),
+    }
+    assert records[("database", "DATABASE")] == ObjectRecord(
+        "database", "DATABASE", {"charset-note": 1, "set-dialect": 1}
+    )
+    assert records[("role", "LC_ROLE1")] == ObjectRecord(
+        "role", "LC_ROLE1", {"comment": 1, "create-role": 1}
+    )
+    assert records[("table", "MY TABLE")].kinds == {"create-table": 1}
+
+
+def test_parse_tree_refuses_flat_layout(tmp_path):
+    (tmp_path / "LC_ROLE1.role.sql").write_text("CREATE ROLE LC_ROLE1;\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="numbered"):
+        parse_tree(str(tmp_path))
+
+
+def test_parse_tree_refuses_unknown_category_directory(tmp_path):
+    (tmp_path / "14_WAT").mkdir()
+    (tmp_path / "14_WAT" / "X.sql").write_text("CREATE ROLE X;\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="category directory"):
+        parse_tree(str(tmp_path))
+
+
+def test_parse_tree_refuses_a_missing_tree():
+    with pytest.raises(ValueError, match="not a directory"):
+        parse_tree("/nonexistent/parity-tree")
+
+
+# ------------------------------------------------------------------- snapshot
+# The fidelity proof: the committed C# golden, split, classified and pinned.
+# Per-category counts and the exact records were read from the golden (75 files,
+# 180 statements); any diff in these numbers is a reviewed change, never a
+# regenerated expectation.
+
+FILES_PER_CATEGORY = {
+    "database": 1, "role": 3, "collation": 1, "external_function": 3, "generator": 4,
+    "exception": 2, "domain": 9, "table": 16, "index": 7, "function": 4, "view": 3,
+    "procedure": 6, "package": 4, "trigger": 12,
+}
+
+STATEMENTS_PER_CATEGORY = {
+    "database": 18, "role": 9, "collation": 2, "external_function": 4, "generator": 9,
+    "exception": 5, "domain": 10, "table": 68, "index": 9, "function": 7, "view": 6,
+    "procedure": 10, "package": 9, "trigger": 14,
+}
+
+PINNED_RECORDS = {
+    ("database", "DATABASE"): {
+        "set-dialect": 1, "charset-note": 1, "alter-charset-default": 1,
+        "comment-database": 1, "comment-charset": 1, "grant": 13,
+    },
+    # named + unnamed constraints on one table
+    ("table", "LC_CHILD"): {
+        "create-table": 1, "constraint-pk": 1, "constraint-check": 1, "constraint-fk": 2, "comment": 2,
+    },
+    ("table", "LC_PARENT"): {
+        "create-table": 1, "alter-increment": 1, "constraint-pk": 1, "constraint-unique": 3,
+        "constraint-check": 1, "comment": 5, "grant": 7,
+    },
+    ("table", "LC_IDENT_ALWAYS"): {"create-table": 1, "alter-identity": 1, "constraint-pk": 1},
+    # the inactive index
+    ("index", "LC_IX_NAME"): {"create-index": 1, "alter-index-inactive": 1},
+    # UDR routines: stub-external only
+    ("procedure", "LC_PROC_UDR"): {"stub-external": 1},
+    ("function", "LC_FN_UDR"): {"stub-external": 1},
+    ("trigger", "LC_TRG_UDR"): {"stub-external": 1},
+    # a package with a body, and one without
+    ("package", "LC_PKG"): {
+        "create-package": 1, "recreate-package-body": 1, "comment": 1, "grant": 1,
+    },
+    ("package", "LC_PKG_HEADER_ONLY"): {"create-package": 1},
+}
+
+
+def golden_records(tmp_path):
+    for path, body in split_tree_text(GOLDEN.read_text(encoding="utf-8")):
+        target = tmp_path / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(body, encoding="utf-8", newline="\n")
+    return parse_tree(str(tmp_path))
+
+
+def test_golden_snapshot_inventory(tmp_path):
+    records = golden_records(tmp_path)
+    assert len(records) == 75
+    files_per_category: dict[str, int] = {}
+    statements_per_category: dict[str, int] = {}
+    for record in records.values():
+        files_per_category[record.category] = files_per_category.get(record.category, 0) + 1
+        statements_per_category[record.category] = (
+            statements_per_category.get(record.category, 0) + sum(record.kinds.values())
+        )
+    assert files_per_category == FILES_PER_CATEGORY
+    assert statements_per_category == STATEMENTS_PER_CATEGORY
+    assert sum(statements_per_category.values()) == 180
+
+
+def test_golden_snapshot_records(tmp_path):
+    records = golden_records(tmp_path)
+    for key, kinds in PINNED_RECORDS.items():
+        assert records[key].kinds == kinds, key
+
+
+def test_golden_snapshot_kinds_are_within_the_frozen_table(tmp_path):
+    records = golden_records(tmp_path)
+    used = {kind for record in records.values() for kind in record.kinds}
+    assert used <= set(FROZEN_KINDS)
