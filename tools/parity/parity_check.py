@@ -1,5 +1,6 @@
-"""The parity harness's core: split dumped tree files into statements, classify
-them into kinds, and reduce a dumped tree to one record per object.
+"""The parity harness: split dumped tree files into statements, classify them
+into kinds, reduce a dumped tree to one record per object, and — the differ —
+compare two trees under the documented deltas table.
 
 Everything here mirrors the render rules both tools descend from
 (fb_dump/render.py and its C# descendant src/FbDump/Render.cs) and the numbered
@@ -8,15 +9,24 @@ the oracle runs as a subprocess (see README.md); this module is stdlib-only,
 Python 3.11+, LF/UTF-8/no BOM in everything it reads or writes.
 
 The snapshot against the committed tests/Fixtures/goldens/livecheck.tree.txt
-(tools/parity/tests/test_split_classify.py) is the fidelity proof.
+(tools/parity/tests/test_split_classify.py) is the fidelity proof; the pairing
+contract is pinned by tools/parity/tests/test_differ.py — a deltas.toml row
+excuses a PAIR of differing spellings, never an absence (R3).
 """
 
 from __future__ import annotations
 
+import argparse
 import re
+import subprocess
+import sys
+import tempfile
+import tomllib
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
+from typing import Callable
 
 # ---------------------------------------------------------------- constants
 
@@ -208,6 +218,7 @@ def split_tree_text(text: str) -> list[tuple[str, str]]:
 _QUOTED_IDENTIFIER = re.compile(r'"([^"]*)"')
 _POSITION = re.compile(r"\bPOSITION \d+")
 _START_WITH_ZERO = re.compile(r"\bSTART WITH 0\b")
+_COMMA = re.compile(r"\s*,\s*")
 # Everything between the trigger time (BEFORE/AFTER) and the next header word is
 # the event list: DML events (INSERT/UPDATE/DELETE), DDL events ("CREATE TABLE" …)
 # or ANY DDL STATEMENT, ` OR `-joined in either tool's order.
@@ -223,13 +234,14 @@ def normalize(statement: str) -> str:
     """The parity spelling of a statement, identical for both tools: identifiers
     unquoted and uppercased (firebird-lib quotes everything, the C# side quotes
     only when needed); whitespace collapsed (1.x breaks constraint clauses across
-    lines); trigger event lists sorted and deduped (ADR-0002's declared order vs
+    lines); comma spacing canonicalized (1.x joins segment lists with `,`, 2.0 with
+    `, ` — spelling, not semantics); trigger event lists sorted and deduped (ADR-0002's declared order vs
     firebird-lib's bit order — ViewsPackagesTriggers.cs,
     categories.py:_ddl_trigger_event); `POSITION n` dropped (1.x always spells
     `POSITION {n or 0}`, categories.py:352, 2.0 only when nonzero); `START WITH 0`
     dropped (1.x emits it under `if start:` truthiness, 2.0 under != 0).
 
-    Deliberately lossy: string-literal contents may be uppercased, and a literal
+    Deliberately lossy: string-literal contents may be uppercased or re-spaced, and a literal
     containing double quotes or the words POSITION/BEFORE/AFTER could be touched —
     kinds do not read literals, and neither do the documented deltas.
     """
@@ -238,6 +250,7 @@ def normalize(statement: str) -> str:
     text = _EVENT_LIST.sub(_canon_events, text)
     text = _POSITION.sub(" ", text)
     text = _START_WITH_ZERO.sub(" ", text)
+    text = _COMMA.sub(", ", text)
     return " ".join(text.split())
 
 
@@ -294,6 +307,11 @@ _DEFAULT_RULES = [
 _KIND_CAPTURE = re.compile(r"\{(\d+)\}")
 
 
+def _fill_kind(template: str, match: re.Match[str]) -> str:
+    """The kind template's {n}s filled from a pattern match's capture groups."""
+    return _KIND_CAPTURE.sub(lambda m: match.group(int(m.group(1))) or "", template)
+
+
 def classify(category: str, statement: str, rules=()) -> str:
     """The kind token for one statement of one object, e.g. 'create-table',
     'constraint-pk', 'grant', 'comment', 'recreate-package-body'. `statement` is
@@ -314,9 +332,7 @@ def classify(category: str, statement: str, rules=()) -> str:
                 continue
             match = re.search(pattern, normalized)
             if match:
-                return _KIND_CAPTURE.sub(
-                    lambda m: match.group(int(m.group(1))) or "", rule.kind
-                )
+                return _fill_kind(rule.kind, match)
     for pattern, kind in _DEFAULT_RULES:
         if pattern.search(normalized):
             return kind
@@ -328,11 +344,15 @@ def classify(category: str, statement: str, rules=()) -> str:
 
 @dataclass
 class ObjectRecord:
-    """What the differ (Task 36) consumes: one dumped object's statement kinds."""
+    """What the differ (Task 36) consumes: one dumped object's statements and
+    their kinds. `statements` holds the normalized spellings (normalize()), in
+    file order — the differ pairs same-kind statements from it; `kinds` is the
+    multiset derived from them (the multiset the snapshot pins)."""
 
     category: str          # "table", "procedure", ... — from the numbered dir name
     name: str              # file stem, uppercased
     kinds: dict[str, int]  # kind -> count (a multiset)
+    statements: list[str] = field(default_factory=list)  # normalized, in file order
 
 
 def parse_tree(tree_dir: str) -> dict[tuple[str, str], ObjectRecord]:
@@ -375,7 +395,398 @@ def parse_tree(tree_dir: str) -> dict[tuple[str, str], ObjectRecord]:
 
 def _record(path: Path, category: str, name: str) -> ObjectRecord:
     text = path.read_text(encoding="utf-8")
-    kinds: Counter[str] = Counter()
-    for statement in split_statements(text):
-        kinds[classify(category, statement)] += 1
-    return ObjectRecord(category, name, dict(kinds))
+    statements = [normalize(s) for s in split_statements(text)]
+    kinds: Counter[str] = Counter(classify(category, s) for s in statements)
+    return ObjectRecord(category, name, dict(kinds), statements)
+
+
+# --------------------------------------------------------------- deltas table
+
+_DOC_TOKEN = re.compile(r"\b(?:docs|tools)/[A-Za-z0-9][A-Za-z0-9_./-]*")
+REQUIRED_ROW_FIELDS = ("id", "python", "csharp", "kind", "reason")
+
+
+@dataclass
+class DeltaRow:
+    """One loaded [[delta]] row of deltas.toml: a difference 1.x and 2.0 may
+    show, with the document that decides it (R4). The regexes match a pair's
+    NORMALIZED spellings (normalize()); `kind` is the shared token template
+    whose {n}s fill from the matching pattern's capture groups. The compiled
+    forms ride along for the differ; `python`/`csharp`/`kind` stay raw so the
+    row doubles as a classify() rule."""
+
+    id: str
+    python: str
+    csharp: str
+    kind: str
+    reason: str
+    python_re: "re.Pattern[str]"
+    csharp_re: "re.Pattern[str]"
+
+
+def load_deltas(path: str | Path) -> list[DeltaRow]:
+    """Load and validate deltas.toml. The citation rule is enforced here, not by
+    hope (R4): a row without `reason`, without both patterns, with a kind
+    template outside the frozen table's namespaces, with a placeholder beyond
+    the patterns' group counts, or whose reason names no existing document
+    under the repo root raises — the table is data, and bad data stops the run.
+    """
+    toml_path = Path(path)
+    data = tomllib.loads(toml_path.read_text(encoding="utf-8"))
+    repo_root = toml_path.resolve().parents[2]
+    rows: list[DeltaRow] = []
+    seen: set[str] = set()
+    for index, entry in enumerate(data.get("delta", ())):
+        where = f"{toml_path.name} [[delta]] row {index}"
+        for name in REQUIRED_ROW_FIELDS:
+            value = entry.get(name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{where}: missing or empty {name!r} — a row "
+                                 f"without both patterns and a cited reason is refused (R4)")
+        row_id = entry["id"].strip()
+        if row_id in seen:
+            raise ValueError(f"{where}: duplicate id {row_id!r}")
+        seen.add(row_id)
+        try:
+            python_re = re.compile(entry["python"])
+            csharp_re = re.compile(entry["csharp"])
+        except re.error as error:
+            raise ValueError(f"{where} ({row_id}): pattern does not compile: {error}") from error
+        kind = entry["kind"].strip()
+        for placeholder in _KIND_CAPTURE.finditer(kind):
+            n = int(placeholder.group(1))
+            if not 1 <= n <= min(python_re.groups, csharp_re.groups):
+                raise ValueError(f"{where} ({row_id}): kind references {{{n}}} but a "
+                                 f"pattern has fewer groups")
+        lead = _KIND_CAPTURE.split(kind, maxsplit=1)[0]
+        if lead and not any(existing.startswith(lead) or lead.startswith(existing)
+                            for existing in FROZEN_KINDS):
+            raise ValueError(f"{where} ({row_id}): kind {kind!r} invents a kind outside "
+                             f"the frozen table")
+        cited = [token.rstrip(".") for token in _DOC_TOKEN.findall(entry["reason"])]
+        if not any((repo_root / token).is_file() for token in cited):
+            raise ValueError(f"{where} ({row_id}): reason names no existing document "
+                             f"under the repo root (R4: every row cites)")
+        rows.append(DeltaRow(id=row_id, python=entry["python"], csharp=entry["csharp"],
+                             kind=kind, reason=entry["reason"],
+                             python_re=python_re, csharp_re=csharp_re))
+    return rows
+
+
+# ------------------------------------------------------------------- the differ
+
+
+@dataclass
+class Diff:
+    """One difference between two trees. `row` carries the excusing delta row's
+    id, or None when the diff is UNEXPECTED (R3: a row maps two present
+    spellings, never an absence — presence and count diffs are always None).
+
+    key     the object's (category, name)
+    kind    the statement kind
+    side    "python"/"csharp" when the kind is present on that side only
+    detail  for a count diff, `count python=N csharp=M`; for a spelling pair,
+            both statements
+    row     the excusing delta row's id, None when UNEXPECTED
+    """
+
+    key: tuple[str, str]
+    kind: str
+    side: str | None = None
+    detail: str | None = None
+    row: str | None = None
+
+    @property
+    def unexpected(self) -> bool:
+        return self.row is None
+
+    def line(self) -> str:
+        tag = f"EXPECTED({self.row})" if self.row else "UNEXPECTED"
+        where = f"[{self.key[0]} {self.key[1]} {self.kind}]"
+        if self.side:
+            return f"{tag} {where} only in {self.side}"
+        return f"{tag} {where} {self.detail}"
+
+
+def _captures_agree(match_py: "re.Match[str]", match_cs: "re.Match[str]") -> bool:
+    """Whether EVERY capture group matched the same text on both sides — the
+    guard that keeps a row mapping PK to CHECK from excusing anything."""
+    for i in range(1, max(match_py.re.groups, match_cs.re.groups) + 1):
+        a = match_py.group(i) if i <= match_py.re.groups else None
+        b = match_cs.group(i) if i <= match_cs.re.groups else None
+        if a != b:
+            return False
+    return True
+
+
+def delta_excuses(deltas, py_stmt: str, cs_stmt: str) -> str | None:
+    """The id of the delta row excusing this PAIR of differing (normalized)
+    spellings, or None. A row excuses when its python regex matches the python
+    statement, its csharp regex the csharp statement, both sides fill the kind
+    template to the same token, and every capture group agrees."""
+    for row in deltas:
+        match_py = row.python_re.search(py_stmt)
+        if match_py is None:
+            continue
+        match_cs = row.csharp_re.search(cs_stmt)
+        if match_cs is None:
+            continue
+        if _fill_kind(row.kind, match_py) != _fill_kind(row.kind, match_cs):
+            continue
+        if not _captures_agree(match_py, match_cs):
+            continue
+        return row.id
+    return None
+
+
+def _statements_by_kind(record: ObjectRecord) -> dict[str, list[str]]:
+    buckets: dict[str, list[str]] = {}
+    for statement in record.statements:
+        buckets.setdefault(classify(record.category, statement), []).append(statement)
+    return buckets
+
+
+def diff_trees(py: dict, cs: dict, deltas) -> list[Diff]:
+    """Compare two parse_tree record dicts, per (category, name) in either tree.
+
+    A kind present on one side only → Diff(kind, side) — UNEXPECTED always (R3:
+    a delta row maps two present spellings, never an absence). Counts differing
+    → a count Diff — UNEXPECTED. Equal counts pair the kind's statements in file
+    order; a pair whose normalized spellings differ is tried against the delta
+    rows and becomes EXPECTED(row-id) or UNEXPECTED. Spellings that normalize
+    equal make no diff at all.
+    """
+    diffs: list[Diff] = []
+    for key in sorted(set(py) | set(cs)):
+        py_rec, cs_rec = py.get(key), cs.get(key)
+        if py_rec is None or cs_rec is None:
+            present = py_rec if py_rec is not None else cs_rec
+            side = "python" if py_rec is not None else "csharp"
+            for kind in sorted(present.kinds):
+                diffs.append(Diff(key=key, kind=kind, side=side))
+            continue
+        py_buckets = _statements_by_kind(py_rec)
+        cs_buckets = _statements_by_kind(cs_rec)
+        for kind in sorted(set(py_buckets) | set(cs_buckets)):
+            py_stmts = py_buckets.get(kind, [])
+            cs_stmts = cs_buckets.get(kind, [])
+            if not cs_stmts:
+                diffs.append(Diff(key=key, kind=kind, side="python"))
+            elif not py_stmts:
+                diffs.append(Diff(key=key, kind=kind, side="csharp"))
+            elif len(py_stmts) != len(cs_stmts):
+                diffs.append(Diff(key=key, kind=kind,
+                                  detail=f"count python={len(py_stmts)} csharp={len(cs_stmts)}"))
+            else:
+                for py_stmt, cs_stmt in zip(py_stmts, cs_stmts):
+                    if py_stmt != cs_stmt:
+                        diffs.append(Diff(
+                            key=key, kind=kind,
+                            detail=f"python: {py_stmt} || csharp: {cs_stmt}",
+                            row=delta_excuses(deltas, py_stmt, cs_stmt),
+                        ))
+    return diffs
+
+
+# ----------------------------------------------------- the runner and the CLI
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_BIN = REPO_ROOT / "src" / "FbDump" / "bin" / "Release" / "net10.0" / "osx-arm64" / "publish" / "fb-dump"
+DEFAULT_ORACLE = REPO_ROOT.parent / "firebird-dump-schema-deprecated"
+
+Runner = Callable[[list[str], "str | None", Path], "RunResult"]
+
+
+@dataclass
+class RunResult:
+    returncode: int
+    stdout: str = ""
+    stderr: str = ""
+
+
+@dataclass
+class CaseResult:
+    """One fixture case's outcome: the tools' exit codes resolved, both trees
+    parsed (or not), the file-set diff and the per-object diffs."""
+
+    name: str
+    comparable: bool
+    note: str | None
+    py_objects: int | None
+    cs_objects: int | None
+    only_python: list[tuple[str, str]]
+    only_csharp: list[tuple[str, str]]
+    diffs: list[Diff]
+
+    def unexpected(self) -> list[Diff]:
+        return [d for d in self.diffs if d.unexpected]
+
+
+def unexpected_count(cases: list[CaseResult]) -> int:
+    return sum(len(case.unexpected()) for case in cases)
+
+
+def harness_exit(cases: list[CaseResult]) -> int:
+    """0 = every case ran both tools (exit 0 each), the file sets are equal and
+    zero diffs are UNEXPECTED; 1 otherwise."""
+    for case in cases:
+        if not case.comparable or case.unexpected():
+            return 1
+    return 0
+
+
+def _format_keys(keys: list[tuple[str, str]]) -> str:
+    return " ".join(f"{category}/{name}" for category, name in keys) if keys else "none"
+
+
+def write_report(
+    cases: list[CaseResult], *, date: str, cs_commit: str, bin_path: str,
+    bin_version: str, oracle_dir: str, oracle_commit: str, oracle_version: str,
+) -> str:
+    """The evidence file's text: the header (date, the C# commit, $BIN
+    --version, the oracle's HEAD and fb-dump --version), then per case the
+    object counts, the file-set diff and every Diff line, then the summary
+    `unexpected: N`. LF, UTF-8, no BOM — like everything the harness writes."""
+    lines = [
+        f"fb-dump parity report — {date}",
+        f"csharp commit: {cs_commit}",
+        f"bin: {bin_path} ({bin_version})",
+        f"oracle: {oracle_dir} ({oracle_commit}, {oracle_version})",
+        "",
+    ]
+    for case in cases:
+        if not case.comparable:
+            lines.append(f"case {case.name}: not comparable ({case.note})")
+            continue
+        lines.append(f"case {case.name}: python {case.py_objects} objects, "
+                     f"csharp {case.cs_objects} objects")
+        lines.append(f"files only in python: {_format_keys(case.only_python)}")
+        lines.append(f"files only in csharp: {_format_keys(case.only_csharp)}")
+        lines.extend(diff.line() for diff in case.diffs)
+    lines.append(f"unexpected: {unexpected_count(cases)}")
+    return "\n".join(lines) + "\n"
+
+
+def _default_runner(command: list[str], cwd: str | None, out_dir: Path) -> RunResult:
+    proc = subprocess.run(command, cwd=cwd, capture_output=True, text=True)
+    return RunResult(proc.returncode, proc.stdout, proc.stderr)
+
+
+def _gather_facts(bin_path: str, oracle_dir: str, runner: Runner) -> dict:
+    """The report header's facts: the C# commit, $BIN --version, the oracle's
+    HEAD and its fb-dump --version (the oracle answers for itself, R5)."""
+    cs_commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT,
+                               capture_output=True, text=True, check=True).stdout.strip()
+    oracle_commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=oracle_dir,
+                                   capture_output=True, text=True, check=True).stdout.strip()
+    bin_version = runner([str(bin_path), "--version"], None, Path()).stdout.strip()
+    oracle_version = runner(["uv", "run", "fb-dump", "--version"], oracle_dir, Path()).stdout.strip()
+    return {
+        "date": date.today().isoformat(),
+        "cs_commit": cs_commit,
+        "bin_path": str(bin_path),
+        "bin_version": bin_version,
+        "oracle_dir": str(oracle_dir),
+        "oracle_commit": oracle_commit,
+        "oracle_version": oracle_version,
+    }
+
+
+def _run_case(name: str, dsn: str, args: "argparse.Namespace", workdir: Path,
+              deltas: list[DeltaRow], runner: Runner) -> CaseResult:
+    """One fixture case, per the runbook: `uv run fb-dump -d <dsn> -u <user> -o
+    <tree>` from --oracle, `$BIN -d <dsn> -u <user> -o <tree>` from here. The
+    password is ISC_PASSWORD env only — both tools read it themselves. A tool
+    exiting 3 (a partial dump) stops the case before any diffing: a partial
+    tree is not comparable."""
+    py_dir, cs_dir = workdir / "py", workdir / "cs"
+    py_cmd = ["uv", "run", "fb-dump", "-d", dsn, "-u", args.user, "-o", str(py_dir)]
+    cs_cmd = [args.bin, "-d", dsn, "-u", args.user, "-o", str(cs_dir)]
+    results = (("python", runner(py_cmd, args.oracle, py_dir)),
+               ("csharp", runner(cs_cmd, None, cs_dir)))
+    for side, result in results:
+        if result.returncode == 3:
+            return CaseResult(name=name, comparable=False,
+                              note=f"{side} exited 3: a partial dump is not compared",
+                              py_objects=None, cs_objects=None,
+                              only_python=[], only_csharp=[], diffs=[])
+        if result.returncode != 0:
+            return CaseResult(name=name, comparable=False,
+                              note=f"{side} exited {result.returncode}: {result.stderr.strip()[-200:]}",
+                              py_objects=None, cs_objects=None,
+                              only_python=[], only_csharp=[], diffs=[])
+    try:
+        py_records = parse_tree(str(py_dir))
+        cs_records = parse_tree(str(cs_dir))
+    except ValueError as error:
+        return CaseResult(name=name, comparable=False, note=f"unparsable tree: {error}",
+                          py_objects=None, cs_objects=None,
+                          only_python=[], only_csharp=[], diffs=[])
+    return CaseResult(
+        name=name,
+        comparable=True,
+        note=None,
+        py_objects=len(py_records),
+        cs_objects=len(cs_records),
+        only_python=sorted(set(py_records) - set(cs_records)),
+        only_csharp=sorted(set(cs_records) - set(py_records)),
+        diffs=diff_trees(py_records, cs_records, deltas),
+    )
+
+
+def main(argv: list[str] | None = None, runner: Runner | None = None,
+         facts: dict | None = None) -> int:
+    """The parity_check CLI. Exit 0 = every case ran both tools (exit 0 each),
+    the file sets are equal, zero UNEXPECTED diffs; exit 1 otherwise, with the
+    case and the diff on stderr."""
+    parser = argparse.ArgumentParser(
+        prog="parity_check",
+        description="The differential parity harness: the Python 1.x oracle and the "
+                    "C# 2.0 product against the same fixture databases.",
+    )
+    parser.add_argument("--bin", default=str(DEFAULT_BIN), help="the fb-dump 2.0 binary")
+    parser.add_argument("--oracle", default=str(DEFAULT_ORACLE),
+                        help="the 1.x oracle clone (uv project; fb-dump runs from it)")
+    parser.add_argument("--dsn-livecheck", default="localhost/30550:livecheck")
+    parser.add_argument("--dsn-d1", default="localhost/30550:livecheck_d1")
+    parser.add_argument("--skip-d1", action="store_true", help="run the livecheck case only")
+    parser.add_argument("--user", default="SYSDBA")
+    parser.add_argument("--report", default=None,
+                        help="report file (default stdout; the runbook passes "
+                             "tools/parity/parity-<date>.txt)")
+    args = parser.parse_args(argv)
+
+    deltas = load_deltas(Path(__file__).resolve().parent / "deltas.toml")
+    runner = runner or _default_runner
+    facts = facts or _gather_facts(args.bin, args.oracle, runner)
+
+    names = ["livecheck"] if args.skip_d1 else ["livecheck", "livecheck_d1"]
+    dsns = {"livecheck": args.dsn_livecheck, "livecheck_d1": args.dsn_d1}
+    cases: list[CaseResult] = []
+    with tempfile.TemporaryDirectory(prefix="parity-") as workroot:
+        for name in names:
+            cases.append(_run_case(name, dsns[name], args, Path(workroot) / name,
+                                   deltas, runner))
+
+    report = write_report(cases, **facts)
+    if args.report:
+        Path(args.report).write_text(report, encoding="utf-8", newline="\n")
+    else:
+        sys.stdout.write(report)
+
+    code = harness_exit(cases)
+    if code != 0:
+        for case in cases:
+            if not case.comparable:
+                print(f"[PARITY] case {case.name}: not comparable ({case.note})",
+                      file=sys.stderr)
+            elif bad := case.unexpected():
+                print(f"[PARITY] case {case.name}: {len(bad)} unexpected diff(s)",
+                      file=sys.stderr)
+                for diff in bad:
+                    print(f"[PARITY] {diff.line()}", file=sys.stderr)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -6,11 +6,13 @@ splitter, classifies the statements into kinds, and reports every difference —
 each one either excused by a `deltas.toml` row that cites its document, or
 UNEXPECTED with a non-zero exit.
 
-**Status: in progress.** This task (Phase 5, Task 35) ships the core:
-`parity_check.py` — `split_statements` (the render rules in reverse), `classify`
-(the frozen kind table), and `parse_tree` (a dumped tree → per-object records).
-The deltas table and the differ arrive with Task 36; the live differential run
-and the full runbook with Task 37.
+**Status: in progress.** The core is landed (`parity_check.py` — `split_statements`
+(the render rules in reverse), `classify` (the frozen kind table), `parse_tree`
+(a dumped tree → per-object records), and with Task 36 the deltas table
+(`deltas.toml`, every row citing its document), the differ (`diff_trees` — a row
+excuses a pair of spellings, never an absence), the report writer and the
+`parity_check` CLI. The live differential run and the full runbook arrive with
+Task 37.
 
 Run the harness tests from the repo root:
 

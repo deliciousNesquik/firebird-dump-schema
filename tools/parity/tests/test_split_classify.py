@@ -263,6 +263,15 @@ def test_normalize_collapses_whitespace():
     )
 
 
+def test_normalize_canonicalizes_comma_spacing():
+    # 1.x joins segment lists with `,` (firebird-lib's ','.join, _quote_segments untouched when
+    # no quoting is needed), 2.0 with `, ` (Ddl/Constraints.cs Columns) — spelling, not semantics.
+    assert normalize("CREATE INDEX LC_IX ON LC_T (A,B)") == normalize("CREATE INDEX LC_IX ON LC_T (A, B)")
+    assert normalize("FOREIGN KEY (PARENT_CODE,PARENT_NAME) REFERENCES T (CODE,NAME)") == (
+        "FOREIGN KEY (PARENT_CODE, PARENT_NAME) REFERENCES T (CODE, NAME)"
+    )
+
+
 # ------------------------------------------------------------------ classify
 
 class DeltaRow:
@@ -485,12 +494,16 @@ def test_parse_tree_numbered_layout(tmp_path):
         ("role", "LC_ROLE1"),
         ("table", "MY TABLE"),
     }
-    assert records[("database", "DATABASE")] == ObjectRecord(
-        "database", "DATABASE", {"charset-note": 1, "set-dialect": 1}
-    )
-    assert records[("role", "LC_ROLE1")] == ObjectRecord(
-        "role", "LC_ROLE1", {"comment": 1, "create-role": 1}
-    )
+    assert records[("database", "DATABASE")].kinds == {
+        "charset-note": 1, "set-dialect": 1,
+    }
+    assert records[("database", "DATABASE")].statements == [
+        "-- DEFAULT CHARACTER SET: UTF8", "SET SQL DIALECT 3",
+    ]
+    assert records[("role", "LC_ROLE1")].kinds == {"comment": 1, "create-role": 1}
+    assert records[("role", "LC_ROLE1")].statements == [
+        "CREATE ROLE LC_ROLE1", "COMMENT ON ROLE LC_ROLE1 IS 'X'",
+    ]
     assert records[("table", "MY TABLE")].kinds == {"create-table": 1}
 
 
