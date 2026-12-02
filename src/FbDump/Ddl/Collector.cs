@@ -152,7 +152,12 @@ public static class Collector
         Renderer.Render(artifacts.OrderBy(artifact => artifact.Phase)
             .Select(artifact => new Statement(artifact.Sql, artifact.Psql)));
 
-    /// <summary>Every file of the tree, in walk order, as its path and its rendered content.</summary>
+    /// <summary>
+    /// Every file of the tree, in walk order, as its path and its rendered content. The context is the
+    /// tree's own: <c>Stubs</c> off (<see cref="DdlContext.For"/>'s default — the single script's run
+    /// builds a second, stubs-on context for <see cref="Script"/>), for a tree keeps one definition
+    /// per routine.
+    /// </summary>
     /// <exception cref="CollectorException">Two objects' file paths differ in case only.</exception>
     public static IReadOnlyList<(string Path, string Content)> Collect(CatalogSnapshot snapshot, DdlContext ctx)
     {

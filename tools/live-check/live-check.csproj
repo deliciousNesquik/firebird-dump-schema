@@ -18,7 +18,8 @@
 
   <!--
     NativeAOT compiler pack, pinned past the NU1903 vulnerability gate exactly as FbDump.csproj pins it
-    (10.0.9 fails restore with TreatWarningsAsErrors; 10.0.15 is the patched one the SDK ships).
+    (10.0.9, GHSA-p3jp-9v83-76w9, fails restore with TreatWarningsAsErrors; 10.0.14 is the first
+    patched version and 10.0.15 the one SDK 10.0.404 ships).
   -->
   <ItemGroup>
     <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler" ILCompilerPackVersion="10.0.15" />

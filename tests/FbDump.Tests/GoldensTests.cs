@@ -115,8 +115,9 @@ public class GoldensTests
                 Assert.Contains("SET SQL DIALECT", Script);
                 continue;
             }
-            var create = content.Split('\n').First(line => line.StartsWith("CREATE", StringComparison.Ordinal)
-                || line.StartsWith("RECREATE", StringComparison.Ordinal) || line.StartsWith("DECLARE", StringComparison.Ordinal));
+            var create = content.Split('\n').FirstOrDefault(line => line.StartsWith("CREATE", StringComparison.Ordinal)
+                || line.StartsWith("RECREATE", StringComparison.Ordinal) || line.StartsWith("DECLARE", StringComparison.Ordinal))
+                ?? throw new InvalidOperationException($"golden file \"{path}\" has no CREATE, RECREATE or DECLARE line to match the script's");
             Assert.Contains(Path.GetFileNameWithoutExtension(path), create);
             Assert.Contains(create, Script);
         }
@@ -127,9 +128,10 @@ public class GoldensTests
     {
         // The S0 gaps the seed was extended for: a trigger on a view, self-referencing and circular
         // foreign keys, a user's blob subtype, the user collation on a column, the engine's role held —
-        // and the character set's altered default, which nothing else would exercise (the gate's gap:
-        // without the alter the Phase.CharacterSet statements apply nowhere and an unaltered database
-        // never fires the collate-omission rule).
+        // and the character set's altered default — the one thing the omission branch cannot exercise
+        // (the gate's gap: a set whose default is its own name is written no COLLATE clause for either
+        // reason, so only an alter that moves the default makes the "default ≠ own name" branch mean
+        // anything).
         Assert.Contains("CREATE OR ALTER TRIGGER LC_TRG_VIEW ACTIVE BEFORE INSERT ON LC_V_PARENT", Tree);
         Assert.Contains("ALTER TABLE LC_SELF ADD CONSTRAINT LC_FK_SELF FOREIGN KEY (PARENT_ID) REFERENCES LC_SELF (ID) ON DELETE SET NULL ON UPDATE NO ACTION", Tree);
         Assert.Contains("ALTER TABLE LC_CIRC_A ADD CONSTRAINT LC_FK_A FOREIGN KEY (B_ID) REFERENCES LC_CIRC_B (ID) ON DELETE NO ACTION ON UPDATE SET DEFAULT", Tree);

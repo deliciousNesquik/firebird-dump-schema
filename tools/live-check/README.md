@@ -30,7 +30,7 @@ bash <tmp>/opencode/spike-fb/setup-private-server.sh
 ```
 
 (Or re-run the script body by hand: it copies `firebird.msg`, `plugins`, `intl`, `tzdata`, `lib`
-from the framework into the root and writes the two config files. It does not write the two
+from the framework into the root and writes the two config files. It does not write the three
 `livecheck` aliases — add them by hand from the table above.) The security database is then
 incomplete until `CREATE USER SYSDBA PASSWORD 'masterkey'` is run against it.
 
@@ -118,6 +118,11 @@ ISC_PASSWORD=masterkey dotnet run --project tools/live-check -- 'localhost/30550
 diff tests/Fixtures/goldens/livecheck.script.sql $T/dump1.sql    # no output: byte-identical
 diff tests/Fixtures/goldens/livecheck.tree.txt  $T/dump1.tree    # no output: byte-identical
 
+# When a diff is a reviewed change and the review sanctioned the bytes, the goldens are regenerated
+# from the very dump that was diffed — never from another run:
+#   cp $T/dump1.sql  tests/Fixtures/goldens/livecheck.script.sql
+#   cp $T/dump1.tree tests/Fixtures/goldens/livecheck.tree.txt
+
 # a fresh empty database, the script applied. The target is removed first — CREATE DATABASE refuses
 # an existing file — and -ch UTF8 or the Cyrillic comments go in as '?'
 rm -f "$ROOT/db/t24-roundtrip.fdb"
@@ -132,6 +137,8 @@ ISC_PASSWORD=masterkey dotnet run --project tools/live-check -- "localhost/30550
   --artifacts $T/dump2.artifacts --script $T/dump2.sql
 diff $T/dump1.artifacts $T/dump2.artifacts      # no output: the artifact lists are equal
 diff $T/dump1.sql $T/dump2.sql                  # no output: so are the scripts
+# (No --tree for the re-dump: the tree is a pure function of the same records the artifacts are,
+# so the artifact lists' equality carries the tree's with it.)
 ```
 
 At the last run (Task 24 fix round): apply exit 0, **0 SQLSTATE lines** (`-b` on, so the exit code

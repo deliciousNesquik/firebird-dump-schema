@@ -789,10 +789,10 @@ public class ViewsPackagesTriggersTests : IDisposable
     public void The_seed_database_s_triggers_are_written_as_these_artifacts()
     {
         // Every trigger of tools/live-check/seed.sql, LC_TRG_VIEW (a trigger on a view) among them: the
-        // types are what the engine wrote for them — LC_TRG_UIOU was declared BEFORE UPDATE OR INSERT, stored 11 — the sources are the catalog's
-        // bytes (sources-cs), and the engine took this very list back and stored what the seed's own
-        // statements stored, trigger for trigger (a catalog built from the seed beside one built from
-        // this output, compared in the engine, 5.0.3).
+        // types are what the engine wrote for them — LC_TRG_UIOU was declared BEFORE UPDATE OR INSERT,
+        // stored 11 — the sources are the catalog's bytes (sources-cs), and the engine took this very
+        // list back and stored what the seed's own statements stored, trigger for trigger (a catalog
+        // built from the seed beside one built from this output, compared in the engine, 5.0.3).
         const string nothing = "AS\nBEGIN\n    /* nothing */\nEND";
         TriggerRecord[] triggers =
         [

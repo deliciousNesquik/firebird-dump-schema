@@ -342,10 +342,11 @@ public class TablesTests : IDisposable
     {
         // The seed's gate case (tools/live-check/seed.sql): ALTER CHARACTER SET WIN1251 SET DEFAULT
         // COLLATION PXW_CYRL stands before any type of the set, so a column its declaration left
-        // without a COLLATE — the catalog keeps none in the column's RDB$COLLATION_ID — spells none:
-        // the alter is what gives the applied column PXW_CYRL, the same statement the seed made. A
-        // declared PXW_CYRL is then the default's own name and says nothing either; the binary one
-        // (number 0, spelled by the set's name) is no longer the default and must say so.
+        // without a COLLATE — the column's RDB$COLLATION_ID keeps the set's default collation's number,
+        // not NULL — spells none: the alter is what gives the applied column PXW_CYRL, the same
+        // statement the seed made. A declared PXW_CYRL is then the default's own name and says nothing
+        // either; the binary one (number 0, spelled by the set's name) is no longer the default and
+        // must say so.
         var altered = new CharacterSetRecord("WIN1251", 52, "PXW_CYRL", 1, "SYSDBA", null, 1);
         var bare = Table(Col("CYR", Type(37, 0, 20, 0, characters: 10, charset: 52)));
         Assert.Equal([In(Path, "CREATE TABLE T (\n  CYR VARCHAR(10) CHARACTER SET WIN1251\n)", Phase.Table)],
