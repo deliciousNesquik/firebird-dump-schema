@@ -211,7 +211,7 @@ export ISC_PASSWORD=masterkey; DSN='localhost/30550:livecheck'
 dotnet publish src/FbDump -r osx-arm64 -p:PublishAot=true          # exit 0, no diagnostic line
 BIN=$PWD/src/FbDump/bin/Release/net10.0/osx-arm64/publish/fb-dump
 # 1. the script = the committed golden, bytes
-$BIN -d $DSN -u SYSDBA -q > $T/script.sql 2> $T/script.err; echo "exit $?"; wc -c $T/script.err   # 0, then 0 bytes: no warning on the fixture
+$BIN -d $DSN -u SYSDBA -q > $T/script.sql 2> $T/script.err; echo "exit $?"; wc -c $T/script.err   # 0; 0 bytes — under -q that proves no ERROR, not no warning (warnings are Normal-level); the no-skip proof is the exit 0 itself (a skip exits 3)
 cmp $T/script.sql tests/Fixtures/goldens/livecheck.script.sql        # no output
 # 2. the tree = the committed tree golden's files (+ the manifest)
 rm -rf $T/tree $T/golden; mkdir -p $T/golden
@@ -254,6 +254,8 @@ for mode in "-nodbtriggers" ""; do
 done
 # 8. the fallback charset through the product
 rm -rf $T/cs; $BIN -d localhost/30550:spike_charset -u SYSDBA --charset WIN1251 --fallback-charset UTF8 -o $T/cs; echo "exit $?"   # 0, two [WARNING] collection lines
+# the AGENTS.md sweep: no "not implemented" in the sources — bin/obj are build output, not sources
+grep -rn --exclude-dir=bin --exclude-dir=obj "not implemented" src tests; echo "grep exit: $?"   # 1
 ```
 
 At the last run (2026-12-02, HEAD 624442c's product): every step at its expected line — the
@@ -264,6 +266,12 @@ both round-trip modes applying with exit 0 and 0 SQLSTATE lines to re-dumps equa
 and the fallback charset writing its tree with the two `[WARNING]` collection lines (tables,
 triggers). The fixture's residual is the DDL-trigger shape, and it is harmless: the plain apply
 fires the same 76 ON-TRANSACTION-START events the user doc describes and still dumps equal.
+
+Reading the evidence: step 1's `-q` stderr proves no ERROR, not no warning — warnings and Info are
+Normal-level and `-q` hides them, so the no-skip proof is the exit 0 itself (a skipped object exits
+3) — and the AGENTS.md sweep's grep carries `--exclude-dir=bin --exclude-dir=obj` to stay
+source-only (the recorded run ran without them and found nothing anyway). The recorded outputs
+stand as observed.
 
 
 `live-check` takes what fb-dump takes — `--user`, `--role`, `--charset`, `--fallback-charset`,
