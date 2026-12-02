@@ -440,15 +440,22 @@ public class CliDumpTests : IDisposable
         using var dir = new TempDirectory();
         var out_ = dir.File("tree");
         Assert.Equal(ExitCode.Success, Run("-o", out_).Code);
-        var before = Directory.GetFileSystemEntries(dir.Path, "*", SearchOption.AllDirectories)
-            .Order(StringComparer.Ordinal).ToArray();
+        // Every entry, bytes included: a rewrite that produced the same bytes through a temporary
+        // would pass a name-only proof — the bytes, and the directories with them, are the proof.
+        string[] Snapshot() => Directory
+            .EnumerateFiles(dir.Path, "*", SearchOption.AllDirectories)
+            .Select(entry => Path.GetRelativePath(dir.Path, entry) + ":" + Convert.ToHexString(File.ReadAllBytes(entry)))
+            .Concat(Directory.EnumerateDirectories(dir.Path, "*", SearchOption.AllDirectories)
+                .Select(entry => Path.GetRelativePath(dir.Path, entry)))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        var before = Snapshot();
 
         var r = Run("T", "-o", out_);
 
         Assert.Equal(ExitCode.Success, r.Code);
         // Not one entry appeared, changed, or went: no staging beside the tree, no rewrite inside it.
-        Assert.Equal(before, Directory.GetFileSystemEntries(dir.Path, "*", SearchOption.AllDirectories)
-            .Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(before, Snapshot());
     }
 
     [Fact]
@@ -457,6 +464,7 @@ public class CliDumpTests : IDisposable
         using var dir = new TempDirectory();
         var out_ = dir.File("tree");
         Assert.Equal(ExitCode.Success, Run("-o", out_).Code);
+        var entries = Tree(out_);
         File.AppendAllText(Path.Combine(out_, "07_TABLES/T.sql"), "/* edit */\n");
         var database = Path.Combine(out_, "DATABASE.sql");
         var role = Path.Combine(out_, "01_ROLES/R.sql");
@@ -473,7 +481,9 @@ public class CliDumpTests : IDisposable
         Assert.Equal(ExitCode.Success, r.Code);
         Assert.Equal(Connecting + Reading
             + $"[INFO] Done: 1 file(s) written to {out_}, 0 unchanged; 1 object(s), 0 skipped, 0 not found\n", r.Err);
-        // The edit is gone: the file is the full dump's bytes again — and only that file changed.
+        // The edit is gone: the file is the full dump's bytes again — and only that file changed:
+        // the tree's entry set is the one the first dump left (a temp beside T.sql would show here).
+        Assert.Equal(entries, Tree(out_));
         Assert.Equal(Encoding.UTF8.GetBytes(TableFile), File.ReadAllBytes(Path.Combine(out_, "07_TABLES/T.sql")));
         Assert.Equal(Encoding.UTF8.GetBytes(DatabaseFile), File.ReadAllBytes(database));
         Assert.Equal(Encoding.UTF8.GetBytes(RoleFile), File.ReadAllBytes(role));
@@ -680,7 +690,7 @@ public class CliDumpTests : IDisposable
             + "file paths compare case-insensitively (ADR-0002)\n", r.Err);
     }
 
-    // ---- a write that fails mid-swap: the matrix's weakest row, at the CLI ----
+    // ---- a write that fails mid-swap: the matrix's weakest row ----
 
     [Fact]
     public void A_write_that_fails_mid_swap_exits_1_and_leaves_the_old_tree_and_no_staging()
@@ -707,7 +717,7 @@ public class CliDumpTests : IDisposable
             var r = Run("-o", out_);
             Assert.Equal(ExitCode.Infrastructure, r.Code);
             Assert.Equal("", r.Out);
-            Assert.EndsWith("[ERROR] IOException: the second rename failed\n", r.Err);
+            Assert.Equal(Connecting + Reading + "[ERROR] IOException: the second rename failed\n", r.Err);
         }
         finally
         {
