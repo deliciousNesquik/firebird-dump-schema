@@ -242,7 +242,7 @@ docs/adr/0002-no-parity-canonical-csharp.md."""
 
 [[delta]]
 id = "function-sql-security"
-python = '^CREATE (?:OR ALTER )?FUNCTION (\S+) \((.+)\) RETURNS (.+) AS (.+)$'
+python = '^CREATE (?:OR ALTER )?FUNCTION (\S+) \((.+)\) RETURNS (.+?) AS (.+)$'
 csharp = '^CREATE (?:OR ALTER )?FUNCTION (\S+) \((.+)\) RETURNS (.+?)(?: SQL SECURITY (?:DEFINER|INVOKER))? AS (.+)$'
 kind = "create-function"
 reason = """SQL SECURITY on a function: as the procedure's — 2.0 spells the clause a declaration

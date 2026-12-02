@@ -424,6 +424,20 @@ def test_the_external_trigger_pair_is_excused_by_its_own_stub_row():
     assert excusing.kind == "stub-external"
 
 
+def test_a_cast_in_a_function_body_does_not_fool_the_function_row():
+    # The function row's python RETURNS capture is lazy, like the csharp side's:
+    # a CAST's ` AS ` in the body is not the body's start. The old greedy capture
+    # split the python statement at the CAST, the captures disagreed and the pair
+    # went UNEXPECTED — a loud false alarm for a body both tools spell alike.
+    deltas = load_deltas(DELTAStoml)
+    py = ("CREATE OR ALTER FUNCTION LC_FN_CAST (A INTEGER) RETURNS VARCHAR(10) "
+          "AS BEGIN RETURN CAST(A AS VARCHAR(10)); END")
+    cs = ("CREATE OR ALTER FUNCTION LC_FN_CAST (A INTEGER) RETURNS VARCHAR(10) "
+          "SQL SECURITY INVOKER AS BEGIN RETURN CAST(A AS VARCHAR(10)); END")
+    excusing = delta_excuses(deltas, normalize(py), normalize(cs), "create-function")
+    assert excusing is not None and excusing.id == "function-sql-security"
+
+
 def test_a_row_whose_kind_is_not_the_pairs_bucket_excuses_nothing():
     # The kind gate: delta_excuses is told the pair's bucket, and a row whose
     # kind names another bucket is skipped even when both its regexes match —

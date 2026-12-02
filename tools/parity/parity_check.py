@@ -250,15 +250,22 @@ def _paren_unpad(match: "re.Match[str]") -> str:
 # 1.x spells a routine parameter's default `= v` (firebird-lib, RDB$DEFAULT_SOURCE's
 # `=` form), 2.0 `DEFAULT v` (Routines.cs:330). The fold spells both `DEFAULT v`;
 # `= :var` is spared — a default can never reference a variable, so the `= :`
-# comparisons of a body are left exactly as both tools wrote them.
+# comparisons of a body are left exactly as both tools wrote them. The pattern has
+# no head/body boundary: every ` = ` outside literals folds, a body's `B = 'X'`
+# comparison included. Bodies spell `=` in both tools, so pairing is unaffected —
+# but a reported line's `DEFAULT` may be either tool's `=` or its `DEFAULT`: the
+# normalized spelling is the parity spelling, neither tool's.
 _FOLD_PARAM_DEFAULT = re.compile(r" = (?!:)")
-# 1.x omits an array dimension's lower bound when it is the engine's default 1
-# (`INTEGER[3, 0:4]`, `[10]`) and puts no blank before the bracket; 2.0 spells both
-# bounds always (`INTEGER [1:3, 0:4]`, TypeSpeller.cs:245) after a blank. Both fold
-# to the spelled-bounds form: ` [1:N`-style bounds pass untouched, `[0:4]` keeps its 0.
+# 1.x omits an array dimension's lower bound when it is the engine's default 1 —
+# on every dimension (`INTEGER[3, 4]`) — and puts no blank before the bracket; 2.0
+# spells both bounds of every dimension always (`INTEGER [1:3, 1:4]`,
+# TypeSpeller.cs:245) after a blank. The bounds fold carries a bare number at the
+# opening bracket or directly after the `, ` separator to the spelled `1:N` form;
+# a spelled bound has `:` where the bare digits end and never matches, so `[0:4]`
+# keeps its 0. Brackets are array syntax alone in these statements — the only
+# digits the fold can touch sit in a dimension list.
 _FOLD_ARRAY_SPACE = re.compile(r"(?<=\S) (?=\[)")
-_FOLD_ARRAY_LOWER = re.compile(r"\[(\d+),")
-_FOLD_ARRAY_UPPER = re.compile(r"\[(\d+)\]")
+_FOLD_ARRAY_BOUNDS = re.compile(r"\[(\d+)(?=[,\]])|(?<=, )(\d+)(?=[,\]])")
 # BLOB spellings: 1.x writes the text subtype as the keyword (`SUB_TYPE TEXT`,
 # firebird-lib) where 2.0 writes the number (`SUB_TYPE 1`, TypeSpeller.cs); 1.x names
 # the binary subtype explicitly and spells the default segment size (`SUB_TYPE BINARY
@@ -279,11 +286,20 @@ _FOLD_CHARSET_DEFAULT = re.compile(r"CHARACTER SET UTF8 (?=(?:NOT NULL )?COLLATE
 # engine's default start, under truthiness) and never spells the implicit NOT NULL;
 # 2.0 omits the default start (Tables.cs:23 — "(START WITH n)" when the engine kept
 # a start that is not its default) and spells the NOT NULL every identity column
-# carries. Each side's extra clause folds away; a start that is not 1 or 100-scale
-# games — `(START WITH 100)` — is untouched, and START WITH 0 keeps the sequence
-# fold's handling.
-_FOLD_IDENTITY_START_ONE = re.compile(r" \(START WITH 1\)")
+# carries. The start fold is anchored to AS IDENTITY — a sequence's RESTART
+# (START WITH 1) is not an identity clause and keeps its words — and each side's
+# extra clause folds away; a start that is not 1 or 100-scale games —
+# `(START WITH 100)` — is untouched, and START WITH 0 keeps the sequence fold's
+# handling.
+_FOLD_IDENTITY_START_ONE = re.compile(r"(?<=AS IDENTITY) \(START WITH 1\)")
 _FOLD_IDENTITY_NOT_NULL = re.compile(r"( AS IDENTITY(?: \(START WITH \d+\))?) NOT NULL")
+
+
+def _array_bounds(match: "re.Match[str]") -> str:
+    """The array bounds fold's replacement: the matched bare number — first or
+    later dimension — gains the spelled `1:` lower bound. The first alternative
+    consumed the opening bracket, so it comes back."""
+    return f"[1:{match.group(1)}" if match.group(1) is not None else f"1:{match.group(2)}"
 
 
 def _canon_events(match: re.Match[str]) -> str:
@@ -403,8 +419,10 @@ def normalize(statement: str) -> str:
     The folds the first live run (2026-12-02) added — each outside string literals,
     sources cited at the regexes above: a routine signature's paren padding (1.x
     pads `( A, B )`, 2.0 does not); a parameter default's `=` spelling (1.x) folded
-    to `DEFAULT` (2.0), sparing `= :var` so a body's comparisons survive verbatim;
-    an array dimension's omitted lower bound 1 and missing pre-bracket blank (1.x)
+    to `DEFAULT` (2.0), sparing `= :var` — and, having no head/body boundary, folding
+    a body's `B = 'x'` too: bodies spell `=` in both tools, so pairing is unaffected,
+    but a reported line's DEFAULT may be either tool's spelling; an array dimension's
+    omitted lower bound 1 on every dimension and the missing pre-bracket blank (1.x)
     folded to 2.0's always-spelled `[1:N` bounds; the BLOB subtype keyword TEXT (1.x)
     folded to the number 1 (2.0), the explicit binary subtype and the default
     SEGMENT SIZE 80 (1.x) folded to 2.0's omission of the defaults; the database
@@ -427,8 +445,7 @@ def normalize(statement: str) -> str:
     text = _sub_outside_literals(text, _FOLD_PAREN_SPACING, _paren_unpad)
     text = _sub_outside_literals(text, _FOLD_PARAM_DEFAULT, " DEFAULT ")
     text = _sub_outside_literals(text, _FOLD_ARRAY_SPACE, "")
-    text = _sub_outside_literals(text, _FOLD_ARRAY_LOWER, r"[1:\1,")
-    text = _sub_outside_literals(text, _FOLD_ARRAY_UPPER, r"[1:\1]")
+    text = _sub_outside_literals(text, _FOLD_ARRAY_BOUNDS, _array_bounds)
     text = _sub_outside_literals(text, _FOLD_SUBTYPE_TEXT, "SUB_TYPE 1")
     text = _sub_outside_literals(text, _FOLD_SUBTYPE_BINARY, "")
     text = _sub_outside_literals(text, _FOLD_SEGMENT_DEFAULT, "")
