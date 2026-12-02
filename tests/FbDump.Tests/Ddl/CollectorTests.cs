@@ -129,6 +129,22 @@ public class CollectorTests : IDisposable
 
     // ---- the walk ----
 
+    // One object of every category, the snapshot's lists deliberately not in canonical order.
+    static CatalogSnapshot OneOfEverything() => Snapshot(
+        triggers: [Trigger()],
+        procedures: [Procedure()],
+        tables: [Table("T", Col("ID"))],
+        views: [View()],
+        packages: [Package()],
+        functions: [Function()],
+        indices: [Index()],
+        domains: [Domain("D")],
+        exceptions: [Exception("E")],
+        generators: [Generator("G")],
+        udfs: [Udf()],
+        collations: [Collation()],
+        roles: [Role("R")]);
+
     // The single script: the run's other view — the artifacts sorted by phase, the stubs of the
     // script's own context on — rendered as one document. It is what the harness's --script writes
     // and what the writer of Phase 4 will.
@@ -147,21 +163,7 @@ public class CollectorTests : IDisposable
     [Fact]
     public void The_snapshot_is_walked_in_canonical_category_order_and_the_preamble_leads()
     {
-        // One object of every category, the snapshot's lists deliberately not in canonical order.
-        var snapshot = Snapshot(
-            triggers: [Trigger()],
-            procedures: [Procedure()],
-            tables: [Table("T", Col("ID"))],
-            views: [View()],
-            packages: [Package()],
-            functions: [Function()],
-            indices: [Index()],
-            domains: [Domain("D")],
-            exceptions: [Exception("E")],
-            generators: [Generator("G")],
-            udfs: [Udf()],
-            collations: [Collation()],
-            roles: [Role("R")]);
+        var snapshot = OneOfEverything();
         Assert.Equal(
         [
             "DATABASE.sql",
@@ -350,20 +352,7 @@ public class CollectorTests : IDisposable
     {
         // One object of every category, under the flat preset: no directories, "{name}.{type}.sql" —
         // and the canonical walk order keeps leading.
-        var snapshot = Snapshot(
-            triggers: [Trigger()],
-            procedures: [Procedure()],
-            tables: [Table("T", Col("ID"))],
-            views: [View()],
-            packages: [Package()],
-            functions: [Function()],
-            indices: [Index()],
-            domains: [Domain("D")],
-            exceptions: [Exception("E")],
-            generators: [Generator("G")],
-            udfs: [Udf()],
-            collations: [Collation()],
-            roles: [Role("R")]);
+        var snapshot = OneOfEverything();
         Assert.Equal(
         [
             "DATABASE.sql",

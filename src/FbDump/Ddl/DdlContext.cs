@@ -2,10 +2,10 @@ namespace FbDump;
 
 /// <summary>
 /// What a generator needs about the run beyond the record it is given: the privileges — through one
-/// <see cref="GrantIndex"/> — the keyword test every identifier is quoted by, the database's owner, and
-/// the character sets and collations that resolve the ids the types and the collation statements carry.
-/// Built once per run from the snapshot; a generator reads nothing else, so the DDL is a pure function
-/// of records and this.
+/// <see cref="GrantIndex"/> — the keyword test every identifier is quoted by, the database's owner, the
+/// layout the file paths come from, and the character sets and collations that resolve the ids the
+/// types and the collation statements carry. Built once per run from the snapshot; a generator reads
+/// nothing else, so the DDL is a pure function of records and this.
 /// </summary>
 /// <param name="privileges">Every row of <c>RDB$USER_PRIVILEGES</c>, as <see cref="PrivilegeRow"/>s.</param>
 /// <param name="isKeyword">Tells a keyword; null when every plain name is taken as it is (<see cref="Ident.Quote"/>).</param>
@@ -44,12 +44,16 @@ public sealed class DdlContext(
 
     GrantIndex? grants;
 
+    // The numbered layout, the one a run gets when it says none: one copy for both paths that hand it
+    // out, so they cannot drift apart.
+    static readonly Layout Default = Layout.Preset(Layout.DefaultPreset);
+
     /// <summary>
     /// The layout the paths of this run come from — numbered unless the run says otherwise; the tree's
     /// manifest records the same one. Every generator reads its paths through it, so the two views of a
     /// run — the script and the tree — cannot disagree about where a statement belongs.
     /// </summary>
-    public Layout Layout { get; init; } = Layout.Preset(Layout.DefaultPreset);
+    public Layout Layout { get; init; } = Default;
 
     /// <summary>Tells a keyword; null when every plain name is taken as it is. Handed to <see cref="Ident.Quote"/> and <see cref="GrantRenderer.RenderGrants"/>.</summary>
     public Func<string, bool>? IsKeyword => isKeyword;
@@ -111,5 +115,5 @@ public sealed class DdlContext(
     public static DdlContext For(CatalogSnapshot snapshot, Func<string, bool>? isKeyword, bool stubs = false, Layout? layout = null) =>
         new(snapshot.Privileges, isKeyword, snapshot.DatabaseInfo.OwnerName, snapshot.CharacterSets, snapshot.Collations,
             snapshot.DatabaseInfo.DefaultCharsetName, stubs)
-        { Layout = layout ?? Layout.Preset(Layout.DefaultPreset) };
+        { Layout = layout ?? Default };
 }

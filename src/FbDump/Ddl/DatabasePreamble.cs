@@ -3,8 +3,8 @@ using System.Globalization;
 namespace FbDump;
 
 /// <summary>
-/// The database's own file — the run's layout's database file, <see cref="LayoutDefaults.DatabaseFile"/>
-/// by name, the one file every dump has: <c>SET SQL DIALECT</c> and the default character set as a comment line, the database's
+/// The database's own file — named <c>DATABASE.sql</c> by default (<see cref="LayoutDefaults.DatabaseFile"/>),
+/// the one file every dump has: <c>SET SQL DIALECT</c> and the default character set as a comment line, the database's
 /// own comment, then every character set's default-collation alter and comment (<see
 /// cref="SimpleCategories.CharacterSet"/> over all of the snapshot's sets — an alter is what makes a
 /// column's <c>COLLATE</c> resolvable again on a fresh database), and last the privileges that belong to no
