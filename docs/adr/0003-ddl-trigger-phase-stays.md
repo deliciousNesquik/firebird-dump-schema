@@ -12,7 +12,7 @@ The engine does not fire DDL triggers for those. `doc/sql.extensions/README.ddl_
 
 A database trigger fires on its own event — connect, disconnect, transaction start — from the moment it exists. That is its nature, in the original database exactly as after a restore: the peers fired it when they were created there too. The script neither can nor should suppress that.
 
-The same README names the operator's switch: "the parameters -nodbtriggers (GBAK and ISQL) and -T (NBACKUP) also works for them … only by database owner and SYSDBA" — apply with `isql -nodbtriggers` and no database trigger fires at all.
+The same README names the operator's switch: "the parameters -nodbtriggers (GBAK and ISQL) and -T (NBACKUP) also works for them", and adds: "These parameters could only be used by database owner and SYSDBA". Apply with `isql -nodbtriggers` and no database trigger fires at all.
 
 ## Decision
 
@@ -21,8 +21,8 @@ Keep the frozen phase order (ADR-0002): phase 19 stays where it is. No reorderin
 ## Options considered
 
 1. **Move the DDL/database triggers after the grants.** Breaks `COMMENT ON TRIGGER`: the comment on a DDL or database trigger would precede its definition, and the engine refuses a comment on an object that does not exist yet. And it fixes nothing — the tail already fires nothing, and within the moved phase the ordinal order still puts the earlier triggers ahead of their peers, so the residual is unchanged.
-2. **A new phase for the DDL triggers' comments**, keeping the definitions at 19. The same residual remains — the peers still follow one another within the phase. It is a change to the frozen phase contract for no effect.
-3. **Create the triggers `INACTIVE`, `ALTER TRIGGER … ACTIVE` at the end.** Activation is itself DDL: each `ALTER TRIGGER … ACTIVE` fires the already-active peers created before it — the residual is moved, not removed. The dumped text also stops being the schema's stored definition, so a re-dump of the restored database would differ; and the house rule (AGENTS.md) forbids the `INACTIVE` workaround.
+2. **Option 1's move, plus a trailing comment phase for the triggers.** The DDL and database triggers move after the grants, and a new final phase carries their `COMMENT ON` statements, so `COMMENT ON TRIGGER` still follows its definition. It does not help: within the moved phase the ordinal order still puts the earlier triggers ahead of their peers, so the residual is unchanged — a change to the frozen phase contract for no effect.
+3. **Create the triggers `INACTIVE`, `ALTER TRIGGER … ACTIVE` at the end.** Activation is itself DDL: each `ALTER TRIGGER … ACTIVE` fires the already-active peers created before it — the residual is moved, not removed. The script also stops being the schema's own text: it carries a `CREATE TRIGGER … INACTIVE` the engine never stored plus an `ALTER TRIGGER … ACTIVE` fix-up — a re-dump of the restored database equals the dump, but what was dumped is no longer what the schema has stored. And the workaround is ruled out at the decision above.
 4. **The operator's tool: `isql -nodbtriggers`.** The engine's own switch, available to the database owner and SYSDBA. Not a change to the script — the residual stays, and the documentation states the switch.
 
 ## Consequences
@@ -30,7 +30,7 @@ Keep the frozen phase order (ADR-0002): phase 19 stays where it is. No reorderin
 ### Positive
 
 - The script is unchanged: the goldens do not move, and nothing already documented about the apply order shifts.
-- The dumped text stays the schema's own — what a restore builds is what the engine has stored, and the apply's trigger firings mirror the original database's own history.
+- The dumped text stays the schema's own — what a restore builds is what the engine has stored. Where a DDL trigger was created before its peers, the apply's firings mirror the original database's own history; the catalog keeps no creation order, and the fixture's `LC_TRG_ANY_DDL` was created last in the seed — it fired on none of its peers there, and fires on four after a restore.
 
 ### Negative
 
