@@ -29,7 +29,10 @@ public static class LayoutLoader
         }
         if (!File.Exists(spec))
         {
-            throw new LayoutException($"layout {Layout.Quote(spec)} is neither a preset ({Layout.PresetNames}) nor an existing file");
+            // A refusal is a message, not layout TOML: the spec is spelled as the user typed it.
+            // Quote is the TOML-string escaper — right when writing layout content, wrong here,
+            // where it doubled every backslash of a Windows path.
+            throw new LayoutException($"layout \"{spec}\" is neither a preset ({Layout.PresetNames}) nor an existing file");
         }
         return FromToml(ReadText(spec), spec);
     }

@@ -772,6 +772,16 @@ public class LayoutTomlTests
     }
 
     [Fact]
+    public void Load_refusal_spells_the_spec_as_given()
+    {
+        // The refusal is a message, not layout TOML: the spec is spelled verbatim, no TOML
+        // escaping. A backslashed spec (a Windows path, or a legal Unix file name — it need not
+        // exist for the refusal) must read with single separators.
+        Assert.Equal("layout \"no\\such.toml\" is neither a preset (numbered, plain, flat) nor an existing file",
+            Assert.Throws<LayoutException>(() => LayoutLoader.Load("no\\such.toml")).Message);
+    }
+
+    [Fact]
     public void Load_reads_a_toml_file()
     {
         using var dir = new TempDirectory();
