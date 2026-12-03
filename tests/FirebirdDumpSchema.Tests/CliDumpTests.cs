@@ -44,12 +44,15 @@ public class CliDumpTests : IDisposable
         log.Dispose();
     }
 
-    // Everything the tree holds, as the paths the tree spells them: files and directories, ordinal.
+    // Everything the tree holds, as the artifact paths the contract spells them: files and
+    // directories, ordinal. The walk normalizes the separator — the artifact paths Layout and
+    // Artifact spell are POSIX; the file system's own separator is the platform's business and
+    // must not reach the assertion.
     static string[] Tree(string outDir) => Directory
         .EnumerateFiles(outDir, "*", SearchOption.AllDirectories)
-        .Select(entry => Path.GetRelativePath(outDir, entry))
+        .Select(entry => Path.GetRelativePath(outDir, entry).Replace('\\', '/'))
         .Concat(Directory.EnumerateDirectories(outDir, "*", SearchOption.AllDirectories)
-            .Select(entry => Path.GetRelativePath(outDir, entry)))
+            .Select(entry => Path.GetRelativePath(outDir, entry).Replace('\\', '/')))
         .Order(StringComparer.Ordinal)
         .ToArray();
 
