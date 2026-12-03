@@ -488,7 +488,3 @@ $RECYCLE.BIN/
 .superpowers/
 
 # Test fixtures live in tests/Fixtures/ and are tracked on purpose. Never add a rule that matches them.
-
-# The Astro docs site (docs/): build output and generated types. node_modules/ is already ignored above.
-docs/dist/
-docs/.astro/

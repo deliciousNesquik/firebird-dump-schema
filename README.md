@@ -9,7 +9,7 @@
 
 ## Overview
 
-- **Native and self-contained** — .NET 10 published with NativeAOT: one static executable per OS (`linux-x64`, `osx-arm64`, `win-x64`), no .NET runtime to install and no Firebird client library on the machine — the wire protocol is managed (`FirebirdSql.Data.FirebirdClient`).
+- **Native and self-contained** — .NET 10 published with NativeAOT: a single-file native executable per OS (`linux-x64`, `osx-arm64`, `win-x64`), no .NET runtime to install and no Firebird client library on the machine — the wire protocol is managed (`FirebirdSql.Data.FirebirdClient`).
 - **Two artifacts from one command** — without `--out`, the whole schema as one script whose statement order applies against an empty database; with `--out`, a tree of one `.sql` file per object plus a `.fb-dump.toml` manifest — for reading, diffing, keeping in git and targeted refreshes.
 - **Safe by construction** — every transaction is read-only and NO WAIT; a full dump is all-or-nothing unless `--allow-partial` says otherwise; the same database dumps to the same bytes, every time.
 - **Replaces the Python 1.x tool outright** — the same command surface, modes, exit codes, layout presets and manifest format. The output is canonical — deterministic and self-consistent across 2.0 runs — not byte-identical to 1.x ([ADR-0002](docs/adr/0002-no-parity-canonical-csharp.md)). Trees written by 1.x stay readable: the first 2.0 dump of an existing 1.x tree is a one-time full diff.
@@ -24,9 +24,11 @@ Prebuilt per-RID zips are on the [**Releases**](https://github.com/deliciousNesq
 
 | File | Platform |
 | :--- | :--- |
-| `fb-dump-2.0.0-linux-x64.zip` | Linux x64 |
-| `fb-dump-2.0.0-osx-arm64.zip` | macOS Apple Silicon |
-| `fb-dump-2.0.0-win-x64.zip` | Windows x64 |
+| `fb-dump-<version>-linux-x64.zip` | Linux x64 |
+| `fb-dump-<version>-osx-arm64.zip` | macOS Apple Silicon |
+| `fb-dump-<version>-win-x64.zip` | Windows x64 |
+
+There is no Intel-Mac zip: `osx-x64` is not among the published RIDs, so Intel Macs build from source below.
 
 The version in the file name is the release tag without its `v` prefix. Every release also carries `SHA256SUMS.txt` over the three zips; verify before unpacking:
 
@@ -34,7 +36,7 @@ The version in the file name is the release tag without its `v` prefix. Every re
 sha256sum -c SHA256SUMS.txt      # Linux; on macOS: shasum -a 256 -c SHA256SUMS.txt
 ```
 
-The binaries are unsigned. On macOS, Gatekeeper quarantines the downloaded zip and refuses the first run; after unpacking, remove the quarantine attribute:
+The binaries carry no Developer ID signature and are not notarized — `codesign -dv` shows an ad-hoc local signature. On macOS, Gatekeeper quarantines the downloaded zip and refuses the first run; after unpacking, remove the quarantine attribute:
 
 ```bash
 xattr -d com.apple.quarantine fb-dump
@@ -42,7 +44,7 @@ xattr -d com.apple.quarantine fb-dump
 
 ### Build from source
 
-Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download) plus the NativeAOT toolchain for your OS — the Xcode command line tools on macOS, clang on Linux, and the Visual Studio "Desktop development with C++" workload on Windows.
 
 ```bash
 git clone https://github.com/deliciousNesquik/firebird-dump-schema.git
@@ -74,7 +76,7 @@ fb-dump -d employee -u SYSDBA --list
 fb-dump -d employee -u SYSDBA --print-layout
 ```
 
-The password is read from `ISC_PASSWORD` only. `--database`, `--user` and `--role` also read the environment variables `FB_DATABASE`, `ISC_USER` and `FB_ROLE`. Character sets and isolation are explicit options: `--charset` (default `UTF8`), `--fallback-charset` — re-read a metadata collection through a second connection when the primary one fails to decode it (mixed-encoding legacy databases) — and `--isolation` (`read-committed` | `read-consistency` | `snapshot`; all read-only and never waiting on a lock).
+The password is read from `ISC_PASSWORD` only. `--database`, `--user` and `--role` also read the environment variables `FB_DATABASE`, `ISC_USER` and `FB_ROLE`; `--charset` and `--isolation` also read `FB_CHARSET` and `FB_ISOLATION`. Character sets and isolation are explicit options: `--charset` (default `UTF8`), `--fallback-charset` — re-read a metadata collection through a second connection when the primary one fails to decode it (mixed-encoding legacy databases) — and `--isolation` (`read-committed` | `read-consistency` | `snapshot`; all read-only and never waiting on a lock).
 
 ### Reference
 
