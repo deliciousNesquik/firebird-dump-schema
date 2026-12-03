@@ -13,8 +13,12 @@
       the native binary is proven to run: the Phase 0 spikes and the Task 13 scratch harness (6/6)
       under NativeAOT. fb-dump's own code is not covered by this: its diagnostics name a member, not an
       assembly, and stay errors. IL3000 is the exception: suppressed wherever it comes from, fb-dump's
-      code included — so fb-dump's code does not call Assembly.Location. Revisit if the provider ships
-      AOT annotations (Phase 5).
+      code included — so fb-dump's code does not call Assembly.Location.
+      2026-12-03, the Phase 5 revisit: 10.3.4 ships no AOT or trimming annotations — none of
+      TrimCompatible/AotCompatible/RequiresUnreferencedCode/RequiresDynamicCode/DynamicallyAccessedMembers
+      appears in any of the five TFM assemblies the package carries (strings over the metadata) — and
+      narrowing this NoWarn to IL3000 brings both summaries back on the osx-arm64 publish. The suppression
+      stays until the provider annotates; re-check the assembly of whatever version a bump lands.
     -->
     <NoWarn>$(NoWarn);IL2104;IL3053;IL3000</NoWarn>
   </PropertyGroup>
