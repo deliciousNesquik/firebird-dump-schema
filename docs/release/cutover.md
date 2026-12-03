@@ -28,8 +28,11 @@ Run the Phase 5 exit gate (the whole suite, the parity harness, the publish
 proof) and land its evidence commit. Then, from the repo root:
 
 ```bash
+git add CODE_OF_CONDUCT.md && git commit -m "docs: the CoC's enforcement contact"
+# the user's own pending contact edit — it must be in the tree v2.0.0 tags
+# (skip if already committed)
 git tag -a v2.0.0 -m "fb-dump 2.0.0"
-git tag -l 'v*'                 # v2.0.0 shows; the working tree is clean
+git tag -l 'v*'                 # v2.0.0 shows; the working tree is clean — the CoC contact edit above is in it
 ```
 
 The release workflow refuses a tag whose number does not match the binary's own

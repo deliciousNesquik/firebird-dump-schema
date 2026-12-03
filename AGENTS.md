@@ -75,13 +75,14 @@ phase 5 exit gate (2026-12-03) nothing is carried open any more:
   (`Writer.cs`), pinned by `WriterTests.The_directory_under_a_symlinked_ancestor_holding_the_current_directory_is_rebuilt_in_place`
   — the `/tmp` → `/private/tmp` alias case.
 - ~~**Windows cwd cases live; Firebird 3/4 catalog forms**~~ → closed: `ci.yml`'s
-  3-OS matrix runs the whole suite on real Windows on every push, and the
-  Firebird 3 shapes are the `*Firebird3` queries (`Catalog/Queries.cs`), pinned
-  by `QueriesTests` and `CatalogReaderTests`.
+  3-OS matrix is configured to run the whole suite on real Windows on every
+  push — the first push is its first run — and the Firebird 3 shapes are the
+  `*Firebird3` queries (`Catalog/Queries.cs`), pinned by `QueriesTests` and
+  `CatalogReaderTests`.
 - **The strict-decode seed gap stays soak/future work** — no SQL on 5.0.3 writes
   metadata bytes that are not text in the connection's character set
-  (tools/live-check/phase2-live-facts.md, finding 6): the gap cannot be closed
-  by a fixture seed, its live proof is Phase 3's fixture database, and the
-  parity fixture cannot carry it (tools/parity/README.md, "What the fixture
-  cannot cover"). Real-schema soak with a meta-mcp cross-check is the future
-  work that would meet it.
+  (tools/live-check/phase2-live-facts.md, finding 6): the gap cannot be produced
+  by any SQL seed on 5.0.3, and its live proof requires an older-engine or
+  binary-written database (the parity fixture cannot carry it either —
+  tools/parity/README.md, "What the fixture cannot cover"). Real-schema soak
+  with a meta-mcp cross-check is the future work that would meet it.

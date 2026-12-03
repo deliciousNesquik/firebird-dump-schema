@@ -4,6 +4,10 @@
 
 Proposed
 
+Amended 2026-12-02, controller: the project ships under PolyForm Noncommercial
+1.0.0 (the firebird-trace-analyzer sibling's license), superseding this ADR's
+MIT mention — a user decision made when the repository went public-ready.
+
 ## Context
 
 `fb-dump` 1.2.2 is a Python CLI (package `fb_dump`, Python 3.11+, uv-managed, deps `firebird-driver` + `firebird-lib` 2.x) that reads a Firebird 3/4/5 catalog and writes one-object-per-file SQL trees or a single ordered apply script. Public MIT repository; ~97% offline test coverage; phase order frozen by a golden test.

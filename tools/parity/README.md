@@ -46,7 +46,9 @@ name host and port in a DSN (`localhost/30550:livecheck`, never bare `livecheck`
 
 Sequencing matters: the AOT binary is published first and the precheck runs
 before anything else — the evidence must be the published binary's, not
-`dotnet run`'s.
+`dotnet run`'s. This is the harness slice of the Phase 5 exit gate; the gate's
+other steps — build → suite → yaml → version → notes → sweep — are recorded as
+run in the evidence file's run record, `tools/parity/phase5-gate-2026-12-03.txt`.
 
 ```bash
 export ISC_PASSWORD=masterkey
@@ -159,8 +161,9 @@ shapes are outside it and stay soak/future work:
 
 - **The strict-decode fallback's live repro** — metadata bytes that are not text
   in the connection's character set. No modern engine writes them; the one seed
-  gap not closable by SQL on 5.0.3 (tools/live-check/phase2-live-facts.md,
-  finding 6). Its live proof is Phase 3's fixture database, not this server.
+  gap no SQL on 5.0.3 can produce (tools/live-check/phase2-live-facts.md,
+  finding 6). Its live proof requires an older-engine or binary-written
+  database — soak/future work, not this server or any seed of it.
 - **Package-body staleness** — a package whose header was altered after its body
   was written (`RDB$VALID_BODY_FLAG` false): 2.0 dumps it as stored with a
   warning. The fixture carries no stale-body package, so the harness never sees

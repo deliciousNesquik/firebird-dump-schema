@@ -254,8 +254,9 @@ for mode in "-nodbtriggers" ""; do
 done
 # 8. the fallback charset through the product
 rm -rf $T/cs; $BIN -d localhost/30550:spike_charset -u SYSDBA --charset WIN1251 --fallback-charset UTF8 -o $T/cs; echo "exit $?"   # 0, two [WARNING] collection lines
-# the AGENTS.md sweep: no "not implemented" in the sources — bin/obj are build output, not sources
-grep -rn --exclude-dir=bin --exclude-dir=obj "not implemented" src tests; echo "grep exit: $?"   # 1
+# the AGENTS.md sweep: no "not implemented" in the sources — bin/obj are build output, not sources;
+#   the code-only form is the sweep — the literal form's hits are the recipes' own quotations of it
+grep -rn --exclude-dir=bin --exclude-dir=obj --include=*.cs --include=*.py "not implemented" src tests tools; echo "grep exit: $?"   # 1
 ```
 
 At the last run (2026-12-02, HEAD 624442c's product): every step at its expected line — the

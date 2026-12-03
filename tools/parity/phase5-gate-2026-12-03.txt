@@ -62,7 +62,9 @@ runbook and the project history) — the header above names it; the gate's own
 commit lands after and changes nothing the recipe ran against but this file and
 AGENTS.md's phase close. The header's `worktree: dirty` names the truth of the
 capture: the user's own CODE_OF_CONDUCT.md contact edit, uncommitted by design —
-no growth of this task was in flight.
+and, at that moment, the report file itself, still untracked (`git status
+--porcelain` lists untracked too); no growth of this task was in flight beyond
+the report being written.
 
 Server: the private Firebird 5.0.3 of tools/live-check, root
 /private/var/folders/2p/wvdqvhpx0gl_qb66452q7q8m0000gn/T/opencode/spike-fb/root,
@@ -118,6 +120,11 @@ EXPECTED(trigger-sql-security). All 31 by row:
   2 procedure-sql-security, 5 trigger-event-order, 1 trigger-external-stub,
   1 trigger-sql-security, 3 unique-support-index
 
+  erratum (fix round, 2026-12-03): the re-run at the fixed HEAD (ae78f69) prints
+  11 FOLDED lines — "16 FOLDED pairs" above miscounted (the earlier count was 26
+  fold engagements over 10 distinct folds); the re-run is otherwise identical:
+  31 EXPECTED, unexpected: 0, exit 0.
+
 ## the bite proof — the machinery shown to bite, both rows, both directions
 (The grown deltas.toml is copied aside first and every restore comes from that
 copy, verified byte-identical with cmp. Each bite reruns to a scratch report.)
@@ -162,6 +169,12 @@ The sources proper carry none; the code-only sweep is empty:
 $ grep -rn --exclude-dir=bin --exclude-dir=obj --include=*.cs --include=*.py --include=*.sql "not implemented" src tests tools
 [grep exit 1 — nothing found]
 
+erratum (fix round, 2026-12-03): at the fixed HEAD the literal form hits 5, not
+3 — this file's two command lines above join the hits once committed; every hit
+stays a record quoting the sweep, never code. The code-only form
+(--include=*.cs --include=*.py) is the sweep going forward — the recipe in
+tools/live-check/README.md carries it — and still exits 1.
+
 ## the harness's own suite (the command the Commands section carries)
 
 $ uv run --with pytest pytest tools/parity
@@ -177,7 +190,8 @@ a. ci.yml's first run green on all 3 OS — ubuntu-latest, macos-latest,
 b. release.yml on v2.0.0: the release exists at
    https://github.com/deliciousNesquik/firebird-dump-schema/releases/tag/v2.0.0
    with fb-dump-2.0.0-{linux-x64,osx-arm64,win-x64}.zip + SHA256SUMS.txt; the
-   checksums verify locally after downloading (shasum -a 256 -c SHA256SUMS.txt).
+   checksums verify locally after downloading (shasum -a 256 -c SHA256SUMS.txt);
+   the notes match docs/release/v2.0.0.md.
 c. win-x64: `fb-dump.exe --version` on a Windows machine if one is at hand —
    the one RID whose execution (not just publish) has no local proof; the
    result is noted here once observed.
