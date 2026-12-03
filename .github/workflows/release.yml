@@ -27,11 +27,18 @@
 # this workflow is both the risk and its mitigation, the same as ci.yml's matrix proves the publish
 # on every push.
 #
-# The release job's merge steps (download-artifact, the checksums, `gh release create`) cannot be
-# dry-run without the repo pushed; docs/release/cutover.md (Task 42's runbook) carries the
-# post-push verification against a throwaway tag.
+# The merge steps (download-artifact, the checksums, `gh release create`) have no dry run: the
+# strict gate requires `--version` to equal `${GITHUB_REF_NAME#v}`, and Meta.Version stays at
+# 1.0.0 until Task 42 flips it, so no throwaway tag could pass — the release job's first run is
+# the v2.0.0 release itself, verified post-push by docs/release/cutover.md steps 3–4 and Task 43's
+# checklist. GitHub reads this workflow from the tagged commit, so a failure there is fixed on
+# main and the tag is moved — deleted and re-pushed under the same name — which re-runs the whole
+# workflow against the fixed commit.
 #
-# The zip carries the binary only — the .pdb/.dbg/.dSYM companions are not published.
+# The zip carries the binary only — the .pdb/.dbg/.dSYM companions are not published. One packer
+# on all three hosted images: `7z` ships on windows-latest (choco 7zip), ubuntu-latest
+# (p7zip-full) and macos-latest (brew p7zip), and 7-Zip preserves the executable bit in zip
+# entries, so the unpacked fb-dump stays runnable with no chmod.
 
 name: release
 
@@ -43,7 +50,25 @@ permissions:
   contents: read
 
 jobs:
+  # The cheapest gate: refuse a tag without release notes in seconds, before three NativeAOT
+  # publishes burn their minutes on a run that `gh release create` would refuse at the end anyway.
+  notes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: The notes file must have been written before the tag
+        shell: bash
+        run: |
+          if [ ! -f "docs/release/${GITHUB_REF_NAME}.md" ]; then
+            echo "write the release notes before tagging (docs/release/${GITHUB_REF_NAME}.md)" >&2
+            exit 1
+          fi
+
   build:
+    needs: notes
     strategy:
       fail-fast: false
       matrix:
@@ -93,13 +118,17 @@ jobs:
       - name: Zip the binary (the only published file)
         shell: bash
         run: |
-          bin="${{ env.publish-dir }}/fb-dump"
-          [ -x "$bin" ] || bin="$bin.exe"
-          out="fb-dump-${GITHUB_REF_NAME#v}-${{ matrix.rid }}.zip"
+          dir="${{ env.publish-dir }}"
+          name=fb-dump
+          if [ -f "$dir/fb-dump.exe" ]; then name=fb-dump.exe; fi
+          out="$GITHUB_WORKSPACE/fb-dump-${GITHUB_REF_NAME#v}-${{ matrix.rid }}.zip"
           rm -f "$out"
-          # windows-latest has 7-Zip and Git Bash has no zip; ubuntu/macos host zip.
-          if command -v 7z >/dev/null 2>&1; then 7z a "$out" "$bin"; else zip -j "$out" "$bin"; fi
-          ls -l "$out"
+          # `7z` is the one packer on all three hosted images (choco 7zip / p7zip-full / brew
+          # p7zip), so there is no zip -j fallback. Adding from inside the publish dir by the
+          # bare name stores the entry flat at the archive root — what unzip must produce for
+          # the README's instructions; it also preserves the executable bit in zip.
+          (cd "$dir" && 7z a "$out" "$name")
+          7z l "$out"
 
       - name: Upload the zip for the release job
         uses: actions/upload-artifact@v7
@@ -117,20 +146,15 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Nothing here pushes; the token need not survive the job.
+          persist-credentials: false
 
       - name: The three zips into one directory
         uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
-
-      - name: The notes file must have been written before the tag
-        shell: bash
-        run: |
-          if [ ! -f "docs/release/${GITHUB_REF_NAME}.md" ]; then
-            echo "write the release notes before tagging (docs/release/${GITHUB_REF_NAME}.md)" >&2
-            exit 1
-          fi
 
       - name: SHA256SUMS.txt over the zips
         shell: bash
