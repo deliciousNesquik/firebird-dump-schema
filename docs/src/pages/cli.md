@@ -1,0 +1,315 @@
+---
+title: The command reference
+layout: ../layouts/Base.astro
+---
+
+# The command reference
+
+`fb-dump` is one command with four modes. This page documents every option — its default, and the exact refusal each misuse produces, quoted verbatim, because a usage error is documented behavior, not implementation noise. What the modes write is the [output chapter](../output/)'s subject; why the tool behaves as it does is the [design chapter](../design/)'s.
+
+## `fb-dump --help`, verbatim
+
+`fb-dump --help` (or `-h`) prints this text on stdout and exits 0:
+
+```text
+usage: fb-dump [-h] [--version] [-q | -v] [-d DSN] [-u USER] [-r ROLE] [--charset CHARSET]
+               [--isolation LEVEL] [--fallback-charset CHARSET] [-o DIR] [--layout PRESET|FILE]
+               [--print-layout] [--allow-partial] [--force] [--type TYPE] [--list] [NAME ...]
+
+Dump a Firebird database schema as one .sql file per object.
+
+positional arguments:
+  NAME                        object names to export; none = full dump
+
+options:
+  -h, --help                  show this help message and exit
+  --version                   show the version and exit
+  -q, --quiet                 errors only
+  -v, --verbose               debug output
+
+connection:
+  -d, --database DSN          database: alias, path or HOST:ALIAS_OR_PATH [env FB_DATABASE]
+  -u, --user USER             user name [env ISC_USER]; the password is read from ISC_PASSWORD only
+  -r, --role ROLE             SQL role to connect with [env FB_ROLE]
+  --charset CHARSET           connection character set [env FB_CHARSET, default UTF8]
+  --isolation LEVEL           transaction isolation for reading the catalog: read-committed |
+                              read-consistency | snapshot [env FB_ISOLATION, default
+                              read-committed]; snapshot gives one consistent view of the schema,
+                              read-consistency (Firebird 4+) gives it per collection. All are
+                              read-only and never wait on a lock
+  --fallback-charset CHARSET  re-read a metadata collection through a second connection with this
+                              charset when the primary one fails to decode it (mixed-encoding legacy
+                              databases)
+
+output:
+  -o, --out DIR               write the tree here instead of stdout
+  --layout PRESET|FILE        directory layout: numbered, plain, flat or a TOML file [default
+                              numbered]; a targeted export into an existing tree uses the tree's own
+                              .fb-dump.toml, and an explicit --layout must match it
+  --print-layout              print the effective layout as TOML (a starting point for your own) and
+                              exit
+  --allow-partial             full dump: produce the output (tree or script) even if some objects
+                              could not be dumped
+  --force                     full dump: replace a non-empty directory that has no .fb-dump.toml or
+                              that contains foreign entries; targeted export: write into such a
+                              directory
+
+selection:
+  --type TYPE                 object type for NAME, or the filter of --list: collation, domain,
+                              exception, external-function, external_function, function, generator,
+                              index, package, proc, procedure, role, sequence, table, trigger, udf,
+                              view
+  --list                      print "type<TAB>name" for every object and exit
+
+Without --out the SQL is printed to stdout. Diagnostics always go to stderr.
+Exit codes: 0 success, 1 infrastructure failure, 2 usage error, 3 incomplete result.
+```
+
+The sections below follow the help's own grouping: **options**, **connection**, **output**, **selection**, plus the positional `NAME`.
+
+## How the command line is read
+
+The parser follows Python's argparse, which the 1.x tool used — the scripts in use keep working:
+
+- a long option takes its value after a space or after `=` (`--database employee`, `--database=employee`), and an unambiguous prefix of its name stands for it (`--data` is `--database`);
+- short options cluster (`-qv` is `-q -v`), and one that takes a value also takes it attached (`-dDSN`, `-d=DSN`);
+- a token that names an option is never taken as an object name, whatever else it looks like — so a value may contain a space (`--database='x y'`);
+- object names are the first stretch of tokens that are not options, wherever it stands; a name outside that stretch is refused (`unrecognized arguments: …`);
+- the first `--` ends the options: what follows is read as names, and the marker itself is dropped;
+- a repeated option takes its last value, and an empty value counts as no value;
+- no switch takes a value; `-h`/`--help` and `--version` end the command line where they stand — nothing after them is even read.
+
+Object names match case-insensitively over the trimmed name (Firebird folds unquoted identifiers to upper case). A name that exists in several categories matches in each of them, and fb-dump says so once on stderr: `"LC_X" matched several categories: function, procedure`. A name nothing answers is a `[WARNING]` and taints the exit code, but what did match is still written.
+
+## The four modes
+
+### 1. Full dump to stdout — the apply script
+
+```bash
+fb-dump -d employee -u SYSDBA > schema.sql
+```
+
+The whole schema as one SQL document, in the apply order: run it against an empty database and the schema comes back. On stderr:
+
+```text
+[INFO] Connecting (read-committed, read-only, NO WAIT)...
+[INFO] Reading the schema...
+[INFO] Done: 145 statement(s) printed as a script
+```
+
+### 2. Full dump to a tree — `--out`
+
+```bash
+fb-dump -d employee -u SYSDBA -o schema/
+```
+
+One `.sql` file per object in numbered category directories, plus `DATABASE.sql` and the `.fb-dump.toml` manifest:
+
+```text
+[INFO] Privileges on 72 object(s) not in the dump (system objects) were not written
+[INFO] Done: 75 file(s) written to schema/
+```
+
+The directory is replaced whole: a non-empty directory that fb-dump did not write (no `.fb-dump.toml`, or foreign entries such as a `.git/`) is refused with exit 1 and nothing touched, unless `--force` is given. See [the output chapter](../output/#the-tree).
+
+### 3. Targeted export and refresh — `NAME …`
+
+Give one or more object names and only those objects are dumped. With `--out`, this is the tree's **refresh**: the tree's own `.fb-dump.toml` names its layout, only the files whose bytes differ are rewritten, nothing is deleted, and the manifest is kept. A second run of the same command changes nothing:
+
+```bash
+fb-dump -d employee -u SYSDBA LC_PARENT -o schema/
+```
+
+```text
+[INFO] Connecting (read-committed, read-only, NO WAIT)...
+[INFO] Reading the schema...
+[INFO] Done: 0 file(s) written to schema/, 1 unchanged; 1 object(s), 0 skipped, 0 not found
+```
+
+`0 written, 1 unchanged` — the file on disk already holds the right bytes, and its modification time is left alone. Without `--out`, the objects' files are printed to stdout, each behind a `-- ===== path =====` header — the same bytes the tree would hold. A targeted export has no `--allow-partial`: it writes what it found and exits 3 when a name matched nothing or an object was skipped.
+
+### 4. Listing and layout — `--list`, `--print-layout`
+
+```bash
+fb-dump -d employee -u SYSDBA --list
+```
+
+```text
+role	LC_ROLE1
+role	LC_ROLE2
+collation	LC_COLL
+external_function	LC_UDF_ABS
+generator	LC_GEN3
+```
+
+One `type<TAB>name` line per object, in the dump's order — categories in canonical order, names ordinal within a category. `--type TYPE` narrows the listing to one category. `--list` connects to the database; `--print-layout` does not:
+
+```bash
+fb-dump --print-layout
+```
+
+prints the effective layout as TOML — the tree's manifest format, and a starting point for your own `--layout` file — and exits 0 without connecting.
+
+## The options
+
+### General options
+
+- **`-h`, `--help`** — show the usage text and exit 0. Ends the command line where it stands: nothing after it is read, not even the rules of combination (`fb-dump --help --list NAME` still just prints the help).
+- **`--version`** — print `fb-dump 2.0.0` and exit 0, under the same rule.
+- **`-q`, `--quiet`** — errors only: the `[INFO]` and `[WARNING]` lines are suppressed. stdout carries data only, whatever the level.
+- **`-v`, `--verbose`** — debug output on stderr after the normal lines: the resolved connection settings, collections re-read through the fallback charset, the trace of an unexpected failure. Cannot be combined with `-q`:
+
+  ```text
+  [ERROR] --verbose cannot be used with --quiet
+  ```
+
+  exit 2.
+
+### Connection
+
+- **`-d`, `--database DSN`** — the database to dump: an alias, a file path, or `HOST:ALIAS_OR_PATH` (a port joins the host as `HOST/PORT:ALIAS`). Also read from `FB_DATABASE`. Without it, from either place:
+
+  ```text
+  [ERROR] no database given: use --database or set FB_DATABASE
+  ```
+
+  exit 2.
+- **`-u`, `--user USER`** — the user to connect as; also `ISC_USER`. When neither is given, the Firebird client decides.
+- **`-r`, `--role ROLE`** — the SQL role to connect with; also `FB_ROLE`.
+- **`--charset CHARSET`** — the connection character set; also `FB_CHARSET`; default `UTF8`. The value is normalized: surrounding blanks and dashes out, upper case (`win-1251` is `WIN1251`). When metadata text does not decode in it, the run fails with a hint naming what to do:
+
+  ```text
+  [ERROR] Cannot decode metadata: …
+  [ERROR] The database charset is probably not UTF8: pass --charset (e.g. WIN1251), or --fallback-charset for mixed-encoding metadata
+  ```
+
+  exit 1.
+- **`--isolation LEVEL`** — the transaction isolation for reading the catalog; also `FB_ISOLATION`; default `read-committed`. One of `read-committed`, `read-consistency`, `snapshot` — all read-only and NO WAIT (they never block on a lock, and never block a writer). `snapshot` sees the schema as one consistent moment; `read-consistency` (Firebird 4+) per collection. Anything else:
+
+  ```text
+  [ERROR] unknown isolation "bogus"; choose from read-committed, read-consistency, snapshot
+  ```
+
+  exit 2. The levels that would block writers (`SNAPSHOT TABLE STABILITY`) or fail on any concurrent modification are deliberately not offered — see [the design chapter](../design/#the-dump-never-locks-anything).
+- **`--fallback-charset CHARSET`** — a second character set for mixed-encoding legacy databases: a collection that fails to decode as `--charset` is re-read through a second connection with this one (a `[WARNING]` names each collection re-read). Must differ from `--charset`:
+
+  ```text
+  [ERROR] --fallback-charset must differ from --charset
+  ```
+
+  exit 2.
+
+There is **no password option**. The password is read from `ISC_PASSWORD` only — on the command line it would leak through `ps`.
+
+### Output
+
+- **`-o`, `--out DIR`** — write the tree here instead of printing the script to stdout. With object names, `--out` makes the run a refresh of that tree. The target is checked before anything connects: a doomed `--out` is reported in milliseconds, not after the schema came in.
+- **`--layout PRESET|FILE`** — the directory layout: `numbered` (the default — `01_ROLES` … `13_TRIGGERS`), `plain` (`ROLES` … `TRIGGERS`), `flat` (everything in one directory, files named `NAME.TYPE.sql`), or a path to a TOML file of the same shape `--print-layout` writes. A targeted export into an existing tree uses that tree's own manifest, and an explicit `--layout` has to match it:
+
+  ```text
+  [ERROR] --layout differs from the layout recorded in schema/.fb-dump.toml; drop --layout to reuse it, or run a full dump to rebuild the tree
+  ```
+
+  exit 2. An unknown preset is refused the same way:
+
+  ```text
+  [ERROR] unknown layout preset "fancy"; choose from numbered, plain, flat
+  ```
+
+- **`--print-layout`** — print the effective layout as TOML and exit 0. No database is resolved: `fb-dump --print-layout` works alone, and `fb-dump --layout my.toml --print-layout` shows what a file resolves to.
+- **`--allow-partial`** — full dump only: produce the output even though some objects could not be dumped (each named by a `[WARNING]` while the run worked). Without it, one skipped object discards the whole dump and the exit is 3 with nothing written. Misused:
+
+  ```text
+  [ERROR] --allow-partial applies to the full dump only
+  ```
+
+  exit 2.
+- **`--force`** — full dump: replace a non-empty directory that has no `.fb-dump.toml` or that contains foreign entries; targeted export: write into such a directory. Without `--out` it makes no sense:
+
+  ```text
+  [ERROR] --force applies to --out only
+  ```
+
+  exit 2.
+
+### Selection
+
+- **`NAME …`** — the objects to export; none means a full dump. Matched case-insensitively; see [how the command line is read](#how-the-command-line-is-read).
+- **`--type TYPE`** — the object type of the `NAME`s (a name that exists only in another category is then missing like an unknown one), or the filter of `--list`. Seventeen accepted values — the thirteen categories plus the 1.x aliases (`external-function`, `external_function`, `udf` for the external functions; `generator` and `sequence` for the same thing; `proc` for a procedure), sorted as the refusal lists them: `collation`, `domain`, `exception`, `external-function`, `external_function`, `function`, `generator`, `index`, `package`, `proc`, `procedure`, `role`, `sequence`, `table`, `trigger`, `udf`, `view`. Matching is exact and ordinal: a case-changed alias is no alias. Anything else:
+
+  ```text
+  [ERROR] unknown type "bogus"; choose from collation, domain, exception, external-function, external_function, function, generator, index, package, proc, procedure, role, sequence, table, trigger, udf, view
+  ```
+
+  exit 2. And the combinations rule:
+
+  ```text
+  [ERROR] --type needs object names or --list
+  ```
+
+- **`--list`** — print `type<TAB>name` for every object and exit 0. It takes neither names nor `--out`:
+
+  ```text
+  [ERROR] --list cannot be combined with object names
+  [ERROR] --list prints to stdout; --out makes no sense with it
+  ```
+
+## Every refusal, at a glance
+
+A refusal is one `[ERROR] message` line on stderr (one per run — the first rule broken is the one reported), exit code 2 unless noted. The command-line syntax refusals:
+
+| You wrote | fb-dump answers |
+| :--- | :--- |
+| `--quiet --verbose` | `[ERROR] --verbose cannot be used with --quiet` |
+| `--l` | `[ERROR] ambiguous option "--l" could match --layout, --list` |
+| `--database` (no value) | `[ERROR] --database expects a value` |
+| `--list=1` | `[ERROR] --list takes no value` |
+| `--quiet NAME` (a name after the option stretch) | `[ERROR] unrecognized arguments: "NAME"` |
+| `--type bogus` | `[ERROR] unknown type "bogus"; choose from …` |
+| `--isolation bogus` | `[ERROR] unknown isolation "bogus"; choose from read-committed, read-consistency, snapshot` |
+
+The rules of combination (checked before anything is done, `--print-layout` included):
+
+| You wrote | fb-dump answers |
+| :--- | :--- |
+| `--list NAME` | `[ERROR] --list cannot be combined with object names` |
+| `--list -o DIR` | `[ERROR] --list prints to stdout; --out makes no sense with it` |
+| `--type table` (no names, no `--list`) | `[ERROR] --type needs object names or --list` |
+| `--allow-partial` with names or `--list` | `[ERROR] --allow-partial applies to the full dump only` |
+| `--force` without `--out` | `[ERROR] --force applies to --out only` |
+
+The connection and layout settings (exit 2), and the one infrastructure refusal (exit 1):
+
+| You wrote | fb-dump answers |
+| :--- | :--- |
+| no `-d` and no `FB_DATABASE` | `[ERROR] no database given: use --database or set FB_DATABASE` |
+| `--fallback-charset` equal to `--charset` | `[ERROR] --fallback-charset must differ from --charset` |
+| `--layout bogus` | `[ERROR] unknown layout preset "bogus"; choose from numbered, plain, flat` |
+| `--layout X` on a refresh of a tree laid out by Y | `[ERROR] --layout differs from the layout recorded in DIR/.fb-dump.toml; drop --layout to reuse it, or run a full dump to rebuild the tree` |
+| full dump into a foreign directory (exit 1) | `[ERROR] DIR is not empty and was not written by fb-dump (no .fb-dump.toml); refusing to touch it — pass --force to override` |
+
+A targeted run has two lines of its own: `[WARNING] Object not found: NAME` per missing name, and `[ERROR] Nothing to write` (exit 3) when no name matched anything.
+
+## Exit codes
+
+| Code | Meaning | What you get |
+| :--- | :--- | :--- |
+| `0` | success | the complete result — the script on stdout, or the tree in `--out` |
+| `1` | infrastructure failure | nothing written: the server was unreachable, the `--out` target was refused, the metadata could not be decoded |
+| `2` | usage error | nothing done: the command line, the layout or the connection settings cannot be used as they stand |
+| `3` | incomplete result | without `--allow-partial`, one skipped object discards a full dump — nothing is written; with it, the incomplete result is written and the exit stays 3. A targeted export writes the objects it did find and exits 3 when a name matched nothing or an object was skipped |
+
+stdout carries data only; every diagnostic is a `[TAG] message` line on stderr — `[INFO]`, `[WARNING]`, `[ERROR]`, plus `[DEBUG]` under `-v`. A script that automates fb-dump reads the exit code, never the stderr.
+
+## Environment variables
+
+| Variable | Feeds | Default |
+| :--- | :--- | :--- |
+| `FB_DATABASE` | `-d` / `--database` | — (required, here or on the flag) |
+| `ISC_USER` | `-u` / `--user` | the Firebird client decides |
+| `ISC_PASSWORD` | the password | — (no password flag exists) |
+| `FB_ROLE` | `-r` / `--role` | — |
+| `FB_CHARSET` | `--charset` | `UTF8` |
+| `FB_ISOLATION` | `--isolation` | `read-committed` |
+
+`ISC_USER` and `ISC_PASSWORD` are the standard Firebird client variables — `fbclient` itself honors them, so fb-dump only passes them through. A flag beats its environment variable; an empty value counts as not given on either side.
