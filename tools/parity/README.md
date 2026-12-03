@@ -141,12 +141,12 @@ expect 0.
 
 The harness takes `--oracle DIR` (default `../firebird-dump-schema-deprecated`,
 the uv project that provides `fb-dump` 1.x). **After the cutover (the release
-runbook, `docs/release/cutover.md` — forthcoming, Task 42) that clone is
-deleted** — parity runs then re-clone the oracle first:
+runbook, `docs/release/cutover.md`) that clone is deleted** — parity runs then
+re-clone the oracle first, from the branch that preserves the Python history:
 
 ```bash
-git clone https://github.com/deliciousNesquik/fb-dump-python
-python3 tools/parity/parity_check.py --oracle <path-to-fb-dump-python> …
+git clone -b python-1x-legacy https://github.com/deliciousNesquik/firebird-dump-schema.git
+python3 tools/parity/parity_check.py --oracle <path-to-the-clone> …
 ```
 
 Nothing else changes: the oracle is invoked as `uv run fb-dump …` from its

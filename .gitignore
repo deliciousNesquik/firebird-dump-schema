@@ -24,6 +24,9 @@ mono_crash.*
 [Dd]ebugPublic/
 [Rr]elease/
 [Rr]eleases/
+# the release notes live in docs/release/ and are source, not build output —
+# release.yml checks them out at the tag, so the directory is re-included here
+!docs/release/
 x64/
 x86/
 [Ww][Ii][Nn]32/
