@@ -36,7 +36,7 @@ When fb-dump cannot render some object — and it names every such object in a `
 
 `--allow-partial` exists for the case where you have read the warnings and decided the missing objects do not matter to you — then the incomplete result is written, missing exactly what the warnings named, and the exit stays 3 so no automation mistakes it for success.
 
-**Why not the alternative.** A targeted export has no such flag, and that is the validator refusing it: you named specific objects, so "as much as possible" has no meaning — write what matched, and let the exit code carry the miss.
+**Why not the alternative.** The alternative — write the objects that rendered and let the exit code carry the miss — is not forbidden by anything outside fb-dump: it is what `--allow-partial` does, per run, on purpose. That the default refuses it is the project's own rule — one skipped object discards a full dump, exit 3, nothing written — argued for above: "almost everything" must never masquerade as success, and a partial result is something you ask for by name.
 
 ## Triggers and the tail: what the script can and cannot promise
 
@@ -57,10 +57,12 @@ So the residual, in user terms: restore a database with an `ANY DDL STATEMENT` a
 - the tree is **diff-clean in git** — a schema change shows up as exactly the lines that changed, and a no-change dump diffs to nothing;
 - the **refresh** can trust the bytes: a file whose content differs is rewritten, one that matches is left alone (modification time included), so `git status` in the tree is exactly the set of objects the database changed.
 
-**Why the manifest matters.** `.fb-dump.toml` is three things at once: the layout record (a targeted export reads its layout from the tree instead of guessing, and an explicit `--layout` must agree with it — a refresh never re-lays-out a tree), the safety marker (a full dump refuses a non-empty directory fb-dump did not write, and `--force` is the override), and the version stamp (a tree written by a *newer* fb-dump is refused, never guessed at). The alternatives — a hidden dotfile per directory, or no marker at all — either pollute the tree or leave fb-dump unable to tell "my tree" from "your directory with my files in it".
+**Why the manifest matters.** `.fb-dump.toml` is three things at once: the layout record (a targeted export reads its layout from the tree instead of guessing, and an explicit `--layout` must agree with it — a refresh never re-lays-out a tree), the safety marker (a full dump refuses a non-empty directory fb-dump did not write, and `--force` is the override), and the version stamp (a tree written by a *newer* fb-dump is refused, never guessed at). That division of labor is what the records decide, not taste: ADR-0002 binds 2.0 to read trees written by 1.x — the targeted exports and the safety marker travel with the shared manifest format — and pins the behavior in its risk table: every 1.x-manifest fixture keeps a green parser test, and the safety-marker and version-refusal behavior may not change. The manifest, in short, is what makes a tree fb-dump's and no one else's.
 
 ## The dump never locks anything
 
 Every catalog read runs in a transaction that is **read-only and NO WAIT**: it never blocks on someone else's lock, and it never blocks a writer. The lock-conflict case fails fast instead of hanging your session — which is what you want from a tool that reads production databases. The three isolation levels on offer differ in what they guarantee: `read-committed` (the default) sees committed changes as it goes, `read-consistency` (Firebird 4+) per collection, `snapshot` one consistent moment of the whole schema.
 
 **Why not the alternative.** The levels that would block writers (`SNAPSHOT TABLE STABILITY`) or fail on any concurrent modification (read committed without record version) are deliberately not offered: a schema dumper has no business freezing writes or dying on a busy table. Where the guarantee is wanted, `--isolation snapshot` gives the consistent view without locking anyone out.
+
+Each decision on this page has its full argument — the options weighed and the reasons they lost — in the repository's [architecture decision records](https://github.com/deliciousNesquik/firebird-dump-schema/tree/main/docs/adr). What fb-dump's two artifacts are *for*, and how they apply, is [Applying the script](../applying-the-script/).
