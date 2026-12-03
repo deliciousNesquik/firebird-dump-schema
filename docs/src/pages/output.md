@@ -19,7 +19,7 @@ SET SQL DIALECT 3;
 -- Default character set: UTF8
 ```
 
-**The definitions, phase-ordered.** Roles come first (everything grants to them), collations, external functions, generators, exceptions, domains, then tables — emitted without their keys, so tables never reference each other — then keys, routine *stubs*, checks, foreign keys, indices, views, routine bodies, packages, triggers. Every stored function and procedure is created **twice**: first as a header with an empty body,
+**The definitions, phase-ordered.** Roles come first (everything grants to them), collations, the altered character sets, external functions, generators, exceptions, domains, then tables — emitted without their keys, so tables never reference each other — then the tables' own alters (identity, `SQL SECURITY`), the keys, the routine and package *stubs* (headers with empty bodies), checks, foreign keys, indices, the indices switched `INACTIVE`, views, the real routine and package bodies, triggers. Every stored function and procedure is created **twice**: first as a header with an empty body,
 
 ```sql
 SET TERM ^ ;
@@ -41,16 +41,27 @@ BEGIN
     RETURN A;
 END
 ^
+```
+
+The PSQL bodies ride inside `SET TERM ^ ;` … `SET TERM ; ^` blocks so the semicolons inside them are not statement ends — the block stays open until the last body (in the fixture's dump, a trigger's) and closes there:
+
+```sql
+CREATE OR ALTER TRIGGER LC_TRG_TSTART ACTIVE ON TRANSACTION START
+AS
+BEGIN END
+^
 
 SET TERM ; ^
 ```
 
-The PSQL bodies ride inside `SET TERM ^ ;` … `SET TERM ; ^` blocks so the semicolons inside them are not statement ends. The stub headers are what break call cycles without a dependency graph — no order could satisfy CHECK constraints, view bodies and routines that reference each other.
+The stub headers are what break call cycles without a dependency graph — no order could satisfy CHECK constraints, view bodies and routines that reference each other.
 
-**The tail.** Comments (`COMMENT ON`) and grants (`GRANT`) close the script, since they only name things that exist by then:
+**The tail.** Comments (`COMMENT ON`) and grants (`GRANT`) close the script, since they only name things that exist by then (`…` marks lines elided from the golden):
 
 ```sql
 GRANT SELECT, INSERT, UPDATE ("NAME", NOTE), DELETE, REFERENCES (ID) ON LC_PARENT TO USER LC_USER1;
+
+…
 
 GRANT SELECT ON LC_PARENT TO PUBLIC;
 ```
