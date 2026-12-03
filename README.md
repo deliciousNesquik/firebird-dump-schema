@@ -1,0 +1,186 @@
+# firebird-dump-schema
+
+**A native C# command-line tool — `fb-dump` — that reads a live Firebird 3/4/5 database catalog and writes the schema out as SQL: one `.sql` file per object in a directory tree, or one ordered apply script on stdout.**
+
+[![Latest release](https://img.shields.io/github/v/release/deliciousNesquik/firebird-dump-schema?sort=semver)](https://github.com/deliciousNesquik/firebird-dump-schema/releases)
+[![Downloads](https://img.shields.io/github/downloads/deliciousNesquik/firebird-dump-schema/total)](https://github.com/deliciousNesquik/firebird-dump-schema/releases)
+[![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-blue)](#install)
+[![License: PolyForm NC 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange)](LICENSE.md)
+
+## Overview
+
+- **Native and self-contained** — .NET 10 published with NativeAOT: one static executable per OS (`linux-x64`, `osx-arm64`, `win-x64`), no .NET runtime to install and no Firebird client library on the machine — the wire protocol is managed (`FirebirdSql.Data.FirebirdClient`).
+- **Two artifacts from one command** — without `--out`, the whole schema as one script whose statement order applies against an empty database; with `--out`, a tree of one `.sql` file per object plus a `.fb-dump.toml` manifest — for reading, diffing, keeping in git and targeted refreshes.
+- **Safe by construction** — every transaction is read-only and NO WAIT; a full dump is all-or-nothing unless `--allow-partial` says otherwise; the same database dumps to the same bytes, every time.
+- **Replaces the Python 1.x tool outright** — the same command surface, modes, exit codes, layout presets and manifest format. The output is canonical — deterministic and self-consistent across 2.0 runs — not byte-identical to 1.x ([ADR-0002](docs/adr/0002-no-parity-canonical-csharp.md)). Trees written by 1.x stay readable: the first 2.0 dump of an existing 1.x tree is a one-time full diff.
+
+The design decisions and their reasons live in the [architecture decision records](docs/adr/): the C# rewrite ([ADR-0001](docs/adr/0001-csharp-rewrite.md)), canonical instead of byte-identical output ([ADR-0002](docs/adr/0002-no-parity-canonical-csharp.md)) and the DDL-trigger phase ([ADR-0003](docs/adr/0003-ddl-trigger-phase-stays.md)).
+
+## Getting started
+
+### Install
+
+Prebuilt per-RID zips are on the [**Releases**](https://github.com/deliciousNesquik/firebird-dump-schema/releases) page — download, unpack and run. No Firebird client library is needed.
+
+| File | Platform |
+| :--- | :--- |
+| `fb-dump-2.0.0-linux-x64.zip` | Linux x64 |
+| `fb-dump-2.0.0-osx-arm64.zip` | macOS Apple Silicon |
+| `fb-dump-2.0.0-win-x64.zip` | Windows x64 |
+
+The version in the file name is the release tag without its `v` prefix. Every release also carries `SHA256SUMS.txt` over the three zips; verify before unpacking:
+
+```bash
+sha256sum -c SHA256SUMS.txt      # Linux; on macOS: shasum -a 256 -c SHA256SUMS.txt
+```
+
+The binaries are unsigned. On macOS, Gatekeeper quarantines the downloaded zip and refuses the first run; after unpacking, remove the quarantine attribute:
+
+```bash
+xattr -d com.apple.quarantine fb-dump
+```
+
+### Build from source
+
+Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+
+```bash
+git clone https://github.com/deliciousNesquik/firebird-dump-schema.git
+cd firebird-dump-schema
+
+dotnet build                                                # 0 warnings required (TreatWarningsAsErrors)
+dotnet test                                                 # the whole suite, runs serially
+dotnet publish src/FirebirdDumpSchema -r osx-arm64 -p:PublishAot=true   # one native binary per RID
+```
+
+## Usage
+
+`fb-dump` connects to a running Firebird 3, 4 or 5 server, reads the catalog, and prints the apply script to stdout — or writes the tree when `--out` is given:
+
+```bash
+# full dump: the apply script on stdout
+fb-dump -d employee -u SYSDBA > schema.sql
+
+# full dump: the tree (one .sql per object + the .fb-dump.toml manifest)
+fb-dump -d employee -u SYSDBA -o schema/
+
+# targeted refresh of one object inside an existing tree (uses the tree's own manifest)
+fb-dump -d employee -u SYSDBA CUSTOMER -o schema/
+
+# what the database holds, as "type<TAB>name", one object per line
+fb-dump -d employee -u SYSDBA --list
+
+# the effective layout as TOML — the starting point for your own
+fb-dump -d employee -u SYSDBA --print-layout
+```
+
+The password is read from `ISC_PASSWORD` only. `--database`, `--user` and `--role` also read the environment variables `FB_DATABASE`, `ISC_USER` and `FB_ROLE`. Character sets and isolation are explicit options: `--charset` (default `UTF8`), `--fallback-charset` — re-read a metadata collection through a second connection when the primary one fails to decode it (mixed-encoding legacy databases) — and `--isolation` (`read-committed` | `read-consistency` | `snapshot`; all read-only and never waiting on a lock).
+
+### Reference
+
+The command surface, verbatim from `fb-dump --help`:
+
+```text
+usage: fb-dump [-h] [--version] [-q | -v] [-d DSN] [-u USER] [-r ROLE] [--charset CHARSET]
+               [--isolation LEVEL] [--fallback-charset CHARSET] [-o DIR] [--layout PRESET|FILE]
+               [--print-layout] [--allow-partial] [--force] [--type TYPE] [--list] [NAME ...]
+
+Dump a Firebird database schema as one .sql file per object.
+
+positional arguments:
+  NAME                        object names to export; none = full dump
+
+options:
+  -h, --help                  show this help message and exit
+  --version                   show the version and exit
+  -q, --quiet                 errors only
+  -v, --verbose               debug output
+
+connection:
+  -d, --database DSN          database: alias, path or HOST:ALIAS_OR_PATH [env FB_DATABASE]
+  -u, --user USER             user name [env ISC_USER]; the password is read from ISC_PASSWORD only
+  -r, --role ROLE             SQL role to connect with [env FB_ROLE]
+  --charset CHARSET           connection character set [env FB_CHARSET, default UTF8]
+  --isolation LEVEL           transaction isolation for reading the catalog: read-committed |
+                              read-consistency | snapshot [env FB_ISOLATION, default
+                              read-committed]; snapshot gives one consistent view of the schema,
+                              read-consistency (Firebird 4+) gives it per collection. All are
+                              read-only and never wait on a lock
+  --fallback-charset CHARSET  re-read a metadata collection through a second connection with this
+                              charset when the primary one fails to decode it (mixed-encoding legacy
+                              databases)
+
+output:
+  -o, --out DIR               write the tree here instead of stdout
+  --layout PRESET|FILE        directory layout: numbered, plain, flat or a TOML file [default
+                              numbered]; a targeted export into an existing tree uses the tree's own
+                              .fb-dump.toml, and an explicit --layout must match it
+  --print-layout              print the effective layout as TOML (a starting point for your own) and
+                              exit
+  --allow-partial             full dump: produce the output (tree or script) even if some objects
+                              could not be dumped
+  --force                     full dump: replace a non-empty directory that has no .fb-dump.toml or
+                              that contains foreign entries; targeted export: write into such a
+                              directory
+
+selection:
+  --type TYPE                 object type for NAME, or the filter of --list: collation, domain,
+                              exception, external-function, external_function, function, generator,
+                              index, package, proc, procedure, role, sequence, table, trigger, udf,
+                              view
+  --list                      print "type<TAB>name" for every object and exit
+
+Without --out the SQL is printed to stdout. Diagnostics always go to stderr.
+Exit codes: 0 success, 1 infrastructure failure, 2 usage error, 3 incomplete result.
+```
+
+Trees are laid out by a layout: the `numbered` preset (the default — `01_ROLES`, …, `13_TRIGGERS`), `plain`, `flat`, or a TOML file passed to `--layout`. A targeted export into an existing tree uses that tree's own `.fb-dump.toml`, and an explicit `--layout` must match it.
+
+Exit codes:
+
+| Code | Meaning |
+| :--- | :--- |
+| `0` | success |
+| `1` | infrastructure failure |
+| `2` | usage error |
+| `3` | incomplete result (without `--allow-partial` one skipped object discards a full dump; with it the incomplete result is written and the exit stays 3) |
+
+### Applying the script
+
+The script is written for an **empty database**. The apply order, the two-artifact story, the exit-3 semantics and the known limits are documented once, in [docs/applying-the-script.md](docs/applying-the-script.md) — the single source of truth; this README deliberately does not restate them.
+
+## Development
+
+The commands:
+
+```bash
+dotnet build                                                            # 0 warnings required (TreatWarningsAsErrors)
+dotnet test                                                             # the whole suite (Microsoft.Testing.Platform)
+dotnet test -- --filter-class FirebirdDumpSchema.Tests.RenderTests      # one class; --filter-method and --filter-namespace likewise
+dotnet publish src/FirebirdDumpSchema -r osx-arm64 -p:PublishAot=true   # the native binary for one RID; no diagnostic allowed
+```
+
+- **`tools/live-check`** — the private-server recipe: a user-level Firebird 5.0.3 instance on port 30550 (nothing in `/Library` is written), two seed databases, and the live catalog gate. See [tools/live-check/README.md](tools/live-check/README.md).
+- **`tools/parity`** — the differential harness: the Python 1.x oracle and the C# product against the same fixture databases, one statement splitter, every difference accounted as EXPECTED, FOLDED or UNEXPECTED. Fixture-only; `uv run --with pytest pytest tools/parity`. See [tools/parity/README.md](tools/parity/README.md).
+
+CI runs a three-OS matrix (ubuntu-latest, macos-latest, windows-latest) that builds with zero warnings, runs the full serial suite and publishes the NativeAOT binary for `linux-x64`, `osx-arm64` and `win-x64` on every push. No Firebird runs in CI: the offline suite never opens a socket and behaves identically on all three OS, while the live gate needs a private Firebird 5 root and stays a local recipe.
+
+## Documentation
+
+The user documentation site, built from [docs/](docs/) with Astro: [deliciousnesquik.github.io/firebird-dump-schema](https://deliciousnesquik.github.io/firebird-dump-schema/)
+
+In the repository:
+
+- [Applying the script](docs/applying-the-script.md) — apply order, the two artifacts, the known limits
+- [Architecture decision records](docs/adr/) — the rewrite, the canonical-output decision, the DDL-trigger phase
+- [GLOSSARY.md](GLOSSARY.md) — the Firebird and fb-dump terms the docs use
+
+## Contributing
+
+Issues and pull requests are welcome. For larger changes, please open an issue first to discuss the direction; make sure the solution builds cleanly and all tests pass (`dotnet test`). Before contributing, read the [Code of Conduct](CODE_OF_CONDUCT.md) — no change is accepted if its rules are violated.
+
+## License
+
+**Source-available** under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): free to use, modify and share for noncommercial purposes; for commercial use, contact the author.
+
+The Firebird ADO.NET provider [`FirebirdSql.Data.FirebirdClient`](https://www.nuget.org/packages/FirebirdSql.Data.FirebirdClient), through which fb-dump connects, is licensed separately by its project under the IDPL (Initial Developer's Public License, version 1.0), a license in the Mozilla family; this repository's license does not cover it.
