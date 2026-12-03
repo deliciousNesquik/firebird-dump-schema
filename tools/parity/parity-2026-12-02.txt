@@ -183,3 +183,30 @@ git diff HEAD -- tests/Fixtures/ — empty: no fixture byte moved.
   named, AIOUD and UDR standing on their own rows; trigger-sql-security removed
   -> exit 1, exactly LC_TRG_AIOUD; restored byte-identical both times -> exit 0.
 - oracle: fb-dump 1.2.2 at 896c635; its tree 75 files, the C# tree 75 files.
+
+## addendum — the clean re-run and two errata (2026-12-03)
+
+Erratum on the header note above ("The commit under test is named in the
+header"): the header names the BASE of the run — bf60da2 with `worktree: dirty`,
+dirty because the harness's own growth (rows, folds, tests, this file) was in
+flight. That growth was committed as 5f20b94, and the Task 37 review's follow-up
+fixes as 7fdf434..40fb3af. A reader who checks out bf60da2 finds a nine-row
+table and a run that exits 1 — the header alone does not describe that state.
+
+The clean re-run at the fixed HEAD (7fdf434..40fb3af, worktree clean, the same
+AOT binary — `src/` unchanged since 5f20b94):
+
+- exit 0; 31 EXPECTED, 11 FOLDED, 0 UNEXPECTED (the FOLDED line is new code: a
+  pair equal only under a cited normalize fold is now reported, not silent).
+- the comparison block equals the committed evidence above except the two
+  package-sql-security EXPECTED lines, whose reasons quote the corrected
+  citation (src/FbDump/Ddl/Packages.cs does not exist; the clause lives in
+  src/FbDump/Ddl/ViewsPackagesTriggers.cs:24 and :120) — the delta between the
+  runs is that fix, nothing else.
+- the bite proof re-run in the fixed state: trigger-event-order removed →
+  exit 1 naming its five create-trigger pairs (AIOUD and UDR ride their own
+  rows); trigger-sql-security removed → exit 1 naming LC_TRG_AIOUD; restored →
+  exit 0.
+
+Runbook: tools/parity/README.md. A FOLDED pair never fails a run; a UNEXPECTED
+pair always does.
