@@ -88,11 +88,12 @@ public enum DdlEvents : long
 /// <summary>
 /// What a trigger fires on, decoded from its <c>RDB$TRIGGER_TYPE</c>: the kind (<see cref="Kind"/>), the
 /// time (<see cref="After"/> — before or after the event; a database trigger has none), the events as
-/// flags, and <see cref="Text"/>, a phrase for the trigger header: <c>BEFORE INSERT OR UPDATE</c>,
+/// flags, and the two phrases for the trigger header: <see cref="Text"/>, <c>BEFORE INSERT OR UPDATE</c>,
 /// <c>ON CONNECT</c>, <c>AFTER CREATE TABLE OR DROP VIEW</c> — a table trigger's events always in the one
-/// order, INSERT, UPDATE, DELETE, whatever order the slots keep them in; the order they were declared in
-/// is <see cref="TriggerTypes.DeclaredText"/>'s, and is the one a header is written with. An event this
-/// tool does not know — a newer engine's — is carried and named <c>&lt;unknown … event N&gt;</c>, never dropped.
+/// order, INSERT, UPDATE, DELETE, whatever order the slots keep them in — and <see cref="Declared"/>, the
+/// order the slots were declared in, the one a header is written with. An event this tool does not know —
+/// a newer engine's — is carried and named <c>&lt;unknown … event N&gt;</c>, never dropped;
+/// <see cref="UnknownEvents"/> says the decode met one.
 /// </summary>
 /// <param name="Kind">Whether the trigger is on a table, the database, or DDL.</param>
 /// <param name="After">After the event rather than before; false for a database trigger.</param>
@@ -100,7 +101,10 @@ public enum DdlEvents : long
 /// <param name="Database">The event of a database trigger; null for another kind, or for one this tool does not know.</param>
 /// <param name="Ddl">The DDL statements of a DDL trigger, one flag each, in the catalog's own bits.</param>
 /// <param name="Text">The phrase of the trigger header, a table trigger's events in the order INSERT, UPDATE, DELETE.</param>
-public sealed record TriggerEvents(TriggerKind Kind, bool After, DmlEvents Dml, DatabaseTriggerEvent? Database, DdlEvents Ddl, string Text);
+/// <param name="Declared">The phrase a declaration spells: a table trigger's events in the order the slots of the stored type keep them; for another kind <see cref="Text"/> itself, whose one order there is.</param>
+/// <param name="UnknownEvents">The decode named an event this tool does not know — <see cref="Text"/> carries the <c>&lt;unknown … event N&gt;</c> no declaration spells.</param>
+public sealed record TriggerEvents(TriggerKind Kind, bool After, DmlEvents Dml, DatabaseTriggerEvent? Database, DdlEvents Ddl, string Text,
+    string Declared, bool UnknownEvents);
 
 /// <summary>
 /// Decodes <c>RDB$TRIGGER_TYPE</c> as the engine's grammar defines it (<c>src/dsql/parse.y</c> and
@@ -189,26 +193,7 @@ public static class TriggerTypes
     /// spelled as the decoded text.
     /// </summary>
     /// <exception cref="InvalidOperationException"><paramref name="type"/> is not a trigger type the engine could have stored.</exception>
-    public static string DeclaredText(long type)
-    {
-        var decoded = Decode(type);
-        if (decoded.Kind != TriggerKind.Dml)
-        {
-            return decoded.Text;
-        }
-        // The stored value is the slots minus one: adding one gives them back, the first at bit 1.
-        var slots = type + 1;
-        var names = new List<string>(3);
-        for (var slot = 1; slot <= 3; slot++)
-        {
-            var code = Event((slots >> (slot * 2 - 1)) & 3);
-            if (code != DmlEvents.None)
-            {
-                names.Add(Name(code));
-            }
-        }
-        return $"{Time(decoded.After)} {string.Join(" OR ", names)}";
-    }
+    public static string DeclaredText(long type) => Decode(type).Declared;
 
     static TriggerEvents Table(long type)
     {
@@ -220,7 +205,24 @@ public static class TriggerTypes
         {
             throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"RDB$TRIGGER_TYPE {type} names no event"));
         }
-        return new TriggerEvents(TriggerKind.Dml, after, events, null, DdlEvents.None, $"{Time(after)} {Join(events)}");
+        return new TriggerEvents(TriggerKind.Dml, after, events, null, DdlEvents.None, $"{Time(after)} {Join(events)}",
+            DeclaredPhrase(after, slots), UnknownEvents: false);
+    }
+
+    // The phrase the declaration's order spells: the events as their slots keep them, canonical order
+    // whatever it would say. Every DML event is known, so the phrase is always a declaration's.
+    static string DeclaredPhrase(bool after, long slots)
+    {
+        var names = new List<string>(3);
+        for (var slot = 1; slot <= 3; slot++)
+        {
+            var code = Event((slots >> (slot * 2 - 1)) & 3);
+            if (code != DmlEvents.None)
+            {
+                names.Add(Name(code));
+            }
+        }
+        return $"{Time(after)} {string.Join(" OR ", names)}";
     }
 
     static DmlEvents Event(long slot) => slot switch
@@ -264,7 +266,8 @@ public static class TriggerTypes
         var code = (int)(type & ~KindMask);
         var known = code is >= 0 and <= (int)DatabaseTriggerEvent.TransactionRollback ? (DatabaseTriggerEvent?)code : null;
         var text = known is { } knownEvent ? Known(knownEvent) : string.Create(CultureInfo.InvariantCulture, $"<unknown database event {code}>");
-        return new TriggerEvents(TriggerKind.Database, false, DmlEvents.None, known, DdlEvents.None, "ON " + text);
+        var phrase = "ON " + text;
+        return new TriggerEvents(TriggerKind.Database, false, DmlEvents.None, known, DdlEvents.None, phrase, phrase, known is null);
     }
 
     static string Known(DatabaseTriggerEvent @event) => @event switch
@@ -287,18 +290,29 @@ public static class TriggerTypes
         }
         if (events == AnyDdl)
         {
-            return new TriggerEvents(TriggerKind.Ddl, after, DmlEvents.None, null, events, $"{Time(after)} ANY DDL STATEMENT");
+            var phrase = $"{Time(after)} ANY DDL STATEMENT";
+            return new TriggerEvents(TriggerKind.Ddl, after, DmlEvents.None, null, events, phrase, phrase, UnknownEvents: false);
         }
         var names = new List<string>(47);
+        var unknown = false;
         for (var bit = 1; bit < 64; bit++)
         {
             if ((events & (DdlEvents)(1L << bit)) != 0)
             {
                 var flag = (DdlEvents)(1L << bit);
-                names.Add(Name(flag) ?? string.Create(CultureInfo.InvariantCulture, $"<unknown DDL event {bit}>"));
+                if (Name(flag) is { } name)
+                {
+                    names.Add(name);
+                }
+                else
+                {
+                    unknown = true;
+                    names.Add(string.Create(CultureInfo.InvariantCulture, $"<unknown DDL event {bit}>"));
+                }
             }
         }
-        return new TriggerEvents(TriggerKind.Ddl, after, DmlEvents.None, null, events, $"{Time(after)} {string.Join(" OR ", names)}");
+        var text = $"{Time(after)} {string.Join(" OR ", names)}";
+        return new TriggerEvents(TriggerKind.Ddl, after, DmlEvents.None, null, events, text, text, unknown);
     }
 
     static string Time(bool after) => after ? "AFTER" : "BEFORE";

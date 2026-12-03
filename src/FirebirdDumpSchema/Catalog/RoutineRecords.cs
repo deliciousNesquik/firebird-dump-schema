@@ -124,7 +124,7 @@ public sealed record PackageRecord(string Name, string? HeaderSource, string? Bo
 /// </summary>
 /// <param name="Name"><c>RDB$TRIGGER_NAME</c>.</param>
 /// <param name="RelationName"><c>RDB$RELATION_NAME</c>: the table or view a table trigger fires for; null for a database or DDL trigger.</param>
-/// <param name="TriggerType"><c>RDB$TRIGGER_TYPE</c>, the raw value: a table trigger's header is spelled from its slots, in the order the events were declared — the order the engine stores again (<see cref="TriggerTypes.DeclaredText"/>).</param>
+/// <param name="TriggerType"><c>RDB$TRIGGER_TYPE</c>, the raw value: a table trigger's header is spelled from its slots, in the order the events were declared — the order the engine stores again (<see cref="TriggerEvents.Declared"/>).</param>
 /// <param name="Events">What it fires on, decoded from the raw value.</param>
 /// <param name="Sequence"><c>RDB$TRIGGER_SEQUENCE</c>: its position among the triggers on the same event.</param>
 /// <param name="Active">Whether <c>RDB$TRIGGER_INACTIVE</c> is 0.</param>

@@ -44,7 +44,7 @@ namespace FirebirdDumpSchema;
 /// <item>the events are decoded from <c>RDB$TRIGGER_TYPE</c> — <c>BEFORE UPDATE OR INSERT</c>,
 /// <c>ON TRANSACTION START</c>, <c>AFTER CREATE TABLE OR ALTER TABLE</c>,
 /// <c>BEFORE ANY DDL STATEMENT</c>. A table trigger's are written in the order they were declared in, the
-/// order the stored type's slots keep and the engine stores again (<see cref="TriggerTypes.DeclaredText"/>):
+/// order the stored type's slots keep and the engine stores again (<see cref="TriggerEvents.Declared"/>):
 /// the same events in the decode's one order would come back as another stored type. One the decode names
 /// as unknown is no statement's, and the trigger fails by name with what was found;</item>
 /// <item><c>ON relation</c> for a table trigger — a view's, too, <c>symbol_table_name</c> being either —
@@ -200,20 +200,21 @@ public static class ViewsPackagesTriggers
         return artifacts;
     }
 
-    // The events as the header writes them. A table trigger's are spelled from the slots of the stored
-    // type, in the order they were declared in — the order the engine stores again (TriggerTypes.
-    // DeclaredText); the decode's text has them always INSERT, UPDATE, DELETE, and a header in that order
-    // would bring an UPDATE OR INSERT trigger back as another stored type. A database or DDL trigger has
-    // one order only: the decode's text. The decode names an event this tool does not know "<unknown …
-    // event N>" — carried so that nothing is dropped in silence (TriggerTypes) — and no statement spells
-    // such a header: the trigger fails by name, with what was found.
+    // The events as the header writes them: the declared phrase the decode carries beside the canonical
+    // one (TriggerEvents.Declared) — a table trigger's events spelled from the slots of the stored type,
+    // in the order they were declared in, which is the order the engine stores again for a header written
+    // in it; the decode's text has them always INSERT, UPDATE, DELETE, and a header in that order would
+    // bring an UPDATE OR INSERT trigger back as another stored type. A database or DDL trigger has one
+    // order only, and the two phrases are the same. An event the decode does not know — "<unknown …
+    // event N>", carried so that nothing is dropped in silence (TriggerEvents.UnknownEvents) — no
+    // statement spells: the trigger fails by name, with what was found.
     static string Events(TriggerRecord r, string name)
     {
-        if (r.Events.Text.Contains("<unknown", StringComparison.Ordinal))
+        if (r.Events.UnknownEvents)
         {
             throw new InvalidOperationException($"trigger {name} fires on an event no declaration spells: {r.Events.Text}");
         }
-        return r.Events.Kind == TriggerKind.Dml ? TriggerTypes.DeclaredText(r.TriggerType) : r.Events.Text;
+        return r.Events.Declared;
     }
 
     // What stands behind the header: our AS and the stored body, or — for an external-engine trigger — the
