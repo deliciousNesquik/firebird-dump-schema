@@ -207,3 +207,10 @@ git status --porcelain at the capture: only ` M CODE_OF_CONDUCT.md` — the user
 own contact edit, deliberately left unstaged; it rides the user's cutover push
 (docs/release/cutover.md). Nothing else is uncommitted. The commit that lands
 this evidence adds only this file and AGENTS.md's phase close.
+
+## erratum — the whole-phase review's re-run (2026-12-03)
+
+The whole-phase review re-ran the differential at `da799ae` (the phase's final
+HEAD, two docs-only commits after this file's capture): exit 0, `unexpected: 0`,
+31 EXPECTED / 11 FOLDED — byte-identical to the committed comparison block. The
+bite rows engage as recorded. The post-push checklist above is unchanged.

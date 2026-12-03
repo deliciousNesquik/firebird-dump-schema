@@ -28,9 +28,9 @@
 # on every push.
 #
 # The merge steps (download-artifact, the checksums, `gh release create`) have no dry run: the
-# strict gate requires `--version` to equal `${GITHUB_REF_NAME#v}`, and Meta.Version stays at
-# 1.0.0 until Task 42 flips it, so no throwaway tag could pass — the release job's first run is
-# the v2.0.0 release itself, verified post-push by docs/release/cutover.md steps 3–4 and Task 43's
+# strict gate requires `--version` to equal `${GITHUB_REF_NAME#v}` byte for byte — a throwaway tag
+# cannot pass (the binary must say the tag's version). The release job's first run is the v2.0.0
+# release itself, verified post-push by docs/release/cutover.md steps 3–4 and Task 43's
 # checklist. GitHub reads this workflow from the tagged commit, so a failure there is fixed on
 # main and the tag is moved — deleted and re-pushed under the same name — which re-runs the whole
 # workflow against the fixed commit.

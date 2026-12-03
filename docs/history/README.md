@@ -5,9 +5,9 @@ phase (2: catalog and grants, 3: the DDL engine, 4: the writer, 5: parity, CI,
 release and cutover) — copied verbatim from the Python repository where the
 project started (`docs/superpowers/plans/`, the clone that `python-1x-legacy`
 preserves after the cutover). They are the record of how the tool was built and
-why each phase is ordered the way it is; the task checkboxes record what was
-actually executed, and the dated controller amendments inside them record the
-decisions that changed course.
+why each phase is ordered the way it is; the plans record what was planned and
+the dated controller amendments record the decisions that changed course — the
+commit log is the record of what actually ran.
 
 Where the plans and the architecture decision records disagree, the ADRs under
 [docs/adr/](../adr/) supersede — most visibly [ADR-0002](../adr/0002-no-parity-canonical-csharp.md),

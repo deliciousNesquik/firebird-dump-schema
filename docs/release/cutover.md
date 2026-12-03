@@ -50,6 +50,12 @@ The release workflow refuses a tag whose number does not match the binary's own
    the repository and survive both the rename and the force-push below.
    GitHub redirects the old URL automatically and keeps redirecting (no new
    repo is created under the old name).
+3. **While in Settings: enable Pages for GitHub Actions** — **Settings** →
+   **Pages** → **Build and deployment** → **Source** → **GitHub Actions**.
+   The push carries `docs/` and `.github/workflows/docs.yml`; its deploy job
+   publishes the documentation site, and without this setting the first
+   `docs` run is red (the Pages API answers 404 until a source is chosen)
+   and the README's Documentation link stays dead.
 
 If the rename is skipped, the kit's ~15 `deliciousNesquik/firebird-dump-schema`
 slug references (README, LICENSE, docs site) must be swapped to

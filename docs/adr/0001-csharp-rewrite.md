@@ -2,7 +2,8 @@
 
 ## Status
 
-Proposed
+Accepted (2026-12-02, controller — the rewrite shipped through the phase gates; the license was
+amended to PolyForm Noncommercial 1.0.0 at the public-ready cutover, see the amendment above)
 
 Amended 2026-12-02, controller: the project ships under PolyForm Noncommercial
 1.0.0 (the firebird-trace-analyzer sibling's license), superseding this ADR's
