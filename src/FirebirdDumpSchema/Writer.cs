@@ -45,7 +45,10 @@ public static class Writer
     /// <summary>
     /// The same checks a write runs, before the catalog is read: a target that can never be written
     /// is reported in milliseconds, not after the schema came in. <paramref name="layout"/> null is
-    /// no unowned-entries check (a targeted export deletes nothing).
+    /// no unowned-entries check and no current-directory refusal (a targeted export deletes
+    /// nothing). The write runs every check again — the directory and the process's current
+    /// directory can both change while the schema is read — so a pass here is a fast no, never a
+    /// permit.
     /// </summary>
     /// <exception cref="WriterException">The location cannot be used as it stands.</exception>
     public static void Precheck(string outDir, bool force = false, Layout? layout = null)
@@ -53,6 +56,10 @@ public static class Writer
         outDir = Resolve(outDir);
         CheckTarget(outDir, force);
         CheckUnownedEntries(outDir, layout, force);
+        if (layout is not null)
+        {
+            JudgeCwd(outDir);
+        }
     }
 
     /// <summary>
@@ -113,13 +120,7 @@ public static class Writer
         // root the rebuild runs in place, with no staging beside it: the rebuild removes the
         // target's entries, never the target the process stands in. The honoured case is pinned
         // live on Windows by the CI matrix's runs of the suite.
-        var cwdPosition = CwdPositionIn(outDir, Environment.CurrentDirectory);
-        if (cwdPosition == CwdPosition.UnderTarget)
-        {
-            throw new WriterException(
-                $"{outDir} holds the current directory ({Environment.CurrentDirectory})"
-                + " — leave that directory first and dump again");
-        }
+        var cwdPosition = JudgeCwd(outDir);
         if (cwdPosition == CwdPosition.AtTarget)
         {
             Log.Debug($"{outDir} cannot be swapped (the current directory is inside it); rebuilding it in place");
@@ -254,9 +255,12 @@ public static class Writer
     /// comparison is of two kernel-meanings, not two spellings. The kernel hands the process its
     /// current directory canonical (/private/var/… on macOS) while the target keeps the spelling
     /// it was given, and an ancestor link (/tmp on macOS) would leave the two sharing no prefix.
-    /// A path comparison, not a culture's: the relative path from the target to the cwd is empty
-    /// or "." (at the target), or neither fully qualified (another root, a Windows drive) nor
-    /// starting with ".." (outside).
+    /// A path comparison, not a culture's: outside is a relative path that is fully qualified
+    /// (another root, a Windows drive), the bare <c>..</c>, or a <c>..</c> segment (<c>../</c>,
+    /// <c>..\</c>) — an entry merely named <c>..notes</c> under the target reads under it, and is
+    /// refused, never swapped away. The compare is ordinal in code while macOS and Windows fold
+    /// case in the filesystem itself: with the target spelled as its directory is spelled, a
+    /// case-only divergence reads under it and refuses — the safe direction.
     /// </summary>
     internal static CwdPosition CwdPositionIn(string outDir, string cwd)
     {
@@ -265,9 +269,12 @@ public static class Writer
         {
             return CwdPosition.AtTarget;
         }
-        return !Path.IsPathFullyQualified(relative) && !relative.StartsWith("..", StringComparison.Ordinal)
-            ? CwdPosition.UnderTarget
-            : CwdPosition.Outside;
+        return Path.IsPathFullyQualified(relative)
+            || relative == ".."
+            || relative.StartsWith("../", StringComparison.Ordinal)
+            || relative.StartsWith(@"..\", StringComparison.Ordinal)
+            ? CwdPosition.Outside
+            : CwdPosition.UnderTarget;
     }
 
     /// <summary>
@@ -515,6 +522,21 @@ public static class Writer
         }
     }
 
+    // The refusal both gates share. The precheck names a doomed run in milliseconds; the swap
+    // judges again, because the process's current directory can legitimately differ between the
+    // two moments — the swap-time answer is the truthful one. The directory is read once, so the
+    // message names the directory that was judged.
+    static CwdPosition JudgeCwd(string outDir)
+    {
+        var cwd = Environment.CurrentDirectory;
+        var position = CwdPositionIn(outDir, cwd);
+        return position == CwdPosition.UnderTarget
+            ? throw new WriterException(
+                $"{outDir} holds the current directory ({cwd})"
+                + " — leave that directory first and dump again")
+            : position;
+    }
+
     // ---- the filesystem pieces ----
 
     // The files, in the order they arrive — the walk's, already canonical. Every relative path is
@@ -587,7 +609,9 @@ public static class Writer
             }
             catch (IOException)
             {
-                // The component stays lexical.
+                // The component stays lexical — this one, not a shorter prefix: everything after
+                // it is built on it as given.
+                current = candidate;
             }
         }
         return current;

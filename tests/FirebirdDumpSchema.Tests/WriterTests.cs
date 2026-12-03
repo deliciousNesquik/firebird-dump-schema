@@ -423,6 +423,41 @@ public class WriterTests : IDisposable
         Assert.Equal("", stderr.ToString());
     }
 
+    [Fact]
+    public void The_precheck_carries_the_cwd_under_target_refusal()
+    {
+        // The refusal used to run at the swap alone: a shell standing under the target had its
+        // whole catalog read before the refusal was named. The precheck answers the same question
+        // in milliseconds, keyed like the strangers check — the full-dump shape, the only one that
+        // deletes anything. The swap judges again: the current directory can legitimately differ
+        // between the two moments, so a pass here is a fast no, never a permit.
+        var tree = Tree();
+        Writer.ReplaceTree([("DATABASE.sql", "old\n"), ("07_TABLES/A.sql", "old\n")], tree,
+            Numbered.ToToml(), layout: Numbered);
+
+        var cwd = Environment.CurrentDirectory;
+        Environment.CurrentDirectory = parent.File("schema/07_TABLES");
+        var standing = Environment.CurrentDirectory; // the process spells its cwd canonically
+        WriterException error;
+        try
+        {
+            error = Assert.Throws<WriterException>(() => Writer.Precheck(tree, layout: Numbered));
+            // A targeted export deletes nothing: no refusal is keyed on the full-dump shape.
+            Writer.Precheck(tree, layout: null);
+        }
+        finally
+        {
+            // The cwd is back before the scratch parent disposes: a cwd inside it would keep the
+            // directory alive and turn a real failure into a cleanup leak.
+            Environment.CurrentDirectory = cwd;
+        }
+
+        Assert.Equal(
+            $"{tree} holds the current directory ({standing}) — leave that directory first and dump again",
+            error.Message);
+        Assert.Equal("", stderr.ToString());
+    }
+
     // ---- the targeted refresh ----
 
     [Fact]
@@ -675,6 +710,11 @@ public class WriterTests : IDisposable
         // here the cwd is the look-alike, the target the real thing.
         Assert.False(Writer.NeedsInPlace(tree, parent.File("tree2")));
         Assert.False(Writer.NeedsInPlace(tree, parent.File("tree-long")));
+
+        // An entry named with a leading dot-dot is a directory UNDER the target, not the parent:
+        // outside is the bare ".." or a ".." path segment, never a name that merely begins with it.
+        Assert.Equal(Writer.CwdPosition.UnderTarget, Writer.CwdPositionIn(tree, parent.File("tree/..notes")));
+        Assert.True(Writer.NeedsInPlace(tree, parent.File("tree/..notes")));
     }
 
     [Fact]
@@ -811,6 +851,17 @@ public class WriterTests : IDisposable
         var tree = parent.File("alias/schema"); // a real directory itself — no link of its own
         Writer.ReplaceTree([("DATABASE.sql", "old\n")], tree, Numbered.ToToml(), layout: Numbered);
 
+        // The identity pin: a mode set by hand before the second run and found again after proves
+        // the directory the process stands in is the one that survived — a swapped-in tree carries
+        // the filesystem's default instead. Unix file modes don't apply on Windows; the skip above
+        // is why the test never reaches the pin there.
+        const UnixFileMode pinned = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.GroupExecute; // 0710 — no directory a writer creates carries it
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(tree, pinned);
+        }
+
         Log.SetLevel(Level.Verbose);
         var cwd = Environment.CurrentDirectory;
         Environment.CurrentDirectory = tree;
@@ -830,6 +881,10 @@ public class WriterTests : IDisposable
             $"[DEBUG] {tree} cannot be swapped (the current directory is inside it); rebuilding it in place\n",
             stderr.ToString());
         Assert.Equal("new\n", File.ReadAllText(parent.File("real/schema/DATABASE.sql"))); // rebuilt in place
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(pinned, File.GetUnixFileMode(tree)); // the same directory survived the run
+        }
         Assert.Equal([".fb-dump.toml", "DATABASE.sql"], Listing(tree));
         Assert.Equal(["schema"], Listing(real)); // no .schema.fb-dump-* beside the tree, inside the alias
     }
@@ -869,6 +924,48 @@ public class WriterTests : IDisposable
         Assert.Equal("old\n", File.ReadAllText(parent.File("schema/DATABASE.sql"))); // the tree untouched
         Assert.Equal("old\n", File.ReadAllText(parent.File("schema/07_TABLES/A.sql")));
         Assert.Equal([".fb-dump.toml", "07_TABLES", "DATABASE.sql"], Listing(tree));
+        Assert.Equal(["schema"], Listing(parent.Path)); // no staging, no previous, nothing left over
+        Assert.Equal("", stderr.ToString());
+    }
+
+    [Fact]
+    public void The_current_directory_in_an_entry_named_dotdot_is_refused_too()
+    {
+        // The guard reads a directory whose NAME begins with dot-dot outside the target when it
+        // tests only a ".." prefix: the swap then renames the tree the process stands in away and
+        // deletes the cwd's own subtree — the exact failure the cwd-under-target ruling exists to
+        // prevent. Outside is the bare ".." or a ".." path segment; "..notes" is an entry of the
+        // target like any other, and is refused. It is a stranger to the layout, so the run comes
+        // in with --force: the refusal must hold with the strangers check waived too.
+        var tree = Tree();
+        Writer.ReplaceTree([("DATABASE.sql", "old\n")], tree, Numbered.ToToml(), layout: Numbered);
+        Directory.CreateDirectory(parent.File("schema/..notes"));
+        File.WriteAllText(parent.File("schema/..notes/A.sql"), "keep\n");
+
+        var cwd = Environment.CurrentDirectory;
+        Environment.CurrentDirectory = parent.File("schema/..notes");
+        var standing = Environment.CurrentDirectory; // the process spells its cwd canonically
+        WriterException error;
+        try
+        {
+            error = Assert.Throws<WriterException>(() =>
+                Writer.ReplaceTree([("DATABASE.sql", "new\n")], tree, Numbered.ToToml(), force: true, layout: Numbered));
+        }
+        finally
+        {
+            // The cwd is back before the scratch parent disposes: a cwd inside it would keep the
+            // directory alive and turn a real failure into a cleanup leak.
+            Environment.CurrentDirectory = cwd;
+        }
+
+        // The cwd's part of the message is the canonical spelling — what the process was handed.
+        Assert.Equal(
+            $"{tree} holds the current directory ({standing}) — leave that directory first and dump again",
+            error.Message);
+        Assert.Equal("old\n", File.ReadAllText(parent.File("schema/DATABASE.sql"))); // the tree untouched
+        Assert.Equal("keep\n", File.ReadAllText(parent.File("schema/..notes/A.sql"))); // the cwd's own subtree untouched
+        // Ordinal: the second dot sorts "..notes" before ".fb-dump.toml".
+        Assert.Equal(["..notes", ".fb-dump.toml", "DATABASE.sql"], Listing(tree));
         Assert.Equal(["schema"], Listing(parent.Path)); // no staging, no previous, nothing left over
         Assert.Equal("", stderr.ToString());
     }
