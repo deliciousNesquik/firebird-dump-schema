@@ -5,22 +5,32 @@ layout: ../layouts/Base.astro
 
 # firebird-dump-schema
 
-**`fb-dump`** reads a live Firebird 3/4/5 catalog and writes the schema out as SQL: one `.sql` file per object in a directory tree (`--out`), or one ordered apply script on stdout. One native executable per OS — no runtime to install, no Firebird client library needed.
+**`fb-dump`** reads a live Firebird 3/4/5 catalog and writes the schema out as SQL: one ordered apply script on stdout, or one `.sql` file per object in a directory tree (`--out`). One native executable per OS — no runtime to install, no Firebird client library needed.
 
-## Getting started
+## Sixty seconds
 
-Download a per-RID zip from [Releases](https://github.com/deliciousNesquik/firebird-dump-schema/releases), unpack and run:
+1. **Install** — download a per-RID zip from [Releases](https://github.com/deliciousNesquik/firebird-dump-schema/releases), unpack, verify the SHA256 (the [README's install section](https://github.com/deliciousNesquik/firebird-dump-schema#install) has the table and the checksums).
+2. **Dump** — point it at a database:
+   ```bash
+   export ISC_PASSWORD=…                    # the password has no flag, by design
+   fb-dump -d employee -u SYSDBA > schema.sql   # the apply script, or:
+   fb-dump -d employee -u SYSDBA -o schema/     # the tree
+   ```
+   (full reference: [the command reference](cli/))
+3. **Apply** — run the script against an *empty* Firebird database and the schema comes back ([Applying the script](applying-the-script/)).
 
-```bash
-fb-dump -d employee -u SYSDBA > schema.sql      # the apply script
-fb-dump -d employee -u SYSDBA -o schema/        # the tree
-```
+The two artifacts in two sentences: **the script** is executable SQL in the apply order — roles first, routine headers before anything that calls them, comments and grants last — written to restore the schema in one pass. **The tree** is the same schema as readable, diffable files plus a `.fb-dump.toml` manifest — what you keep in git and refresh object-by-object with `fb-dump LC_PARENT -o schema/`.
 
-The install table, SHA256 verification, the full command reference and building from source live in the repository's [README](https://github.com/deliciousNesquik/firebird-dump-schema#readme).
+## The manual
 
-## Documentation
+- [The command reference](cli/) — every mode and every flag: defaults, exact refusal texts, exit codes, environment variables.
+- [What fb-dump writes](output/) — the script, the tree, the manifest, the listings; real output throughout.
+- [Why it works this way](design/) — the design rationale: canonical output, the native binary, all-or-nothing dumps, triggers and the tail, determinism.
+- [Applying the script](applying-the-script/) — the two artifacts, the apply order, exit-3 semantics.
+- [Known limits](limits/) — the five shapes an apply or re-dump deserves attention for.
+- [Architecture decision records](https://github.com/deliciousNesquik/firebird-dump-schema/tree/main/docs/adr) — the full design arguments behind [the design chapter](design/).
+- [Glossary](https://github.com/deliciousNesquik/firebird-dump-schema/blob/main/GLOSSARY.md) — the Firebird and fb-dump terms the docs use.
 
-- [Applying the script](applying-the-script/) — the two artifacts and the apply order
-- [Known limits](limits/) — the five shapes an apply or re-dump deserves attention for
-- [Architecture decision records](https://github.com/deliciousNesquik/firebird-dump-schema/tree/main/docs/adr) — why the rewrite is canonical, why the phases are ordered the way they are
-- [Glossary](https://github.com/deliciousNesquik/firebird-dump-schema/blob/main/GLOSSARY.md) — the Firebird and fb-dump terms the docs use
+The repository's [README](https://github.com/deliciousNesquik/firebird-dump-schema#readme) carries the install table, SHA256 verification, building from source and the usage quick-start; this site is the full manual.
+
+This site is English-only for now; a Russian translation of the manual is planned as future work.
