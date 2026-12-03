@@ -694,6 +694,30 @@ public class WriterTests : IDisposable
     }
 
     [Fact]
+    public void NeedsInPlace_resolves_the_target_ancestors_before_the_comparison()
+    {
+        // The carried case at the predicate: neither the target nor the cwd is a link — an
+        // ANCESTOR of the target is, and the cwd arrives spelled through what the link points at.
+        // The component-wise resolution of both sides is what makes the relationship visible.
+        var real = parent.File("real");
+        Directory.CreateDirectory(real);
+        var alias = parent.File("alias");
+        SymLink(alias, real);
+        var target = parent.File("alias/schema"); // a real directory under the link
+        Directory.CreateDirectory(target);
+
+        Assert.Equal(Writer.CwdPosition.AtTarget, Writer.CwdPositionIn(target, parent.File("real/schema")));
+        Assert.True(Writer.NeedsInPlace(target, parent.File("real/schema")));
+        // Strictly under: a different directory inside the target, spelled through the same link —
+        // the relationship the refusal keys on.
+        Assert.Equal(Writer.CwdPosition.UnderTarget,
+            Writer.CwdPositionIn(target, parent.File("alias/schema/under")));
+        // And still outside: the link's parent is not the target.
+        Assert.Equal(Writer.CwdPosition.Outside, Writer.CwdPositionIn(target, real));
+        Assert.False(Writer.NeedsInPlace(target, real));
+    }
+
+    [Fact]
     public void The_directory_holding_the_current_directory_is_rebuilt_in_place()
     {
         var tree = Tree();
@@ -765,6 +789,88 @@ public class WriterTests : IDisposable
         Assert.Equal([".fb-dump.toml", "DATABASE.sql"], Listing(stale)); // the stale tree is untouched
         Assert.Equal("old\n", File.ReadAllText(parent.File(".schema.fb-dump-old/DATABASE.sql")));
         Assert.Equal([".schema.fb-dump-old", "schema"], Listing(parent.Path));
+    }
+
+    [Fact]
+    public void The_directory_under_a_symlinked_ancestor_holding_the_current_directory_is_rebuilt_in_place()
+    {
+        // The ledger's carried case: the target is a real directory, but an ANCESTOR of it is a
+        // link (on macOS the temp root is exactly this: /tmp → /private/tmp). The kernel spells
+        // the process's cwd through that link while the target keeps the spelling it was given;
+        // only a resolution of the ancestors — not of the link at the path's end — makes the two
+        // comparable. Before it, the lexical compare answered "outside", the swap renamed the
+        // tree the process stood in away, and the shell was stranded.
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("the kernel keeps the linked spelling of the cwd there — the canonical spelling this edge rides on does not arise");
+        }
+        var real = parent.File("real");
+        Directory.CreateDirectory(real);
+        var alias = parent.File("alias");
+        SymLink(alias, real);
+        var tree = parent.File("alias/schema"); // a real directory itself — no link of its own
+        Writer.ReplaceTree([("DATABASE.sql", "old\n")], tree, Numbered.ToToml(), layout: Numbered);
+
+        Log.SetLevel(Level.Verbose);
+        var cwd = Environment.CurrentDirectory;
+        Environment.CurrentDirectory = tree;
+        try
+        {
+            Writer.ReplaceTree([("DATABASE.sql", "new\n")], tree, Numbered.ToToml(), layout: Numbered);
+        }
+        finally
+        {
+            // The cwd is back before the scratch parent disposes: a cwd inside it would keep the
+            // directory alive and turn a real failure into a cleanup leak.
+            Environment.CurrentDirectory = cwd;
+        }
+
+        // The Debug line names the target as the run spelled it — through the link.
+        Assert.Equal(
+            $"[DEBUG] {tree} cannot be swapped (the current directory is inside it); rebuilding it in place\n",
+            stderr.ToString());
+        Assert.Equal("new\n", File.ReadAllText(parent.File("real/schema/DATABASE.sql"))); // rebuilt in place
+        Assert.Equal([".fb-dump.toml", "DATABASE.sql"], Listing(tree));
+        Assert.Equal(["schema"], Listing(real)); // no .schema.fb-dump-* beside the tree, inside the alias
+    }
+
+    [Fact]
+    public void The_current_directory_strictly_under_the_target_is_refused()
+    {
+        // NeedsInPlace answers true for a cwd under the target as well as at it — but the rebuild
+        // removes every entry of the target, the cwd's own subdirectory with them: stranding the
+        // shell on Unix, failing mid-loop on Windows. Fail-loud beats stranding — the refusal
+        // names both directories, before anything is touched. The subdirectory the shell stands
+        // in is a tree's own (07_TABLES): a foreign one is refused as a stranger first.
+        var tree = Tree();
+        Writer.ReplaceTree([("DATABASE.sql", "old\n"), ("07_TABLES/A.sql", "old\n")], tree,
+            Numbered.ToToml(), layout: Numbered);
+
+        var cwd = Environment.CurrentDirectory;
+        Environment.CurrentDirectory = parent.File("schema/07_TABLES");
+        var standing = Environment.CurrentDirectory; // the process spells its cwd canonically
+        WriterException error;
+        try
+        {
+            error = Assert.Throws<WriterException>(() =>
+                Writer.ReplaceTree([("DATABASE.sql", "new\n")], tree, Numbered.ToToml(), layout: Numbered));
+        }
+        finally
+        {
+            // The cwd is back before the scratch parent disposes: a cwd inside it would keep the
+            // directory alive and turn a real failure into a cleanup leak.
+            Environment.CurrentDirectory = cwd;
+        }
+
+        // The cwd's part of the message is the canonical spelling — what the process was handed.
+        Assert.Equal(
+            $"{tree} holds the current directory ({standing}) — leave that directory first and dump again",
+            error.Message);
+        Assert.Equal("old\n", File.ReadAllText(parent.File("schema/DATABASE.sql"))); // the tree untouched
+        Assert.Equal("old\n", File.ReadAllText(parent.File("schema/07_TABLES/A.sql")));
+        Assert.Equal([".fb-dump.toml", "07_TABLES", "DATABASE.sql"], Listing(tree));
+        Assert.Equal(["schema"], Listing(parent.Path)); // no staging, no previous, nothing left over
+        Assert.Equal("", stderr.ToString());
     }
 
     [Fact]

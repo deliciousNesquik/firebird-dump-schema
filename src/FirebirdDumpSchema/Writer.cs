@@ -18,9 +18,11 @@ public sealed class WriterException(string message) : Exception(message);
 /// the renames, and a crash there is recovered on the next run. A failure before the swap leaves
 /// the old tree intact and no staging anywhere; a failure of the second rename restores the
 /// previous tree before rethrowing. A target that cannot be renamed — the current directory
-/// stands inside it, the parent refuses the staging, the rename itself fails — is rebuilt in
-/// place (<see cref="ReplaceInPlace"/>): the fallback is chosen before any cleanup can run, so
-/// the staging that holds the only copy of the new tree is never removed behind it.
+/// standing at its root, a parent that refuses the staging, the rename itself failing — is
+/// rebuilt in place (<see cref="ReplaceInPlace"/>): the fallback is chosen before any cleanup
+/// can run, so the staging that holds the only copy of the new tree is never removed behind it.
+/// A current directory strictly under the target is refused before anything is touched: the
+/// rebuild would delete the directory the process stands in.
 /// </summary>
 public static class Writer
 {
@@ -59,7 +61,7 @@ public static class Writer
     /// tree put back; the target checked; the staging created fresh; the files and then the
     /// manifest written into it; the rename — whole when the target is absent, both renames when
     /// it is not. When the target cannot be renamed the swap is replaced by the in-place rebuild:
-    /// the current directory inside the target (decided by <see cref="NeedsInPlace"/>), a parent
+    /// the current directory at the target (decided by <see cref="CwdPositionIn"/>), a parent
     /// that refuses the staging, or the first rename failing — then the new tree goes in from the
     /// staging the swap already holds, or from the target's own when no staging was built. As in
     /// <see cref="Precheck"/>, a null <paramref name="layout"/> skips the strangers check (a
@@ -103,15 +105,22 @@ public static class Writer
         CheckUnownedEntries(outDir, layout, force);
 
         // The target that holds the current directory cannot be swapped aside — the process would
-        // stand in a path that no longer exists — so it is rebuilt where it stands, with no
-        // staging beside it. The honoured case is cwd == the target root, pinned live on Windows
-        // by the CI matrix's runs of the suite. NeedsInPlace answers true for a cwd in a
-        // subdirectory too, and the rebuild removes every entry of the target, that subdirectory
-        // with them — on Unix the shell is stranded exactly as the swap would strand it; on
-        // Windows the delete of the cwd's own directory fails mid-loop (mixed tree, staging kept,
-        // exit 1). That subdirectory case is documented, not pinned: Task 39 rules it or refuses
-        // it, and until then this failure mode stands.
-        if (NeedsInPlace(outDir, Environment.CurrentDirectory))
+        // stand in a path that no longer exists. Where the process stands decides, both paths
+        // resolved component by component first (CwdPositionIn): strictly under the target is
+        // refused — the in-place rebuild removes every entry of the target, the cwd's own
+        // subdirectory with them, stranding the shell on Unix and failing mid-loop on Windows,
+        // and fail-loud beats stranding; the user leaves the subdirectory first. At the target's
+        // root the rebuild runs in place, with no staging beside it: the rebuild removes the
+        // target's entries, never the target the process stands in. The honoured case is pinned
+        // live on Windows by the CI matrix's runs of the suite.
+        var cwdPosition = CwdPositionIn(outDir, Environment.CurrentDirectory);
+        if (cwdPosition == CwdPosition.UnderTarget)
+        {
+            throw new WriterException(
+                $"{outDir} holds the current directory ({Environment.CurrentDirectory})"
+                + " — leave that directory first and dump again");
+        }
+        if (cwdPosition == CwdPosition.AtTarget)
         {
             Log.Debug($"{outDir} cannot be swapped (the current directory is inside it); rebuilding it in place");
             var written = ReplaceInPlace(files, outDir, manifest, null);
@@ -226,38 +235,49 @@ public static class Writer
         return count;
     }
 
+    /// <summary>Where the current directory stands against a target.</summary>
+    internal enum CwdPosition
+    {
+        /// <summary>Not the target and not under it: the swap runs.</summary>
+        Outside,
+
+        /// <summary>The target's own root: the rebuild runs in place.</summary>
+        AtTarget,
+
+        /// <summary>Strictly under the target: refused — the rebuild would delete it.</summary>
+        UnderTarget,
+    }
+
+    /// <summary>
+    /// Where <paramref name="cwd"/> stands against <paramref name="outDir"/>: outside it, at its
+    /// root, or strictly under it. Both paths are resolved component by component first — the
+    /// comparison is of two kernel-meanings, not two spellings. The kernel hands the process its
+    /// current directory canonical (/private/var/… on macOS) while the target keeps the spelling
+    /// it was given, and an ancestor link (/tmp on macOS) would leave the two sharing no prefix.
+    /// A path comparison, not a culture's: the relative path from the target to the cwd is empty
+    /// or "." (at the target), or neither fully qualified (another root, a Windows drive) nor
+    /// starting with ".." (outside).
+    /// </summary>
+    internal static CwdPosition CwdPositionIn(string outDir, string cwd)
+    {
+        var relative = Path.GetRelativePath(ResolveComponents(outDir), ResolveComponents(cwd));
+        if (relative is "" or ".") // "." is GetRelativePath's answer for the same directory
+        {
+            return CwdPosition.AtTarget;
+        }
+        return !Path.IsPathFullyQualified(relative) && !relative.StartsWith("..", StringComparison.Ordinal)
+            ? CwdPosition.UnderTarget
+            : CwdPosition.Outside;
+    }
+
     /// <summary>
     /// Whether the target cannot be renamed aside at all: <paramref name="cwd"/> — taken as a
     /// parameter, so a test owes the process no state — is the target or a directory under it.
-    /// A path comparison, not a culture's: the relative path from the target to the cwd is empty,
-    /// or neither fully qualified (another root, a Windows drive) nor starting with ".." (outside).
+    /// At the target the rebuild runs in place; strictly under it <see cref="ReplaceTree"/>
+    /// refuses — the rebuild would delete the cwd's own subdirectory.
     /// </summary>
     internal static bool NeedsInPlace(string outDir, string cwd)
-    {
-        // The cwd arrives canonical — the kernel spells it through the symlinks (/private/var/…
-        // on macOS) — while outDir arrives as it was spelled: GetFullPath is lexical. A target
-        // named through a link shares no prefix with such a cwd, the comparison below answers
-        // "outside", and the swap strands the shell standing in the tree. So the link is resolved
-        // first and its final target is what the comparison sees; a broken chain leaves the path
-        // as it stands.
-        if (LinkTarget(outDir) is not null)
-        {
-            try
-            {
-                if (Directory.ResolveLinkTarget(outDir, returnFinalTarget: true) is { } final)
-                {
-                    outDir = final.FullName;
-                }
-            }
-            catch (IOException)
-            {
-                // A broken link chain: the path stands as it is.
-            }
-        }
-        var relative = Path.GetRelativePath(outDir, cwd);
-        return relative == ""
-            || (!Path.IsPathFullyQualified(relative) && !relative.StartsWith("..", StringComparison.Ordinal));
-    }
+        => CwdPositionIn(outDir, cwd) is not CwdPosition.Outside;
 
     /// <summary>
     /// The target's rebuild without a rename: the new tree lands in <paramref name="staging"/> —
@@ -534,6 +554,43 @@ public static class Writer
             }
         }
         return full;
+    }
+
+    // The path with every ancestor resolved through its link, one component at a time — what the
+    // kernel means by the path, spelled as its parts resolve. The one-shot resolution of Resolve
+    // follows only a link at the path's end; an ancestor link (/tmp on macOS, a /var alias) is
+    // what makes the kernel's spelling of the current directory and the user's spelling of the
+    // target share no prefix. A component that answers no link — a nonexistent tail, a broken
+    // chain, a resolution the filesystem refuses — stays lexical, the old compare's answer for
+    // it. A link's target is spelled by whoever made it and may carry links in its own ancestors
+    // (/var/…/alias pointing back into /var/…), so its components resolve the same way; a chain
+    // longer than the kernel's own loop bound stays lexical instead of spinning. Bounded: one
+    // question per component, no cycles.
+    static string ResolveComponents(string path) => ResolveComponents(path, 0);
+
+    static string ResolveComponents(string path, int depth)
+    {
+        var full = Path.GetFullPath(path);
+        var root = Path.GetPathRoot(full)!;
+        var current = root;
+        foreach (var component in full[root.Length..].Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidate = Path.Join(current, component);
+            try
+            {
+                if (LinkTarget(candidate) is not { } target)
+                {
+                    current = candidate;
+                    continue;
+                }
+                current = depth < 32 ? ResolveComponents(target.FullName, depth + 1) : candidate;
+            }
+            catch (IOException)
+            {
+                // The component stays lexical.
+            }
+        }
+        return current;
     }
 
     // The entry the link at path names, or null when path is no link at all. Asked of the link
