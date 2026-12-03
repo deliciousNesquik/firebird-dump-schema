@@ -1,0 +1,77 @@
+# docs.yml — build the Astro site in docs/ and deploy it to GitHub Pages.
+# Requires in the repository settings: Settings → Pages → Source = "GitHub Actions".
+#
+# Triggers:
+#   - a push to main that touches docs/ or this workflow;
+#   - a manual run (workflow_dispatch).
+#
+# Action pins — majors verified 2026-12-03: checkout v7 (v7.0.1), setup-node v4,
+# configure-pages v5, upload-pages-artifact v3, deploy-pages v4. Official actions/* only; no
+# third-party actions. The Astro version comes from docs/package.json (mirrors the sibling
+# repository's site); Node 22 satisfies it.
+#
+# Permissions sit on the deploy job only: build just compiles the site (contents: read), deploy
+# is the only job that writes — pages: write, id-token: write.
+
+name: docs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/**'
+      - '.github/workflows/docs.yml'
+  workflow_dispatch:
+
+# One deploy at a time; the running one is not cancelled.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build site
+        run: npm run build
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          # path — from the repository root (working-directory does not affect this step).
+          path: docs/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
