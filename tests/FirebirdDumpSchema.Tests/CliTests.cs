@@ -136,7 +136,7 @@ public class CliTests : IDisposable
     {
         var r = Run(argv, Env(("FB_DATABASE", "x")));
         Assert.Equal(ExitCode.Success, r.Code);
-        Assert.Equal("fb-dump 1.0.0\n", r.Out);
+        Assert.Equal($"fb-dump {Meta.Version}\n", r.Out);
         Assert.Equal("", r.Err);
     }
 
