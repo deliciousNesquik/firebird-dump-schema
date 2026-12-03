@@ -1,5 +1,6 @@
 ---
 title: firebird-dump-schema
+layout: ../layouts/Base.astro
 ---
 
 # firebird-dump-schema

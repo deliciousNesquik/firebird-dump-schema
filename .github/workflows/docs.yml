@@ -5,10 +5,16 @@
 #   - a push to main that touches docs/ or this workflow;
 #   - a manual run (workflow_dispatch).
 #
-# Action pins — majors verified 2026-12-03: checkout v7 (v7.0.1), setup-node v4,
-# configure-pages v5, upload-pages-artifact v3, deploy-pages v4. Official actions/* only; no
-# third-party actions. The Astro version comes from docs/package.json (mirrors the sibling
+# Action pins — majors verified 2026-12-03 against the GitHub releases API: checkout v7.0.1,
+# setup-node v7.2.0, upload-pages-artifact v5.0.0, deploy-pages v5.0.1. Official actions/* only;
+# no third-party actions. The Astro version comes from docs/package.json (mirrors the sibling
 # repository's site); Node 22 satisfies it.
+#
+# There is no configure-pages step: docs/astro.config.mjs hardcodes site/base and nothing here
+# consumes the action's outputs, while the call it makes (GET /repos/.../pages) needs pages: read
+# that the build job must not have — and its enablement fallback tries to CREATE the site with
+# GITHUB_TOKEN, which is never permitted ("Resource not accessible by integration"). Uploading the
+# artifact does not need the Pages API at all.
 #
 # Permissions sit on the deploy job only: build just compiles the site (contents: read), deploy
 # is the only job that writes — pages: write, id-token: write.
@@ -41,7 +47,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -53,11 +59,8 @@ jobs:
       - name: Build site
         run: npm run build
 
-      - name: Configure Pages
-        uses: actions/configure-pages@v5
-
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           # path — from the repository root (working-directory does not affect this step).
           path: docs/dist
@@ -74,4 +77,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

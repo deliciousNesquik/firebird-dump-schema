@@ -1,5 +1,6 @@
 ---
 title: Known limits
+layout: ../layouts/Base.astro
 ---
 
 # Known limits

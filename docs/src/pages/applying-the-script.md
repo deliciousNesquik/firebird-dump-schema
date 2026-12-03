@@ -1,5 +1,6 @@
 ---
 title: Applying the script
+layout: ../layouts/Base.astro
 ---
 
 # Applying the script
