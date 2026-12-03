@@ -184,13 +184,16 @@ public static class TriggerTypes
     };
 
     /// <summary>
-    /// The phrase a trigger header is written with — a table trigger's events in the order they were
-    /// declared in, which is the order the slots of <paramref name="type"/> keep and the one the engine
+    /// The phrase a trigger header is written with, for <paramref name="type"/> — a test-side
+    /// shortcut to <see cref="Decode"/>'s <see cref="TriggerEvents.Declared"/>, with no production
+    /// caller: the writer spells the header from the decode record directly
+    /// (ViewsPackagesTriggers.Events). A table trigger's events are in the order they were declared
+    /// in, which is the order the slots of <paramref name="type"/> keep and the one the engine
     /// stores again for a header written in it. <see cref="Decode"/>'s <see cref="TriggerEvents.Text"/>
-    /// has the events always INSERT, UPDATE, DELETE — <c>BEFORE INSERT OR UPDATE</c> for 17 and for 11
-    /// alike — and a header in that order would store 17 for a trigger declared <c>UPDATE OR INSERT</c>
-    /// (11): the same events, another catalog value. A database or DDL trigger has one order only, and is
-    /// spelled as the decoded text.
+    /// has the events always INSERT, UPDATE, DELETE — <c>BEFORE INSERT OR UPDATE</c> for 17 and for
+    /// 11 alike — and a header in that order would store 17 for a trigger declared <c>UPDATE OR
+    /// INSERT</c> (11): the same events, another catalog value. A database or DDL trigger has one
+    /// order only, and is spelled as the decoded text.
     /// </summary>
     /// <exception cref="InvalidOperationException"><paramref name="type"/> is not a trigger type the engine could have stored.</exception>
     public static string DeclaredText(long type) => Decode(type).Declared;
@@ -209,8 +212,9 @@ public static class TriggerTypes
             DeclaredPhrase(after, slots), UnknownEvents: false);
     }
 
-    // The phrase the declaration's order spells: the events as their slots keep them, canonical order
-    // whatever it would say. Every DML event is known, so the phrase is always a declaration's.
+    // The phrase the declaration's order spells: the events in the order their slots keep them, not
+    // the canonical INSERT, UPDATE, DELETE order TriggerEvents.Text has. Every DML event is known,
+    // so the phrase is always a declaration's.
     static string DeclaredPhrase(bool after, long slots)
     {
         var names = new List<string>(3);
@@ -267,7 +271,7 @@ public static class TriggerTypes
         var known = code is >= 0 and <= (int)DatabaseTriggerEvent.TransactionRollback ? (DatabaseTriggerEvent?)code : null;
         var text = known is { } knownEvent ? Known(knownEvent) : string.Create(CultureInfo.InvariantCulture, $"<unknown database event {code}>");
         var phrase = "ON " + text;
-        return new TriggerEvents(TriggerKind.Database, false, DmlEvents.None, known, DdlEvents.None, phrase, phrase, known is null);
+        return new TriggerEvents(TriggerKind.Database, false, DmlEvents.None, known, DdlEvents.None, phrase, phrase, UnknownEvents: known is null);
     }
 
     static string Known(DatabaseTriggerEvent @event) => @event switch
@@ -312,7 +316,7 @@ public static class TriggerTypes
             }
         }
         var text = $"{Time(after)} {string.Join(" OR ", names)}";
-        return new TriggerEvents(TriggerKind.Ddl, after, DmlEvents.None, null, events, text, text, unknown);
+        return new TriggerEvents(TriggerKind.Ddl, after, DmlEvents.None, null, events, text, text, UnknownEvents: unknown);
     }
 
     static string Time(bool after) => after ? "AFTER" : "BEFORE";

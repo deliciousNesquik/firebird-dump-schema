@@ -4,13 +4,15 @@
 # reaches a socket and runs identically on all three OS — xUnit v3 with the assembly's
 # ParallelizationAttribute(None), the same serial `dotnet test` invocation as local, one job per OS,
 # no sharding. The live gate needs the private Firebird 5 root and stays a macOS-local recipe
-# (tools/live-check/README.md); apt carries Firebird 3.0 only and the fixture needs 5. What CI
-# proves instead: every push publishes all three RIDs, which de-risks the release workflow before a
-# tag is ever pushed.
+# (tools/live-check/README.md); ubuntu's archive carries Firebird 3.0 and 4.0 (26.04: 4.0.6) but no
+# 5, and the fixture needs 5. What CI proves instead: every push publishes all three RIDs, which
+# de-risks the release workflow before a tag is ever pushed. The carried cwd item, stated
+# precisely: the matrix pins the cwd-at-target-root cases live on Windows; cwd-under-target moves
+# to Task 39 — ruled or refused there.
 #
 # The official NativeAOT prerequisites per RID
 # (https://learn.microsoft.com/dotnet/core/deploying/native-aot, checked 2026-12-03):
-#   - Ubuntu: the compiler toolchain — `sudo apt-get install clang` (the step below);
+#   - Ubuntu: the compiler toolchain — the hosted image ships clang (21 on 26.04, set as default);
 #   - Windows: the Visual Studio "Desktop development with C++" workload, carried by the hosted
 #     windows-latest image (its first run is the verification);
 #   - macOS: the Xcode command line tools, present on the hosted image.
@@ -51,6 +53,13 @@ jobs:
           - { os: macos-latest, rid: osx-arm64 }
           - { os: windows-latest, rid: win-x64 }
     runs-on: ${{ matrix.os }}
+    # The suite is seconds; the three NativeAOT publishes are the minutes. 20 bounds a hung job
+    # without crowding a slow cold Windows publish.
+    timeout-minutes: 20
+    env:
+      # The publish output's directory, spelled once: the version smoke and the artifact step read
+      # it, and the release workflow's zip step reuses the same spelling.
+      publish-dir: src/FirebirdDumpSchema/bin/Release/net10.0/${{ matrix.rid }}/publish
     steps:
       - uses: actions/checkout@v7
 
@@ -59,10 +68,6 @@ jobs:
           global-json-file: global.json
           cache: true
           cache-dependency-path: '**/*.csproj'
-
-      - name: Install clang — the NativeAOT prerequisite on Ubuntu
-        if: runner.os == 'Linux'
-        run: sudo apt-get install -y clang
 
       - name: Build — zero warnings (TreatWarningsAsErrors)
         run: dotnet build
@@ -76,7 +81,7 @@ jobs:
       - name: The binary answers --version
         shell: bash
         run: |
-          bin=src/FirebirdDumpSchema/bin/Release/net10.0/${{ matrix.rid }}/publish/fb-dump
+          bin="${{ env.publish-dir }}/fb-dump"
           [ -x "$bin" ] || bin="$bin.exe"
           out=$("$bin" --version)
           echo "$out"
@@ -89,4 +94,4 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: fb-dump-${{ matrix.rid }}
-          path: src/FirebirdDumpSchema/bin/Release/net10.0/${{ matrix.rid }}/publish/
+          path: ${{ env.publish-dir }}

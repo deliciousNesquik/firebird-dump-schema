@@ -104,12 +104,13 @@ public static class Writer
 
         // The target that holds the current directory cannot be swapped aside — the process would
         // stand in a path that no longer exists — so it is rebuilt where it stands, with no
-        // staging beside it. The honoured case is cwd == the target root: NeedsInPlace answers
-        // true for a cwd in a subdirectory too, and the rebuild removes every entry of the target,
-        // that subdirectory with them — on Unix the shell is stranded exactly as the swap would
-        // strand it; on Windows the delete of the cwd's own directory fails mid-loop (mixed tree,
-        // staging kept, exit 1). Phase 5 carries the case: Windows CI pins it, or a refusal of a
-        // cwd under the target gets ruled.
+        // staging beside it. The honoured case is cwd == the target root, pinned live on Windows
+        // by the CI matrix's runs of the suite. NeedsInPlace answers true for a cwd in a
+        // subdirectory too, and the rebuild removes every entry of the target, that subdirectory
+        // with them — on Unix the shell is stranded exactly as the swap would strand it; on
+        // Windows the delete of the cwd's own directory fails mid-loop (mixed tree, staging kept,
+        // exit 1). That subdirectory case is documented, not pinned: Task 39 rules it or refuses
+        // it, and until then this failure mode stands.
         if (NeedsInPlace(outDir, Environment.CurrentDirectory))
         {
             Log.Debug($"{outDir} cannot be swapped (the current directory is inside it); rebuilding it in place");

@@ -437,7 +437,8 @@ public class ViewsPackagesTriggersTests : IDisposable
         // the order is the catalog's to keep: written INSERT, UPDATE, DELETE whatever the slots hold, an
         // UPDATE OR INSERT trigger (11) would come back an INSERT OR UPDATE one (17) — the same events,
         // another stored type. The decode's text has the one fixed order; the header is spelled from the
-        // stored type's slots (TriggerTypes.DeclaredText).
+        // stored type's slots (TriggerTypes.DeclaredPhrase, carried as the decode's Declared and
+        // taken by ViewsPackagesTriggers.Events).
         var trigger = Trigger(type: type);
         Assert.Equal([Psql(TrgPath, $"CREATE OR ALTER TRIGGER T ACTIVE {events} ON TBL\nAS\nBEGIN END", Phase.Trigger)],
             ViewsPackagesTriggers.Trigger(trigger, Context()));
