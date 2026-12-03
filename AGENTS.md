@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`firebird-dump-schema` is a native C# CLI (`src/FirebirdDumpSchema`, .NET 10, published with NativeAOT) that reads a live Firebird 3/4/5 catalog and writes the schema as one `.sql` file per object; its command is `fb-dump`. It replaces the Python 1.x tool outright: same command surface, canonical — not byte-compatible — output. Decisions live in `docs/adr/`.
+`firebird-dump-schema` is a native C# CLI (`src/FirebirdDumpSchema`, .NET 10, published with NativeAOT) that reads a live Firebird 3/4/5 catalog and writes the schema as one `.sql` file per object; its command is `fb-dump`. It replaces the Python 1.x tool outright: same command surface, canonical — not byte-compatible — output. The shipped version is 2.0.0, the succession ADR-0002's amended decision names. Decisions live in `docs/adr/`.
 
 ## Commands
 
@@ -9,9 +9,10 @@ dotnet build                                                   # 0 warnings requ
 dotnet test                                                    # the whole suite (Microsoft.Testing.Platform)
 dotnet test -- --filter-class FirebirdDumpSchema.Tests.RenderTests         # one class; --filter-method and --filter-namespace likewise
 dotnet publish src/FirebirdDumpSchema -r osx-arm64 -p:PublishAot=true      # the native binary for one RID; no diagnostic allowed
+uv run --with pytest pytest tools/parity                                   # the parity harness's suite (the oracle runs as a subprocess, never imported)
 ```
 
-A filter that matches nothing exits 8. Run the whole suite before a commit, never a filter alone.
+A filter that matches nothing exits 8. Run the whole suite before a commit, never a filter alone. The live gate and the differential harness run against the private Firebird server (port 30550): the recipes are `tools/live-check/README.md` and `tools/parity/README.md` — the phase 5 exit gate's recipe (build → suite → AOT publish → harness → the bite proofs) is the parity README's, and its evidence is `tools/parity/phase5-gate-2026-12-03.txt`. The push and everything after it is `docs/release/cutover.md`.
 
 ## Hard rules
 
@@ -63,3 +64,24 @@ The user-facing statement of these limits: `docs/applying-the-script.md`.
   body is dumped with an apply warning naming the package
   (ViewsPackagesTriggers); a NULL flag means no body at all — `DROP PACKAGE
   BODY` nulls the source — so nothing is dumped for it.
+
+## The carried ledger, at phase 5's close
+
+The phase plans (`docs/history/plans/`) carried open items forward; at the
+phase 5 exit gate (2026-12-03) nothing is carried open any more:
+
+- ~~**Symlinked-ancestor canonicalization**~~ → closed: the writer resolves the
+  current directory's ancestors before comparing it with the target
+  (`Writer.cs`), pinned by `WriterTests.The_directory_under_a_symlinked_ancestor_holding_the_current_directory_is_rebuilt_in_place`
+  — the `/tmp` → `/private/tmp` alias case.
+- ~~**Windows cwd cases live; Firebird 3/4 catalog forms**~~ → closed: `ci.yml`'s
+  3-OS matrix runs the whole suite on real Windows on every push, and the
+  Firebird 3 shapes are the `*Firebird3` queries (`Catalog/Queries.cs`), pinned
+  by `QueriesTests` and `CatalogReaderTests`.
+- **The strict-decode seed gap stays soak/future work** — no SQL on 5.0.3 writes
+  metadata bytes that are not text in the connection's character set
+  (tools/live-check/phase2-live-facts.md, finding 6): the gap cannot be closed
+  by a fixture seed, its live proof is Phase 3's fixture database, and the
+  parity fixture cannot carry it (tools/parity/README.md, "What the fixture
+  cannot cover"). Real-schema soak with a meta-mcp cross-check is the future
+  work that would meet it.
