@@ -1,9 +1,7 @@
 ---
 title: Known limits
-layout: ../layouts/Base.astro
+description: The five shapes where an apply or a re-dump deserves attention.
 ---
-
-# Known limits
 
 Five shapes where an apply or a re-dump deserves your attention. Only one of them is loud — a stale package body warns on stderr at dump time; the other four are silent, and the linked document is how you know your database has one:
 

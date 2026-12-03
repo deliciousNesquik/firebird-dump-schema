@@ -1,9 +1,7 @@
 ---
 title: The command reference
-layout: ../layouts/Base.astro
+description: Every fb-dump mode and flag — defaults, exact refusal texts, exit codes, environment variables.
 ---
-
-# The command reference
 
 `fb-dump` is one command with four modes. This page documents every option — its default, and the exact refusal each misuse produces, quoted verbatim, because a usage error is documented behavior, not implementation noise. What the modes write is the [output chapter](../output/)'s subject; why the tool behaves as it does is the [design chapter](../design/)'s.
 

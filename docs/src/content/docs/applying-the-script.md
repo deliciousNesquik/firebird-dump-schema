@@ -1,9 +1,7 @@
 ---
 title: Applying the script
-layout: ../layouts/Base.astro
+description: The two artifacts, the apply order, the empty-database rule and the exit-3 semantics.
 ---
-
-# Applying the script
 
 `fb-dump` writes one of two artifacts. The **script** — the whole schema as one SQL document on stdout — is the artifact that applies: its statements are sorted so everything a statement needs exists before it runs (roles first, tables before their keys, routine stubs before the bodies that answer them, comments and grants last), and it is written for an **empty** database. The **tree** (`--out DIR`) — one `.sql` file per object plus the `.fb-dump.toml` manifest — is a description: for reading, diffing, keeping in git and targeted refreshes; it carries neither the apply order nor the routine stubs.
 

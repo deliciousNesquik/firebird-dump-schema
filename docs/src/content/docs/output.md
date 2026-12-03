@@ -1,9 +1,7 @@
 ---
 title: What fb-dump writes
-layout: ../layouts/Base.astro
+description: The script, the tree, the manifest and the listings — what each fb-dump mode writes, real output throughout.
 ---
-
-# What fb-dump writes
 
 fb-dump writes one of two artifacts — the **script** on stdout, or the **tree** at `--out` — plus two smaller outputs, the `--list` listing and the layout TOML. Everything shown on this page is real output, quoted from the committed golden dumps (`tests/Fixtures/goldens/`) of the project's fixture database and from live runs of the 2.0.0 binary; nothing is hand-written. The [command reference](../cli/) has the modes; this page is what each of them produces.
 

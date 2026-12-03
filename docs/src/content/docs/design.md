@@ -1,9 +1,7 @@
 ---
 title: Why it works this way
-layout: ../layouts/Base.astro
+description: The design rationale — canonical output, the native binary, all-or-nothing dumps, triggers and the tail, determinism.
 ---
-
-# Why it works this way
 
 fb-dump's behavior has reasons, and most of them were argued against an alternative before being decided. This chapter distills those decisions for the user — the full arguments, with the options rejected along the way, live in the repository's [architecture decision records](https://github.com/deliciousNesquik/firebird-dump-schema/tree/main/docs/adr) (ADR-0001 through ADR-0003). The [command reference](../cli/) says *what*; this page says *why this way, and why not otherwise*.
 

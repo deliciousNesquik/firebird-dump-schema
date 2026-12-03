@@ -15,8 +15,9 @@ npm run preview   # serve the built site locally (http://localhost:4321)
 
 ## Where things live
 
-- `src/pages/` — the six pages (`index`, `cli`, `output`, `design`, `applying-the-script`, `limits`): plain Markdown, each applying the shared shell in `src/layouts/Base.astro` through its `layout` frontmatter.
-- `astro.config.mjs` — `site` and `base` hardcode the GitHub Pages project-site URL; nothing else is configured.
+- `src/content/docs/` — the six pages (`index`, `cli`, `output`, `design`, `applying-the-script`, `limits`): Markdown with Starlight frontmatter (`title`, `description`; the landing adds a splash `hero`). The site shell — header, grouped sidebar, TOC, themes — is the [Starlight](https://starlight.astro.build) docs theme, configured in `astro.config.mjs`.
+- `astro.config.mjs` — the Starlight integration (sidebar groups, social links) and the `site`/`base` pair hardcoding the GitHub Pages project-site URL.
+- `src/content.config.ts` — the docs content collection (Starlight's loader and schema).
 - `applying-the-script.md` and `adr/` (this directory) — the repository documents the pages link to and summarize; the pages are overviews, the documents are the source of truth.
 
 ## Future work

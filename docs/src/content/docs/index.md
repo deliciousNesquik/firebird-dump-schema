@@ -1,11 +1,19 @@
 ---
 title: firebird-dump-schema
-layout: ../layouts/Base.astro
+description: Reads a live Firebird 3/4/5 catalog and writes the schema out as SQL — one ordered apply script on stdout, or one .sql file per object in a directory tree.
+template: splash
+hero:
+  title: firebird-dump-schema
+  tagline: 'fb-dump reads a live Firebird 3/4/5 catalog and writes the schema out as SQL: one ordered apply script on stdout, or one .sql file per object in a directory tree (--out). One native executable per OS — no runtime to install, no Firebird client library needed.'
+  actions:
+    - text: Start in sixty seconds
+      link: '#sixty-seconds'
+      icon: right-arrow
+    - text: View on GitHub
+      link: https://github.com/deliciousNesquik/firebird-dump-schema
+      icon: external
+      variant: minimal
 ---
-
-# firebird-dump-schema
-
-**`fb-dump`** reads a live Firebird 3/4/5 catalog and writes the schema out as SQL: one ordered apply script on stdout, or one `.sql` file per object in a directory tree (`--out`). One native executable per OS — no runtime to install, no Firebird client library needed.
 
 ## Sixty seconds
 
