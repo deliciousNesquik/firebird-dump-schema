@@ -19,7 +19,7 @@ layout: ../layouts/Base.astro
    (full reference: [the command reference](cli/))
 3. **Apply** — run the script against an *empty* Firebird database and the schema comes back ([Applying the script](applying-the-script/)).
 
-The two artifacts in two sentences: **the script** is executable SQL in the apply order — roles first, routine headers before anything that calls them, comments and grants last — written to restore the schema in one pass. **The tree** is the same schema as readable, diffable files plus a `.fb-dump.toml` manifest — what you keep in git and refresh object-by-object with `fb-dump LC_PARENT -o schema/`.
+The two artifacts in two sentences: **the script** is executable SQL in the apply order — roles first, routine headers before anything that calls them, comments and grants last — written to restore the schema in one pass. **The tree** is the same schema as readable, diffable files plus a `.fb-dump.toml` manifest — what you keep in git and refresh object-by-object with `fb-dump -d employee -u SYSDBA LC_PARENT -o schema/`.
 
 ## The manual
 
