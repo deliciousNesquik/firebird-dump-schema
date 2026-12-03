@@ -65,7 +65,7 @@ Parity traps to encode as tests from day one:
 
 ## Related decisions
 
-- New repository location and name — **decided 2026-11-27**: local repo `~/Projects/firebird-dump-schema` (C#); Python oracle renamed `~/Projects/firebird-dump-schema-deprecated`. Product/binary name unchanged (`fb-dump`); public GitHub repo name decided at cutover.
+- New repository location and name — **decided 2026-11-27**: local repo `~/Projects/firebird-dump-schema` (C#); Python oracle renamed `~/Projects/firebird-dump-schema-deprecated`. Binary name unchanged (`fb-dump`; the product took the repo's name, `firebird-dump-schema`, decided 2026-12-02); public GitHub repo name decided at cutover.
 - Porting the knowledge base (CLAUDE.md / AGENTS.md) into the new repo, translated to the C# architecture — recommended.
 
 ## Spikes required before implementation

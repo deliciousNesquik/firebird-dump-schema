@@ -52,8 +52,8 @@ before anything else — the evidence must be the published binary's, not
 export ISC_PASSWORD=masterkey
 T=<tmp>/opencode/spike-fb/t<nn>
 
-dotnet publish src/FbDump -r osx-arm64 -p:PublishAot=true   # exit 0, no diagnostic line
-BIN=$PWD/src/FbDump/bin/Release/net10.0/osx-arm64/publish/fb-dump
+dotnet publish src/FirebirdDumpSchema -r osx-arm64 -p:PublishAot=true   # exit 0, no diagnostic line
+BIN=$PWD/src/FirebirdDumpSchema/bin/Release/net10.0/osx-arm64/publish/fb-dump
 
 # 1. the C# side is the committed golden first (the gate's own proof, reused as the precheck):
 $BIN -d localhost/30550:livecheck -u SYSDBA -q | cmp - tests/Fixtures/goldens/livecheck.script.sql

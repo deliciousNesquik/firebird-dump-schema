@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Reflection;
 using FirebirdSql.Data.FirebirdClient;
-using FbDump;
+using FirebirdDumpSchema;
 
 namespace LiveCheck;
 

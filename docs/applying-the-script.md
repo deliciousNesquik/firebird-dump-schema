@@ -1,6 +1,6 @@
 # Applying the script
 
-fb-dump writes one of two artifacts, chosen by its command line:
+firebird-dump-schema writes one of two artifacts, chosen by its command line:
 
 - **The script** — the whole schema as one SQL document on stdout. This is the artifact that applies: run it against an empty Firebird database and the schema comes back.
 - **The tree** (`--out DIR`) — one `.sql` file per object, plus a `.fb-dump.toml` manifest. The tree is a description: for reading, diffing, and keeping in git, and for targeted refreshes (`fb-dump NAME -o DIR`). It is not a migration and not executable as a whole: the numbered directories carry the category order, but what the tree lacks against the script is the apply order and the routine stubs — each routine keeps its one real definition where the script creates it twice. The script is the form with the apply order.

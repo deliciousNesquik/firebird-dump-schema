@@ -943,11 +943,11 @@ def test_loader_refuses_a_row_citing_a_src_file_that_does_not_exist(tmp_path):
     # The loader validates src/ citations like docs/ and tools/ — parity_check.py
     # cites source files as reasons, and a dead source path must fail the row even
     # when another citation in the same reason is live (the package-sql-security
-    # row's dead src/FbDump/Ddl/Packages.cs stayed invisible while the loader
+    # row's dead src/FirebirdDumpSchema/Ddl/Packages.cs stayed invisible while the loader
     # only matched docs/|tools/ and accepted the row on any one live document).
     body = VALID_ROW.replace(
         "docs/adr/0002-no-parity-canonical-csharp.md",
-        "src/FbDump/Ddl/NoSuchFile.cs plus tools/live-check/README.md")
+        "src/FirebirdDumpSchema/Ddl/NoSuchFile.cs plus tools/live-check/README.md")
     with pytest.raises(ValueError, match="do not exist"):
         load_deltas(write_toml(tmp_path, body, docs=("tools/live-check/README.md",)))
 

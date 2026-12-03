@@ -1,7 +1,7 @@
 """Split, classify and record — the parity harness's core, pinned by tests.
 
 The splitter is the render rules in reverse (fb_dump/render.py and its C#
-descendant src/FbDump/Render.cs are one renderer); the snapshot against the
+descendant src/FirebirdDumpSchema/Render.cs are one renderer); the snapshot against the
 committed tests/Fixtures/goldens/livecheck.tree.txt is the fidelity proof:
 a mis-split that silently drops statements would make the whole harness vacuous.
 """

@@ -3,7 +3,7 @@
 The catalog reader is tested offline; this is where it meets a server. A private, user-level
 Firebird 5.0.3 instance — nothing in `/Library` is written, port 3050 stays untouched, port
 **30550** is used — two seed databases, and `live-check`, a console project that reads a database
-with fb-dump's own `ResilientCatalog` and prints a count per collection.
+with firebird-dump-schema's own `ResilientCatalog` and prints a count per collection.
 
 ## Root layout (from the Phase 0 setup script)
 
@@ -208,8 +208,8 @@ becomes the proof the re-seed reproduces the goldens.
 T=<tmp>/opencode/spike-fb/t34; ROOT=<tmp>/opencode/spike-fb/root
 FB=/Library/Frameworks/firebird.framework/Versions/A/Resources
 export ISC_PASSWORD=masterkey; DSN='localhost/30550:livecheck'
-dotnet publish src/FbDump -r osx-arm64 -p:PublishAot=true          # exit 0, no diagnostic line
-BIN=$PWD/src/FbDump/bin/Release/net10.0/osx-arm64/publish/fb-dump
+dotnet publish src/FirebirdDumpSchema -r osx-arm64 -p:PublishAot=true          # exit 0, no diagnostic line
+BIN=$PWD/src/FirebirdDumpSchema/bin/Release/net10.0/osx-arm64/publish/fb-dump
 # 1. the script = the committed golden, bytes
 $BIN -d $DSN -u SYSDBA -q > $T/script.sql 2> $T/script.err; echo "exit $?"; wc -c $T/script.err   # 0; 0 bytes — under -q that proves no ERROR, not no warning (warnings are Normal-level); the no-skip proof is the exit 0 itself (a skip exits 3)
 cmp $T/script.sql tests/Fixtures/goldens/livecheck.script.sql        # no output

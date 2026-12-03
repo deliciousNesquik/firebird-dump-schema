@@ -1,4 +1,4 @@
-# ADR-0002: fb-dump 2.0 (C#) is the canonical implementation — no byte parity with 1.x
+# ADR-0002: firebird-dump-schema 2.0 (C#) is the canonical implementation — no byte parity with 1.x
 
 ## Status
 
@@ -12,10 +12,10 @@ On 2026-11-28 the author retracted that decision: the goal is a codebase that is
 
 ## Decision
 
-- **fb-dump 2.0 output is canonical**: deterministic and self-consistent across 2.0 runs; byte-equality with 1.x output is not a requirement and not a test.
+- **firebird-dump-schema 2.0 output is canonical**: deterministic and self-consistent across 2.0 runs; byte-equality with 1.x output is not a requirement and not a test.
 - **Feature parity is retained**: same CLI surface and modes, exit codes, layout presets, category set, phase order for script mode, guarantees (all-or-nothing full dumps, read-only transactions, NO WAIT, determinism). The `.fb-dump.toml` manifest format stays compatible — **2.0 must read trees written by 1.x** (targeted exports, safety marker), so manifests produced by 1.x are parsing fixtures, not byte fixtures.
 - **The Python oracle is retired from the process**: no differential-vs-Python tests, no goldens recorded from Python, no ports of Python behaviors (`tomllib` internals, `repr()` message formatting, the 29-code-point strip table, `str.casefold` fold tables). `PythonRepr.cs` and `TomlDocument.cs` (the tomllib port) are deleted; TOML parsing uses Tomlyn directly — **Tomlyn's accept/reject semantics are now the standard** (its duplicate-key incompleteness accepted as-is). Whitespace handling and casing use .NET APIs.
-- **Verification basis changes**: unit tests; characterization fixtures recorded from fb-dump 2.0 itself; 1.x manifests as parsing fixtures; **isql round-trip as the core DDL-correctness gate** (dump → apply to an empty DB → re-dump → compare) in Phases 3–5; live-DB checks against real schemas.
+- **Verification basis changes**: unit tests; characterization fixtures recorded from firebird-dump-schema 2.0 itself; 1.x manifests as parsing fixtures; **isql round-trip as the core DDL-correctness gate** (dump → apply to an empty DB → re-dump → compare) in Phases 3–5; live-DB checks against real schemas.
 
 ## Consequences
 

@@ -3,8 +3,8 @@ into kinds, reduce a dumped tree to one record per object, and — the differ �
 compare two trees under the documented deltas table.
 
 Everything here mirrors the render rules both tools descend from
-(fb_dump/render.py and its C# descendant src/FbDump/Render.cs) and the numbered
-tree layout of src/FbDump/Layout.cs. The harness never imports the oracle:
+(fb_dump/render.py and its C# descendant src/FirebirdDumpSchema/Render.cs) and the numbered
+tree layout of src/FirebirdDumpSchema/Layout.cs. The harness never imports the oracle:
 the oracle runs as a subprocess (see README.md); this module is stdlib-only,
 Python 3.11+, LF/UTF-8/no BOM in everything it reads or writes.
 
@@ -226,7 +226,7 @@ _EVENT_LIST = re.compile(r"\b(BEFORE|AFTER) (.+?)(?= (?:POSITION|ON|AS)\b|[;\n]|
 
 # The referential rules 2.0 spells where 1.x omits: 2.0 writes ON DELETE / ON UPDATE
 # always, spelling the catalog's RESTRICT — what a declaration without a rule leaves —
-# as NO ACTION (src/FbDump/Ddl/Constraints.cs ForeignKey/Rule); 1.x writes a rule only
+# as NO ACTION (src/FirebirdDumpSchema/Ddl/Constraints.cs ForeignKey/Rule); 1.x writes a rule only
 # when it is not RESTRICT (firebird-lib Constraint._get_create_sql). The NO ACTION
 # spellings fold from BOTH sides, which leaves every legitimate rule pair equal and
 # makes a genuinely different action a loud diff (deltas.toml fk-referential-rules).
@@ -923,7 +923,7 @@ def folded_diffs(py: dict, cs: dict) -> list[Diff]:
 # ----------------------------------------------------- the runner and the CLI
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_BIN = REPO_ROOT / "src" / "FbDump" / "bin" / "Release" / "net10.0" / "osx-arm64" / "publish" / "fb-dump"
+DEFAULT_BIN = REPO_ROOT / "src" / "FirebirdDumpSchema" / "bin" / "Release" / "net10.0" / "osx-arm64" / "publish" / "fb-dump"
 DEFAULT_ORACLE = REPO_ROOT.parent / "firebird-dump-schema-deprecated"
 
 

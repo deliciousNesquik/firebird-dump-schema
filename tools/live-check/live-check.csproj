@@ -11,13 +11,13 @@
       But `dotnet publish -p:PublishAot=true` runs, for the cross-check (tools/live-check/cross-check.sql):
       the script the round-trip applies is produced by a NativeAOT binary, the same shape the Phase 4
       writer will ship. The provider's assembly-level diagnostics and the ILCompiler vulnerability gate
-      are handled the way the product's csproj does — see FbDump.csproj for the full story.
+      are handled the way the product's csproj does — see FirebirdDumpSchema.csproj for the full story.
     -->
     <NoWarn>$(NoWarn);IL2104;IL3053;IL3000</NoWarn>
   </PropertyGroup>
 
   <!--
-    NativeAOT compiler pack, pinned past the NU1903 vulnerability gate exactly as FbDump.csproj pins it
+    NativeAOT compiler pack, pinned past the NU1903 vulnerability gate exactly as FirebirdDumpSchema.csproj pins it
     (10.0.9, GHSA-p3jp-9v83-76w9, fails restore with TreatWarningsAsErrors; 10.0.14 is the first
     patched version and 10.0.15 the one SDK 10.0.404 ships).
   -->
@@ -26,7 +26,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\FbDump\FbDump.csproj" />
+    <ProjectReference Include="..\..\src\FirebirdDumpSchema\FirebirdDumpSchema.csproj" />
   </ItemGroup>
 
 </Project>
