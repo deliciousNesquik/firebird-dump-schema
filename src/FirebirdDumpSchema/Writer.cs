@@ -437,7 +437,20 @@ public static class Writer
     {
         if (LinkTarget(path) is not null)
         {
-            File.Delete(path);
+            try
+            {
+                File.Delete(path);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Windows only: DeleteFileW refuses a directory reparse point
+                // (ERROR_ACCESS_DENIED), so unlinking a link to a directory needs
+                // RemoveDirectoryW — Directory.Delete on a reparse point removes the link
+                // itself and never the target. Unix never gets here: File.Delete unlinks
+                // both link kinds, so the first attempt just succeeds. If the retry is
+                // refused too, its own refusal propagates.
+                Directory.Delete(path, recursive: false);
+            }
         }
         else if (Directory.Exists(path))
         {
