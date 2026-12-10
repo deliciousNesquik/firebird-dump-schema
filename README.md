@@ -1,6 +1,9 @@
 # firebird-dump-schema
 
+**English** | [Русский](README.ru.md)
+
 [![Latest release](https://img.shields.io/github/v/release/deliciousNesquik/firebird-dump-schema?sort=semver)](https://github.com/deliciousNesquik/firebird-dump-schema/releases)
+[![CI](https://github.com/deliciousNesquik/firebird-dump-schema/actions/workflows/ci.yml/badge.svg)](https://github.com/deliciousNesquik/firebird-dump-schema/actions/workflows/ci.yml)
 [![Downloads](https://img.shields.io/github/downloads/deliciousNesquik/firebird-dump-schema/total)](https://github.com/deliciousNesquik/firebird-dump-schema/releases)
 [![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-blue)](#install)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
