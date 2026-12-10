@@ -1,0 +1,1088 @@
+- generic [active] [ref=f7e1]:
+  - link "Skip to content" [ref=f7e2] [cursor=pointer]:
+    - /url: "#_top"
+  - generic [ref=f7e3]:
+    - banner [ref=f7e4]:
+      - generic [ref=f7e5]:
+        - link "firebird-dump-schema" [ref=f7e7] [cursor=pointer]:
+          - /url: /firebird-dump-schema/
+        - button "Search" [ref=f7e11] [cursor=pointer]:
+          - generic [aria-hidden] [ref=f7e14]: Search
+          - generic [ref=f7e15]:
+            - generic [ref=f7e16]: ⌘
+            - generic [ref=f7e17]: K
+        - generic [ref=f7e18]:
+          - link "GitHub" [ref=f7e20] [cursor=pointer]:
+            - /url: https://github.com/deliciousNesquik/firebird-dump-schema
+          - generic [ref=f7e25]:
+            - generic [ref=f7e26]: Select theme
+            - combobox "Select theme" [ref=f7e27] [cursor=pointer]:
+              - option "Dark"
+              - option "Light"
+              - option "Auto" [selected]
+    - navigation "Main":
+      - list [ref=f7e31]:
+        - listitem [ref=f7e32]:
+          - group [ref=f7e33]:
+            - generic "Getting started" [ref=f7e34] [cursor=pointer]
+            - list [ref=f7e38]:
+              - listitem [ref=f7e39]:
+                - link "Overview" [ref=f7e40] [cursor=pointer]:
+                  - /url: /firebird-dump-schema/
+              - listitem [ref=f7e41]:
+                - link "The command reference" [ref=f7e42] [cursor=pointer]:
+                  - /url: /firebird-dump-schema/cli/
+              - listitem [ref=f7e43]:
+                - link "What fb-dump writes" [ref=f7e44] [cursor=pointer]:
+                  - /url: /firebird-dump-schema/output/
+        - listitem [ref=f7e45]:
+          - group [ref=f7e46]:
+            - generic "Design" [ref=f7e47] [cursor=pointer]
+            - list [ref=f7e51]:
+              - listitem [ref=f7e52]:
+                - link "Why it works this way" [ref=f7e53] [cursor=pointer]:
+                  - /url: /firebird-dump-schema/design/
+        - listitem [ref=f7e54]:
+          - group [ref=f7e55]:
+            - generic "Applying & limits" [ref=f7e56] [cursor=pointer]
+            - list [ref=f7e60]:
+              - listitem [ref=f7e61]:
+                - link "Applying the script" [ref=f7e62] [cursor=pointer]:
+                  - /url: /firebird-dump-schema/applying-the-script/
+              - listitem [ref=f7e63]:
+                - link "Known limits" [ref=f7e64] [cursor=pointer]:
+                  - /url: /firebird-dump-schema/limits/
+    - generic [ref=f7e66]:
+      - complementary [ref=f7e67]:
+        - navigation [ref=f7e72]:
+          - heading "On this page" [level=2] [ref=f7e73]
+          - list [ref=f7e74]:
+            - listitem [ref=f7e75]:
+              - link "Overview" [ref=f7e76] [cursor=pointer]:
+                - /url: "#_top"
+            - listitem [ref=f7e77]:
+              - link "fb-dump --help, verbatim" [ref=f7e78] [cursor=pointer]:
+                - /url: "#fb-dump---help-verbatim"
+            - listitem [ref=f7e79]:
+              - link "How the command line is read" [ref=f7e80] [cursor=pointer]:
+                - /url: "#how-the-command-line-is-read"
+            - listitem [ref=f7e81]:
+              - link "The four modes" [ref=f7e82] [cursor=pointer]:
+                - /url: "#the-four-modes"
+              - list [ref=f7e83]:
+                - listitem [ref=f7e84]:
+                  - link "1. Full dump to stdout — the apply script" [ref=f7e85] [cursor=pointer]:
+                    - /url: "#1-full-dump-to-stdout--the-apply-script"
+                - listitem [ref=f7e86]:
+                  - link "2. Full dump to a tree — --out" [ref=f7e87] [cursor=pointer]:
+                    - /url: "#2-full-dump-to-a-tree----out"
+                - listitem [ref=f7e88]:
+                  - link "3. Targeted export and refresh — NAME …" [ref=f7e89] [cursor=pointer]:
+                    - /url: "#3-targeted-export-and-refresh--name-"
+                - listitem [ref=f7e90]:
+                  - link "4. Listing and layout — --list, --print-layout" [ref=f7e91] [cursor=pointer]:
+                    - /url: "#4-listing-and-layout----list---print-layout"
+            - listitem [ref=f7e92]:
+              - link "The options" [ref=f7e93] [cursor=pointer]:
+                - /url: "#the-options"
+              - list [ref=f7e94]:
+                - listitem [ref=f7e95]:
+                  - link "General options" [ref=f7e96] [cursor=pointer]:
+                    - /url: "#general-options"
+                - listitem [ref=f7e97]:
+                  - link "Connection" [ref=f7e98] [cursor=pointer]:
+                    - /url: "#connection"
+                - listitem [ref=f7e99]:
+                  - link "Output" [ref=f7e100] [cursor=pointer]:
+                    - /url: "#output"
+                - listitem [ref=f7e101]:
+                  - link "Selection" [ref=f7e102] [cursor=pointer]:
+                    - /url: "#selection"
+            - listitem [ref=f7e103]:
+              - link "Refusals you may hit" [ref=f7e104] [cursor=pointer]:
+                - /url: "#refusals-you-may-hit"
+            - listitem [ref=f7e105]:
+              - link "Exit codes" [ref=f7e106] [cursor=pointer]:
+                - /url: "#exit-codes"
+            - listitem [ref=f7e107]:
+              - link "Environment variables" [ref=f7e108] [cursor=pointer]:
+                - /url: "#environment-variables"
+            - listitem [ref=f7e109]:
+              - link "Where next" [ref=f7e110] [cursor=pointer]:
+                - /url: "#where-next"
+      - main [ref=f7e112]:
+        - heading "The command reference" [level=1] [ref=f7e115]
+        - generic [ref=f7e117]:
+          - generic [ref=f7e118]:
+            - paragraph [ref=f7e119]:
+              - code [ref=f7e120]: fb-dump
+              - text: is one command with four modes. This page documents every option — its default, and the exact refusal each misuse produces, quoted verbatim, because a usage error is documented behavior, not implementation noise. What the modes write is the
+              - link "output chapter" [ref=f7e121] [cursor=pointer]:
+                - /url: ../output/
+              - text: ’s subject; why the tool behaves as it does is the
+              - link "design chapter" [ref=f7e122] [cursor=pointer]:
+                - /url: ../design/
+              - text: ’s.
+            - generic [ref=f7e123]:
+              - heading [level=2] [ref=f7e124]:
+                - code [ref=f7e125]: fb-dump --help
+                - text: ", verbatim"
+              - link "Section titled “fb-dump --help, verbatim”" [ref=f7e126] [cursor=pointer]:
+                - /url: "#fb-dump---help-verbatim"
+            - paragraph [ref=f7e131]:
+              - code [ref=f7e132]: fb-dump --help
+              - text: (or
+              - code [ref=f7e133]: "-h"
+              - text: ") prints this text on stdout and exits 0:"
+            - figure [ref=f7e135]:
+              - code [ref=f7e137]:
+                - generic [ref=f7e138]: "usage: fb-dump [-h] [--version] [-q | -v] [-d DSN] [-u USER] [-r ROLE] [--charset CHARSET]"
+                - generic [ref=f7e140]: "[--isolation LEVEL] [--fallback-charset CHARSET] [-o DIR] [--layout PRESET|FILE]"
+                - generic [ref=f7e143]: "[--print-layout] [--allow-partial] [--force] [--type TYPE] [--list] [NAME ...]"
+                - generic [ref=f7e148]: Dump a Firebird database schema as one .sql file per object.
+                - generic [ref=f7e152]: "positional arguments:"
+                - generic [ref=f7e154]: NAME object names to export; none = full dump
+                - generic [ref=f7e159]: "options:"
+                - generic [ref=f7e161]: "-h, --help show this help message and exit"
+                - generic [ref=f7e164]: "--version show the version and exit"
+                - generic [ref=f7e167]: "-q, --quiet errors only"
+                - generic [ref=f7e170]: "-v, --verbose debug output"
+                - generic [ref=f7e175]: "connection:"
+                - generic [ref=f7e177]: "-d, --database DSN database: alias, path or HOST:ALIAS_OR_PATH [env FB_DATABASE]"
+                - generic [ref=f7e180]: "-u, --user USER user name [env ISC_USER]; the password is read from ISC_PASSWORD only"
+                - generic [ref=f7e183]: "-r, --role ROLE SQL role to connect with [env FB_ROLE]"
+                - generic [ref=f7e186]: "--charset CHARSET connection character set [env FB_CHARSET, default UTF8]"
+                - generic [ref=f7e189]: "--isolation LEVEL transaction isolation for reading the catalog: read-committed |"
+                - generic [ref=f7e192]: read-consistency | snapshot [env FB_ISOLATION, default
+                - generic [ref=f7e195]: read-committed]; snapshot gives one consistent view of the schema,
+                - generic [ref=f7e198]: read-consistency (Firebird 4+) gives it per collection. All are
+                - generic [ref=f7e201]: read-only and never wait on a lock
+                - generic [ref=f7e204]: "--fallback-charset CHARSET re-read a metadata collection through a second connection with this"
+                - generic [ref=f7e207]: charset when the primary one fails to decode it (mixed-encoding legacy
+                - generic [ref=f7e210]: databases)
+                - generic [ref=f7e215]: "output:"
+                - generic [ref=f7e217]: "-o, --out DIR write the tree here instead of stdout"
+                - generic [ref=f7e220]: "--layout PRESET|FILE directory layout: numbered, plain, flat or a TOML file [default"
+                - generic [ref=f7e223]: numbered]; a targeted export into an existing tree uses the tree's own
+                - generic [ref=f7e226]: .fb-dump.toml, and an explicit --layout must match it
+                - generic [ref=f7e229]: "--print-layout print the effective layout as TOML (a starting point for your own) and"
+                - generic [ref=f7e232]: exit
+                - generic [ref=f7e235]: "--allow-partial full dump: produce the output (tree or script) even if some objects"
+                - generic [ref=f7e238]: could not be dumped
+                - generic [ref=f7e241]: "--force full dump: replace a non-empty directory that has no .fb-dump.toml or"
+                - generic [ref=f7e244]: "that contains foreign entries; targeted export: write into such a"
+                - generic [ref=f7e247]: directory
+                - generic [ref=f7e252]: "selection:"
+                - generic [ref=f7e254]: "--type TYPE object type for NAME, or the filter of --list: collation, domain,"
+                - generic [ref=f7e257]: exception, external-function, external_function, function, generator,
+                - generic [ref=f7e260]: index, package, proc, procedure, role, sequence, table, trigger, udf,
+                - generic [ref=f7e263]: view
+                - generic [ref=f7e266]: "--list print \"type<TAB>name\" for every object and exit"
+                - generic [ref=f7e271]: Without --out the SQL is printed to stdout. Diagnostics always go to stderr.
+                - generic [ref=f7e273]: "Exit codes: 0 success, 1 infrastructure failure, 2 usage error, 3 incomplete result."
+              - button "Copy to clipboard" [ref=f7e276] [cursor=pointer]
+            - paragraph [ref=f7e278]:
+              - text: "The sections below follow the help’s own grouping:"
+              - strong [ref=f7e279]: options
+              - text: ","
+              - strong [ref=f7e280]: connection
+              - text: ","
+              - strong [ref=f7e281]: output
+              - text: ","
+              - strong [ref=f7e282]: selection
+              - text: ", plus the positional"
+              - code [ref=f7e283]: NAME
+              - text: .
+            - generic [ref=f7e284]:
+              - heading "How the command line is read" [level=2] [ref=f7e285]
+              - link "Section titled “How the command line is read”" [ref=f7e286] [cursor=pointer]:
+                - /url: "#how-the-command-line-is-read"
+            - paragraph [ref=f7e291]: "The parser follows Python’s argparse, which the 1.x tool used — the scripts in use keep working:"
+            - list [ref=f7e292]:
+              - listitem [ref=f7e293]:
+                - text: a long option takes its value after a space or after
+                - code [ref=f7e294]: =
+                - text: (
+                - code [ref=f7e295]: "--database employee"
+                - text: ","
+                - code [ref=f7e296]: "--database=employee"
+                - text: ), and an unambiguous prefix of its name stands for it (
+                - code [ref=f7e297]: "--data"
+                - text: is
+                - code [ref=f7e298]: "--database"
+                - text: );
+              - listitem [ref=f7e299]:
+                - text: short options cluster, with the switches first and a value-taking option last (
+                - code [ref=f7e300]: "-qd employee"
+                - text: is
+                - code [ref=f7e301]: "-q -d employee"
+                - text: ), and one that takes a value also takes it attached (
+                - code [ref=f7e302]: "-dDSN"
+                - text: ","
+                - code [ref=f7e303]: "-d=DSN"
+                - text: );
+              - listitem [ref=f7e304]:
+                - text: a token that names an option is never taken as an object name, whatever else it looks like — so a value may contain a space (
+                - code [ref=f7e305]: "--database='x y'"
+                - text: );
+              - listitem [ref=f7e306]:
+                - text: object names are the first stretch of tokens that are not options, wherever it stands; a name outside that stretch is refused (
+                - code [ref=f7e307]: "unrecognized arguments: …"
+                - text: );
+              - listitem [ref=f7e308]:
+                - text: the first
+                - code [ref=f7e309]: "--"
+                - text: "ends the options: what follows is read as names, and the marker itself is dropped;"
+              - listitem [ref=f7e310]: a repeated option takes its last value, and an empty value counts as no value;
+              - listitem [ref=f7e311]:
+                - text: no switch takes a value;
+                - code [ref=f7e312]: "-h"
+                - text: /
+                - code [ref=f7e313]: "--help"
+                - text: and
+                - code [ref=f7e314]: "--version"
+                - text: end the command line where they stand — nothing after them is even read.
+            - paragraph [ref=f7e315]:
+              - text: Object names match case-insensitively over the trimmed name (Firebird folds unquoted identifiers to upper case). A name that exists in several categories matches in each of them, and fb-dump says so once on stderr —
+              - code [ref=f7e316]: "\"LC_X\" matched several categories: function, procedure"
+              - text: "(illustrative: the shape of the line; no object of the fixture database actually shares a name across categories). A name nothing answers is a"
+              - code [ref=f7e317]: "[WARNING]"
+              - text: and taints the exit code, but what did match is still written.
+            - generic [ref=f7e318]:
+              - heading "The four modes" [level=2] [ref=f7e319]
+              - link "Section titled “The four modes”" [ref=f7e320] [cursor=pointer]:
+                - /url: "#the-four-modes"
+            - generic [ref=f7e325]:
+              - heading "1. Full dump to stdout — the apply script" [level=3] [ref=f7e326]
+              - link "Section titled “1. Full dump to stdout — the apply script”" [ref=f7e327] [cursor=pointer]:
+                - /url: "#1-full-dump-to-stdout--the-apply-script"
+            - figure "Terminal window" [ref=f7e333]:
+              - code [ref=f7e338]:
+                - generic [ref=f7e339]: fb-dump -d employee -u SYSDBA > schema.sql
+              - button "Copy to clipboard" [ref=f7e342] [cursor=pointer]
+            - paragraph [ref=f7e344]:
+              - text: "The whole schema as one SQL document, in the apply order: run it against an empty database and the schema comes back. On stderr (the numbers are the project’s fixture database,"
+              - code [ref=f7e345]: livecheck
+              - text: "— yours are your database’s):"
+            - figure [ref=f7e347]:
+              - code [ref=f7e349]:
+                - generic [ref=f7e350]: "[INFO] Connecting (read-committed, read-only, NO WAIT)..."
+                - generic [ref=f7e352]: "[INFO] Reading the schema..."
+                - generic [ref=f7e354]: "[INFO] Privileges on 72 object(s) not in the dump (system objects) were not written"
+                - generic [ref=f7e356]: "[INFO] Done: 188 statement(s) printed as a script"
+              - button "Copy to clipboard" [ref=f7e359] [cursor=pointer]
+            - paragraph [ref=f7e361]: "The privileges line is always there in script mode: system objects carry grants too, the dump never writes those, and the line says how many it left out."
+            - generic [ref=f7e362]:
+              - heading [level=3] [ref=f7e363]:
+                - text: 2. Full dump to a tree —
+                - code [ref=f7e364]: "--out"
+              - link "Section titled “2. Full dump to a tree — --out”" [ref=f7e365] [cursor=pointer]:
+                - /url: "#2-full-dump-to-a-tree----out"
+            - figure "Terminal window" [ref=f7e371]:
+              - code [ref=f7e376]:
+                - generic [ref=f7e377]: fb-dump -d employee -u SYSDBA -o schema/
+              - button "Copy to clipboard" [ref=f7e380] [cursor=pointer]
+            - paragraph [ref=f7e382]:
+              - text: One
+              - code [ref=f7e383]: .sql
+              - text: file per object in numbered category directories, plus
+              - code [ref=f7e384]: DATABASE.sql
+              - text: and the
+              - code [ref=f7e385]: .fb-dump.toml
+              - text: "manifest:"
+            - figure [ref=f7e387]:
+              - code [ref=f7e389]:
+                - generic [ref=f7e390]: "[INFO] Privileges on 72 object(s) not in the dump (system objects) were not written"
+                - generic [ref=f7e392]: "[INFO] Done: 75 file(s) written to schema/"
+              - button "Copy to clipboard" [ref=f7e395] [cursor=pointer]
+            - paragraph [ref=f7e397]:
+              - text: "The directory is replaced whole: a non-empty directory that fb-dump did not write (no"
+              - code [ref=f7e398]: .fb-dump.toml
+              - text: ", or foreign entries such as a"
+              - code [ref=f7e399]: .git/
+              - text: ) is refused with exit 1 and nothing touched, unless
+              - code [ref=f7e400]: "--force"
+              - text: is given. See
+              - link "the output chapter" [ref=f7e401] [cursor=pointer]:
+                - /url: ../output/#the-tree
+              - text: .
+            - generic [ref=f7e402]:
+              - heading [level=3] [ref=f7e403]:
+                - text: 3. Targeted export and refresh —
+                - code [ref=f7e404]: NAME …
+              - link "Section titled “3. Targeted export and refresh — NAME …”" [ref=f7e405] [cursor=pointer]:
+                - /url: "#3-targeted-export-and-refresh--name-"
+            - paragraph [ref=f7e410]:
+              - text: Give one or more object names and only those objects are dumped. With
+              - code [ref=f7e411]: "--out"
+              - text: ", this is the tree’s"
+              - strong [ref=f7e412]: refresh
+              - text: ": the tree’s own"
+              - code [ref=f7e413]: .fb-dump.toml
+              - text: "names its layout, only the files whose bytes differ are rewritten, nothing is deleted, and the manifest is kept. A second run of the same command changes nothing:"
+            - figure "Terminal window" [ref=f7e415]:
+              - code [ref=f7e420]:
+                - generic [ref=f7e421]: fb-dump -d employee -u SYSDBA LC_PARENT -o schema/
+              - button "Copy to clipboard" [ref=f7e424] [cursor=pointer]
+            - figure [ref=f7e427]:
+              - code [ref=f7e429]:
+                - generic [ref=f7e430]: "[INFO] Connecting (read-committed, read-only, NO WAIT)..."
+                - generic [ref=f7e432]: "[INFO] Reading the schema..."
+                - generic [ref=f7e434]: "[INFO] Done: 0 file(s) written to schema/, 1 unchanged; 1 object(s), 0 skipped, 0 not found"
+              - button "Copy to clipboard" [ref=f7e437] [cursor=pointer]
+            - paragraph [ref=f7e439]:
+              - code [ref=f7e440]: 0 written, 1 unchanged
+              - text: — the file on disk already holds the right bytes, and its modification time is left alone. Without
+              - code [ref=f7e441]: "--out"
+              - text: ", the objects’ files are printed to stdout, each behind a"
+              - code [ref=f7e442]: "-- ===== path ====="
+              - text: header — the same bytes the tree would hold. A targeted export has no
+              - code [ref=f7e443]: "--allow-partial"
+              - text: ": it writes what it found and exits 3 when a name matched nothing or an object was skipped."
+            - generic [ref=f7e444]:
+              - heading [level=3] [ref=f7e445]:
+                - text: 4. Listing and layout —
+                - code [ref=f7e446]: "--list"
+                - text: ","
+                - code [ref=f7e447]: "--print-layout"
+              - link "Section titled “4. Listing and layout — --list, --print-layout”" [ref=f7e448] [cursor=pointer]:
+                - /url: "#4-listing-and-layout----list---print-layout"
+            - figure "Terminal window" [ref=f7e454]:
+              - code [ref=f7e459]:
+                - generic [ref=f7e460]: fb-dump -d employee -u SYSDBA --list
+              - button "Copy to clipboard" [ref=f7e463] [cursor=pointer]
+            - figure [ref=f7e466]:
+              - code [ref=f7e468]:
+                - generic [ref=f7e469]: role LC_ROLE1
+                - generic [ref=f7e471]: role LC_ROLE2
+                - generic [ref=f7e473]: role LC_USER2_ROLE
+                - generic [ref=f7e475]: collation LC_COLL
+                - generic [ref=f7e477]: external_function LC_UDF_ABS
+              - button "Copy to clipboard" [ref=f7e480] [cursor=pointer]
+            - paragraph [ref=f7e482]:
+              - text: One
+              - code [ref=f7e483]: type<TAB>name
+              - text: line per object, in the dump’s order — categories in canonical order, names ordinal within a category (the external functions of the fixture sort
+              - code [ref=f7e484]: LC_UDF_ABS
+              - text: ","
+              - code [ref=f7e485]: LC_UDF_ADD
+              - text: ","
+              - code [ref=f7e486]: LC_UDF_LOWER
+              - text: ).
+              - code [ref=f7e487]: "--type TYPE"
+              - text: narrows the listing to one category.
+              - code [ref=f7e488]: "--list"
+              - text: connects to the database;
+              - code [ref=f7e489]: "--print-layout"
+              - text: "does not:"
+            - figure "Terminal window" [ref=f7e491]:
+              - code [ref=f7e496]:
+                - generic [ref=f7e497]: fb-dump --print-layout
+              - button "Copy to clipboard" [ref=f7e500] [cursor=pointer]
+            - paragraph [ref=f7e502]:
+              - text: prints the effective layout as TOML — the tree’s manifest format, and a starting point for your own
+              - code [ref=f7e503]: "--layout"
+              - text: file — and exits 0 without connecting.
+            - generic [ref=f7e504]:
+              - heading "The options" [level=2] [ref=f7e505]
+              - link "Section titled “The options”" [ref=f7e506] [cursor=pointer]:
+                - /url: "#the-options"
+            - generic [ref=f7e511]:
+              - heading "General options" [level=3] [ref=f7e512]
+              - link "Section titled “General options”" [ref=f7e513] [cursor=pointer]:
+                - /url: "#general-options"
+            - list [ref=f7e518]:
+              - listitem [ref=f7e519]:
+                - paragraph [ref=f7e520]:
+                  - strong [ref=f7e521]:
+                    - code [ref=f7e522]: "-h"
+                    - text: ","
+                    - code [ref=f7e523]: "--help"
+                  - text: "— show the usage text and exit 0. Ends the command line where it stands: nothing after it is read, not even the rules of combination ("
+                  - code [ref=f7e524]: fb-dump --help --list NAME
+                  - text: still just prints the help).
+              - listitem [ref=f7e525]:
+                - paragraph [ref=f7e526]:
+                  - strong [ref=f7e527]:
+                    - code [ref=f7e528]: "--version"
+                  - text: — print
+                  - code [ref=f7e529]: fb-dump 2.0.0
+                  - text: and exit 0, under the same rule.
+              - listitem [ref=f7e530]:
+                - paragraph [ref=f7e531]:
+                  - strong [ref=f7e532]:
+                    - code [ref=f7e533]: "-q"
+                    - text: ","
+                    - code [ref=f7e534]: "--quiet"
+                  - text: "— errors only: the"
+                  - code [ref=f7e535]: "[INFO]"
+                  - text: and
+                  - code [ref=f7e536]: "[WARNING]"
+                  - text: lines are suppressed. stdout carries data only, whatever the level.
+              - listitem [ref=f7e537]:
+                - paragraph [ref=f7e538]:
+                  - strong [ref=f7e539]:
+                    - code [ref=f7e540]: "-v"
+                    - text: ","
+                    - code [ref=f7e541]: "--verbose"
+                  - text: "— debug output on stderr after the normal lines: the resolved connection settings, collections re-read through the fallback charset, the trace of an unexpected failure. Cannot be combined with"
+                  - code [ref=f7e542]: "-q"
+                  - text: ; the message names them in the order given (
+                  - code [ref=f7e543]: "-q -v"
+                  - text: first,
+                  - code [ref=f7e544]: "-v -q"
+                  - text: "second), exit 2 either way:"
+                - figure [ref=f7e546]:
+                  - code [ref=f7e548]:
+                    - generic [ref=f7e549]: "[ERROR] --verbose cannot be used with --quiet"
+                    - generic [ref=f7e551]: "[ERROR] --quiet cannot be used with --verbose"
+                  - button "Copy to clipboard" [ref=f7e554] [cursor=pointer]
+            - generic [ref=f7e556]:
+              - heading "Connection" [level=3] [ref=f7e557]
+              - link "Section titled “Connection”" [ref=f7e558] [cursor=pointer]:
+                - /url: "#connection"
+            - list [ref=f7e563]:
+              - listitem [ref=f7e564]:
+                - paragraph [ref=f7e565]:
+                  - strong [ref=f7e566]:
+                    - code [ref=f7e567]: "-d"
+                    - text: ","
+                    - code [ref=f7e568]: "--database DSN"
+                  - text: "— the database to dump: an alias, a file path, or"
+                  - code [ref=f7e569]: HOST:ALIAS_OR_PATH
+                  - text: (a port joins the host as
+                  - code [ref=f7e570]: HOST/PORT:ALIAS
+                  - text: ). Also read from
+                  - code [ref=f7e571]: FB_DATABASE
+                  - text: ". Without it, from either place:"
+                - figure [ref=f7e573]:
+                  - code [ref=f7e575]:
+                    - generic [ref=f7e576]: "[ERROR] no database given: use --database or set FB_DATABASE"
+                  - button "Copy to clipboard" [ref=f7e579] [cursor=pointer]
+                - paragraph [ref=f7e581]: exit 2.
+              - listitem [ref=f7e582]:
+                - paragraph [ref=f7e583]:
+                  - strong [ref=f7e584]:
+                    - code [ref=f7e585]: "-u"
+                    - text: ","
+                    - code [ref=f7e586]: "--user USER"
+                  - text: — the user to connect as; also
+                  - code [ref=f7e587]: ISC_USER
+                  - text: ". Without either, the run fails in the connect step (exit 1) before the server is contacted: with no user named, the provider attaches with Windows trusted authentication, and that path needs"
+                  - code [ref=f7e588]: secur32
+                  - text: "— a library that exists only on Windows. The refusal on any other machine:"
+                - figure [ref=f7e590]:
+                  - code [ref=f7e592]:
+                    - generic [ref=f7e593]: "[ERROR] DllNotFoundException: Unable to load shared library 'secur32' or one of its dependencies. …"
+                  - button "Copy to clipboard" [ref=f7e596] [cursor=pointer]
+                - paragraph [ref=f7e598]: (the rest of the line lists where the loader looked). A user — flag or variable — and the ordinary user/password attach runs.
+              - listitem [ref=f7e599]:
+                - paragraph [ref=f7e600]:
+                  - strong [ref=f7e601]:
+                    - code [ref=f7e602]: "-r"
+                    - text: ","
+                    - code [ref=f7e603]: "--role ROLE"
+                  - text: — the SQL role to connect with; also
+                  - code [ref=f7e604]: FB_ROLE
+                  - text: .
+              - listitem [ref=f7e605]:
+                - paragraph [ref=f7e606]:
+                  - strong [ref=f7e607]:
+                    - code [ref=f7e608]: "--charset CHARSET"
+                  - text: — the connection character set; also
+                  - code [ref=f7e609]: FB_CHARSET
+                  - text: ; default
+                  - code [ref=f7e610]: UTF8
+                  - text: ". The value is normalized: surrounding blanks and dashes out, upper case ("
+                  - code [ref=f7e611]: win-1251
+                  - text: is
+                  - code [ref=f7e612]: WIN1251
+                  - text: "). When metadata text does not decode in it, the run fails with a hint naming what to do:"
+                - figure [ref=f7e614]:
+                  - code [ref=f7e616]:
+                    - generic [ref=f7e617]: "[ERROR] Cannot decode metadata: …"
+                    - generic [ref=f7e619]: "[ERROR] The database charset is probably not UTF8: pass --charset (e.g. WIN1251), or --fallback-charset for mixed-encoding metadata"
+                  - button "Copy to clipboard" [ref=f7e622] [cursor=pointer]
+                - paragraph [ref=f7e624]: exit 1.
+              - listitem [ref=f7e625]:
+                - paragraph [ref=f7e626]:
+                  - strong [ref=f7e627]:
+                    - code [ref=f7e628]: "--isolation LEVEL"
+                  - text: — the transaction isolation for reading the catalog; also
+                  - code [ref=f7e629]: FB_ISOLATION
+                  - text: ; default
+                  - code [ref=f7e630]: read-committed
+                  - text: . One of
+                  - code [ref=f7e631]: read-committed
+                  - text: ","
+                  - code [ref=f7e632]: read-consistency
+                  - text: ","
+                  - code [ref=f7e633]: snapshot
+                  - text: — all read-only and NO WAIT (they never block on a lock, and never block a writer).
+                  - code [ref=f7e634]: snapshot
+                  - text: sees the schema as one consistent moment;
+                  - code [ref=f7e635]: read-consistency
+                  - text: "(Firebird 4+) per collection. Anything else:"
+                - figure [ref=f7e637]:
+                  - code [ref=f7e639]:
+                    - generic [ref=f7e640]: "[ERROR] unknown isolation \"bogus\"; choose from read-committed, read-consistency, snapshot"
+                  - button "Copy to clipboard" [ref=f7e643] [cursor=pointer]
+                - paragraph [ref=f7e645]:
+                  - text: exit 2. The levels that would block writers (
+                  - code [ref=f7e646]: SNAPSHOT TABLE STABILITY
+                  - text: ) or fail on any concurrent modification are deliberately not offered — see
+                  - link "the design chapter" [ref=f7e647] [cursor=pointer]:
+                    - /url: ../design/#the-dump-never-locks-anything
+                  - text: .
+              - listitem [ref=f7e648]:
+                - paragraph [ref=f7e649]:
+                  - strong [ref=f7e650]:
+                    - code [ref=f7e651]: "--fallback-charset CHARSET"
+                  - text: "— a second character set for mixed-encoding legacy databases: a collection that fails to decode as"
+                  - code [ref=f7e652]: "--charset"
+                  - text: is re-read through a second connection with this one (a
+                  - code [ref=f7e653]: "[WARNING]"
+                  - text: names each collection re-read). Must differ from
+                  - code [ref=f7e654]: "--charset"
+                  - text: ":"
+                - figure [ref=f7e656]:
+                  - code [ref=f7e658]:
+                    - generic [ref=f7e659]: "[ERROR] --fallback-charset must differ from --charset"
+                  - button "Copy to clipboard" [ref=f7e662] [cursor=pointer]
+                - paragraph [ref=f7e664]: exit 2.
+            - paragraph [ref=f7e665]:
+              - text: There is
+              - strong [ref=f7e666]: no password option
+              - text: . The password is read from
+              - code [ref=f7e667]: ISC_PASSWORD
+              - text: only — on the command line it would leak through
+              - code [ref=f7e668]: ps
+              - text: .
+            - generic [ref=f7e669]:
+              - heading "Output" [level=3] [ref=f7e670]
+              - link "Section titled “Output”" [ref=f7e671] [cursor=pointer]:
+                - /url: "#output"
+            - list [ref=f7e676]:
+              - listitem [ref=f7e677]:
+                - paragraph [ref=f7e678]:
+                  - strong [ref=f7e679]:
+                    - code [ref=f7e680]: "-o"
+                    - text: ","
+                    - code [ref=f7e681]: "--out DIR"
+                  - text: — write the tree here instead of printing the script to stdout. With object names,
+                  - code [ref=f7e682]: "--out"
+                  - text: "makes the run a refresh of that tree. The target is checked before anything connects: a doomed"
+                  - code [ref=f7e683]: "--out"
+                  - text: is reported in milliseconds, not after the schema came in.
+              - listitem [ref=f7e684]:
+                - paragraph [ref=f7e685]:
+                  - strong [ref=f7e686]:
+                    - code [ref=f7e687]: "--layout PRESET|FILE"
+                  - text: "— the directory layout:"
+                  - code [ref=f7e688]: numbered
+                  - text: (the default —
+                  - code [ref=f7e689]: 01_ROLES
+                  - text: …
+                  - code [ref=f7e690]: 13_TRIGGERS
+                  - text: ),
+                  - code [ref=f7e691]: plain
+                  - text: (
+                  - code [ref=f7e692]: ROLES
+                  - text: …
+                  - code [ref=f7e693]: TRIGGERS
+                  - text: ),
+                  - code [ref=f7e694]: flat
+                  - text: (everything in one directory, files named
+                  - code [ref=f7e695]: NAME.TYPE.sql
+                  - text: ), or a path to a TOML file of the same shape
+                  - code [ref=f7e696]: "--print-layout"
+                  - text: writes. A targeted export into an existing tree uses that tree’s own manifest, and an explicit
+                  - code [ref=f7e697]: "--layout"
+                  - text: "has to match it:"
+                - figure [ref=f7e699]:
+                  - code [ref=f7e701]:
+                    - generic [ref=f7e702]: "[ERROR] --layout differs from the layout recorded in schema/.fb-dump.toml; drop --layout to reuse it, or run a full dump to rebuild the tree"
+                  - button "Copy to clipboard" [ref=f7e705] [cursor=pointer]
+                - paragraph [ref=f7e707]: "exit 2. An unknown preset is refused the same way:"
+                - figure [ref=f7e709]:
+                  - code [ref=f7e711]:
+                    - generic [ref=f7e712]: "[ERROR] layout \"fancy\" is neither a preset (numbered, plain, flat) nor an existing file"
+                  - button "Copy to clipboard" [ref=f7e715] [cursor=pointer]
+              - listitem [ref=f7e717]:
+                - paragraph [ref=f7e718]:
+                  - strong [ref=f7e719]:
+                    - code [ref=f7e720]: "--print-layout"
+                  - text: "— print the effective layout as TOML and exit 0. No database is resolved:"
+                  - code [ref=f7e721]: fb-dump --print-layout
+                  - text: works alone, and
+                  - code [ref=f7e722]: fb-dump --layout my.toml --print-layout
+                  - text: shows what a file resolves to.
+              - listitem [ref=f7e723]:
+                - paragraph [ref=f7e724]:
+                  - strong [ref=f7e725]:
+                    - code [ref=f7e726]: "--allow-partial"
+                  - text: "— full dump only: produce the output even though some objects could not be dumped (each named by a"
+                  - code [ref=f7e727]: "[WARNING]"
+                  - text: "while the run worked). Without it, one skipped object discards the whole dump and the exit is 3 with nothing written. Misused:"
+                - figure [ref=f7e729]:
+                  - code [ref=f7e731]:
+                    - generic [ref=f7e732]: "[ERROR] --allow-partial applies to the full dump only"
+                  - button "Copy to clipboard" [ref=f7e735] [cursor=pointer]
+                - paragraph [ref=f7e737]: exit 2.
+              - listitem [ref=f7e738]:
+                - paragraph [ref=f7e739]:
+                  - strong [ref=f7e740]:
+                    - code [ref=f7e741]: "--force"
+                  - text: "— full dump: replace a non-empty directory that has no"
+                  - code [ref=f7e742]: .fb-dump.toml
+                  - text: "or that contains foreign entries; targeted export: write into such a directory. Without"
+                  - code [ref=f7e743]: "--out"
+                  - text: "it makes no sense:"
+                - figure [ref=f7e745]:
+                  - code [ref=f7e747]:
+                    - generic [ref=f7e748]: "[ERROR] --force applies to --out only"
+                  - button "Copy to clipboard" [ref=f7e751] [cursor=pointer]
+                - paragraph [ref=f7e753]: exit 2.
+            - generic [ref=f7e754]:
+              - heading "Selection" [level=3] [ref=f7e755]
+              - link "Section titled “Selection”" [ref=f7e756] [cursor=pointer]:
+                - /url: "#selection"
+            - list [ref=f7e761]:
+              - listitem [ref=f7e762]:
+                - paragraph [ref=f7e763]:
+                  - strong [ref=f7e764]:
+                    - code [ref=f7e765]: NAME …
+                  - text: — the objects to export; none means a full dump. Matched case-insensitively; see
+                  - link "how the command line is read" [ref=f7e766] [cursor=pointer]:
+                    - /url: "#how-the-command-line-is-read"
+                  - text: . A name may follow an option —
+                  - code [ref=f7e767]: "--quiet NAME"
+                  - text: is one name after the switch, and fails only later, with the ordinary no-database refusal. A name
+                  - emphasis [ref=f7e768]: past
+                  - text: "the stretch of names is what is refused:"
+                  - code [ref=f7e769]: fb-dump FIRST --quiet NAME
+                  - text: answers
+                - figure [ref=f7e771]:
+                  - code [ref=f7e773]:
+                    - generic [ref=f7e774]: "[ERROR] unrecognized arguments: \"NAME\""
+                  - button "Copy to clipboard" [ref=f7e777] [cursor=pointer]
+                - paragraph [ref=f7e779]: exit 2.
+              - listitem [ref=f7e780]:
+                - paragraph [ref=f7e781]:
+                  - strong [ref=f7e782]:
+                    - code [ref=f7e783]: "--type TYPE"
+                  - text: — the object type of the
+                  - code [ref=f7e784]: NAME
+                  - text: s (a name that exists only in another category is then missing like an unknown one), or the filter of
+                  - code [ref=f7e785]: "--list"
+                  - text: ". Seventeen accepted values: the thirteen categories under their keys ("
+                  - code [ref=f7e786]: role
+                  - text: ","
+                  - code [ref=f7e787]: collation
+                  - text: ","
+                  - code [ref=f7e788]: external_function
+                  - text: ","
+                  - code [ref=f7e789]: generator
+                  - text: ","
+                  - code [ref=f7e790]: exception
+                  - text: ","
+                  - code [ref=f7e791]: domain
+                  - text: ","
+                  - code [ref=f7e792]: table
+                  - text: ","
+                  - code [ref=f7e793]: index
+                  - text: ","
+                  - code [ref=f7e794]: function
+                  - text: ","
+                  - code [ref=f7e795]: view
+                  - text: ","
+                  - code [ref=f7e796]: procedure
+                  - text: ","
+                  - code [ref=f7e797]: package
+                  - text: ","
+                  - code [ref=f7e798]: trigger
+                  - text: ) plus the 1.x aliases —
+                  - code [ref=f7e799]: external-function
+                  - text: and
+                  - code [ref=f7e800]: udf
+                  - text: answer the external functions,
+                  - code [ref=f7e801]: sequence
+                  - text: a generator,
+                  - code [ref=f7e802]: proc
+                  - text: "a procedure. A refusal lists them all, sorted ordinally:"
+                  - code [ref=f7e803]: collation
+                  - text: ","
+                  - code [ref=f7e804]: domain
+                  - text: ","
+                  - code [ref=f7e805]: exception
+                  - text: ","
+                  - code [ref=f7e806]: external-function
+                  - text: ","
+                  - code [ref=f7e807]: external_function
+                  - text: ","
+                  - code [ref=f7e808]: function
+                  - text: ","
+                  - code [ref=f7e809]: generator
+                  - text: ","
+                  - code [ref=f7e810]: index
+                  - text: ","
+                  - code [ref=f7e811]: package
+                  - text: ","
+                  - code [ref=f7e812]: proc
+                  - text: ","
+                  - code [ref=f7e813]: procedure
+                  - text: ","
+                  - code [ref=f7e814]: role
+                  - text: ","
+                  - code [ref=f7e815]: sequence
+                  - text: ","
+                  - code [ref=f7e816]: table
+                  - text: ","
+                  - code [ref=f7e817]: trigger
+                  - text: ","
+                  - code [ref=f7e818]: udf
+                  - text: ","
+                  - code [ref=f7e819]: view
+                  - text: ". Matching is exact and ordinal: a case-changed alias is no alias. Anything else:"
+                - figure [ref=f7e821]:
+                  - code [ref=f7e823]:
+                    - generic [ref=f7e824]: "[ERROR] unknown type \"bogus\"; choose from collation, domain, exception, external-function, external_function, function, generator, index, package, proc, procedure, role, sequence, table, trigger, udf, view"
+                  - button "Copy to clipboard" [ref=f7e827] [cursor=pointer]
+                - paragraph [ref=f7e829]: "exit 2. And the combinations rule:"
+                - figure [ref=f7e831]:
+                  - code [ref=f7e833]:
+                    - generic [ref=f7e834]: "[ERROR] --type needs object names or --list"
+                  - button "Copy to clipboard" [ref=f7e837] [cursor=pointer]
+              - listitem [ref=f7e839]:
+                - paragraph [ref=f7e840]:
+                  - strong [ref=f7e841]:
+                    - code [ref=f7e842]: "--list"
+                  - text: — print
+                  - code [ref=f7e843]: type<TAB>name
+                  - text: for every object and exit 0. It takes neither names nor
+                  - code [ref=f7e844]: "--out"
+                  - text: ":"
+                - figure [ref=f7e846]:
+                  - code [ref=f7e848]:
+                    - generic [ref=f7e849]: "[ERROR] --list cannot be combined with object names"
+                    - generic [ref=f7e851]: "[ERROR] --list prints to stdout; --out makes no sense with it"
+                  - button "Copy to clipboard" [ref=f7e854] [cursor=pointer]
+            - generic [ref=f7e856]:
+              - heading "Refusals you may hit" [level=2] [ref=f7e857]
+              - link "Section titled “Refusals you may hit”" [ref=f7e858] [cursor=pointer]:
+                - /url: "#refusals-you-may-hit"
+            - paragraph [ref=f7e863]:
+              - text: A refusal is one
+              - code [ref=f7e864]: "[ERROR] message"
+              - text: "line on stderr (one per run — the first rule broken is the one reported), exit code 2 unless noted. The command-line syntax refusals:"
+            - table [ref=f7e865]:
+              - rowgroup [ref=f7e866]:
+                - row [ref=f7e867]:
+                  - columnheader "You wrote" [ref=f7e868]
+                  - columnheader "fb-dump answers" [ref=f7e869]
+              - rowgroup [ref=f7e870]:
+                - row [ref=f7e871]:
+                  - cell [ref=f7e872]:
+                    - code [ref=f7e873]: "--quiet --verbose"
+                  - cell [ref=f7e874]:
+                    - code [ref=f7e875]: "[ERROR] --verbose cannot be used with --quiet"
+                - row [ref=f7e876]:
+                  - cell [ref=f7e877]:
+                    - code [ref=f7e878]: "--verbose --quiet"
+                  - cell [ref=f7e879]:
+                    - code [ref=f7e880]: "[ERROR] --quiet cannot be used with --verbose"
+                    - text: (the names follow the order given)
+                - row [ref=f7e881]:
+                  - cell [ref=f7e882]:
+                    - code [ref=f7e883]: "--l"
+                  - cell [ref=f7e884]:
+                    - code [ref=f7e885]: "[ERROR] ambiguous option \"--l\" could match --layout, --list"
+                - row [ref=f7e886]:
+                  - cell [ref=f7e887]:
+                    - code [ref=f7e888]: "--database"
+                    - text: (no value)
+                  - cell [ref=f7e889]:
+                    - code [ref=f7e890]: "[ERROR] --database expects a value"
+                - row [ref=f7e891]:
+                  - cell [ref=f7e892]:
+                    - code [ref=f7e893]: "--list=1"
+                  - cell [ref=f7e894]:
+                    - code [ref=f7e895]: "[ERROR] --list takes no value"
+                - row [ref=f7e896]:
+                  - cell [ref=f7e897]:
+                    - code [ref=f7e898]: "--quiet NAME"
+                    - text: (no database given — the name is legal where it stands)
+                  - cell [ref=f7e899]:
+                    - code [ref=f7e900]: "[ERROR] no database given: use --database or set FB_DATABASE"
+                - row [ref=f7e901]:
+                  - cell [ref=f7e902]:
+                    - code [ref=f7e903]: FIRST --quiet NAME
+                    - text: (a name past the stretch of names)
+                  - cell [ref=f7e904]:
+                    - code [ref=f7e905]: "[ERROR] unrecognized arguments: \"NAME\""
+                - row [ref=f7e906]:
+                  - cell [ref=f7e907]:
+                    - code [ref=f7e908]: "--type bogus"
+                  - cell [ref=f7e909]:
+                    - code [ref=f7e910]: "[ERROR] unknown type \"bogus\"; choose from …"
+                - row [ref=f7e911]:
+                  - cell [ref=f7e912]:
+                    - code [ref=f7e913]: "--isolation bogus"
+                  - cell [ref=f7e914]:
+                    - code [ref=f7e915]: "[ERROR] unknown isolation \"bogus\"; choose from read-committed, read-consistency, snapshot"
+            - paragraph [ref=f7e916]:
+              - text: The rules of combination (checked before anything is done,
+              - code [ref=f7e917]: "--print-layout"
+              - text: "included):"
+            - table [ref=f7e918]:
+              - rowgroup [ref=f7e919]:
+                - row [ref=f7e920]:
+                  - columnheader "You wrote" [ref=f7e921]
+                  - columnheader "fb-dump answers" [ref=f7e922]
+              - rowgroup [ref=f7e923]:
+                - row [ref=f7e924]:
+                  - cell [ref=f7e925]:
+                    - code [ref=f7e926]: "--list NAME"
+                  - cell [ref=f7e927]:
+                    - code [ref=f7e928]: "[ERROR] --list cannot be combined with object names"
+                - row [ref=f7e929]:
+                  - cell [ref=f7e930]:
+                    - code [ref=f7e931]: "--list -o DIR"
+                  - cell [ref=f7e932]:
+                    - code [ref=f7e933]: "[ERROR] --list prints to stdout; --out makes no sense with it"
+                - row [ref=f7e934]:
+                  - cell [ref=f7e935]:
+                    - code [ref=f7e936]: "--type table"
+                    - text: (no names, no
+                    - code [ref=f7e937]: "--list"
+                    - text: )
+                  - cell [ref=f7e938]:
+                    - code [ref=f7e939]: "[ERROR] --type needs object names or --list"
+                - row [ref=f7e940]:
+                  - cell [ref=f7e941]:
+                    - code [ref=f7e942]: "--allow-partial"
+                    - text: with names or
+                    - code [ref=f7e943]: "--list"
+                  - cell [ref=f7e944]:
+                    - code [ref=f7e945]: "[ERROR] --allow-partial applies to the full dump only"
+                - row [ref=f7e946]:
+                  - cell [ref=f7e947]:
+                    - code [ref=f7e948]: "--force"
+                    - text: without
+                    - code [ref=f7e949]: "--out"
+                  - cell [ref=f7e950]:
+                    - code [ref=f7e951]: "[ERROR] --force applies to --out only"
+            - paragraph [ref=f7e952]: "The connection and layout settings (exit 2), and the two infrastructure refusals (exit 1):"
+            - table [ref=f7e953]:
+              - rowgroup [ref=f7e954]:
+                - row [ref=f7e955]:
+                  - columnheader "You wrote" [ref=f7e956]
+                  - columnheader "fb-dump answers" [ref=f7e957]
+              - rowgroup [ref=f7e958]:
+                - row [ref=f7e959]:
+                  - cell [ref=f7e960]:
+                    - text: "no"
+                    - code [ref=f7e961]: "-d"
+                    - text: and no
+                    - code [ref=f7e962]: FB_DATABASE
+                  - cell [ref=f7e963]:
+                    - code [ref=f7e964]: "[ERROR] no database given: use --database or set FB_DATABASE"
+                - row [ref=f7e965]:
+                  - cell [ref=f7e966]:
+                    - code [ref=f7e967]: "--fallback-charset"
+                    - text: equal to
+                    - code [ref=f7e968]: "--charset"
+                  - cell [ref=f7e969]:
+                    - code [ref=f7e970]: "[ERROR] --fallback-charset must differ from --charset"
+                - row [ref=f7e971]:
+                  - cell [ref=f7e972]:
+                    - code [ref=f7e973]: "--charset bogus"
+                  - cell [ref=f7e974]:
+                    - code [ref=f7e975]: "[ERROR] unknown character set \"BOGUS\"; choose from NONE, OCTETS, …"
+                - row [ref=f7e976]:
+                  - cell [ref=f7e977]:
+                    - code [ref=f7e978]: "--layout bogus"
+                  - cell [ref=f7e979]:
+                    - code [ref=f7e980]: "[ERROR] layout \"bogus\" is neither a preset (numbered, plain, flat) nor an existing file"
+                - row [ref=f7e981]:
+                  - cell [ref=f7e982]:
+                    - code [ref=f7e983]: "--layout my.toml"
+                    - text: with
+                    - code [ref=f7e984]: version = 2
+                    - text: in it
+                  - cell [ref=f7e985]:
+                    - code [ref=f7e986]: "[ERROR] my.toml: layout version must be the integer 1, not 2"
+                - row [ref=f7e987]:
+                  - cell [ref=f7e988]:
+                    - code [ref=f7e989]: "--layout X"
+                    - text: on a refresh of a tree laid out by Y
+                  - cell [ref=f7e990]:
+                    - code [ref=f7e991]: "[ERROR] --layout differs from the layout recorded in DIR/.fb-dump.toml; drop --layout to reuse it, or run a full dump to rebuild the tree"
+                - row [ref=f7e992]:
+                  - cell "full dump into a foreign directory (exit 1)" [ref=f7e993]
+                  - cell [ref=f7e994]:
+                    - code [ref=f7e995]: "[ERROR] DIR is not empty and was not written by fb-dump (no .fb-dump.toml); refusing to touch it — pass --force to override"
+                - row [ref=f7e996]:
+                  - cell [ref=f7e997]:
+                    - text: full dump over a tree holding a manifest plus a stranger,
+                    - code [ref=f7e998]: notes.txt
+                    - text: (exit 1)
+                  - cell [ref=f7e999]:
+                    - code [ref=f7e1000]: "[ERROR] DIR contains entries a full dump would delete: notes.txt — move them out (keep the tree in its own directory) or pass --force"
+            - paragraph [ref=f7e1001]:
+              - text: The charset refusal names the value as the connection will carry it —
+              - code [ref=f7e1002]: bogus
+              - text: is normalized to
+              - code [ref=f7e1003]: "\"BOGUS\""
+              - text: — and spells out every character set it knows; the
+              - code [ref=f7e1004]: …
+              - text: above elides that list. A layout
+              - emphasis [ref=f7e1005]: file
+              - text: carries a grammar of its own — unknown keys, bad templates, directories that would escape the tree — and every one of its refusals names the file and the key it balks at;
+              - code [ref=f7e1006]: fb-dump --print-layout
+              - text: prints a valid starting point, and
+              - link "the manifest section of the output chapter" [ref=f7e1007] [cursor=pointer]:
+                - /url: ../output/#the-manifest
+              - text: shows the shape.
+            - paragraph [ref=f7e1008]:
+              - text: "A targeted run has two lines of its own:"
+              - code [ref=f7e1009]: "[WARNING] Object not found: NAME"
+              - text: per missing name, and
+              - code [ref=f7e1010]: "[ERROR] Nothing to write"
+              - text: (exit 3) when no name matched anything.
+            - generic [ref=f7e1011]:
+              - heading "Exit codes" [level=2] [ref=f7e1012]
+              - link "Section titled “Exit codes”" [ref=f7e1013] [cursor=pointer]:
+                - /url: "#exit-codes"
+            - table [ref=f7e1018]:
+              - rowgroup [ref=f7e1019]:
+                - row [ref=f7e1020]:
+                  - columnheader "Code" [ref=f7e1021]
+                  - columnheader "Meaning" [ref=f7e1022]
+                  - columnheader "What you get" [ref=f7e1023]
+              - rowgroup [ref=f7e1024]:
+                - row [ref=f7e1025]:
+                  - cell [ref=f7e1026]:
+                    - code [ref=f7e1027]: "0"
+                  - cell "success" [ref=f7e1028]
+                  - cell [ref=f7e1029]:
+                    - text: the complete result — the script on stdout, or the tree in
+                    - code [ref=f7e1030]: "--out"
+                - row [ref=f7e1031]:
+                  - cell [ref=f7e1032]:
+                    - code [ref=f7e1033]: "1"
+                  - cell "infrastructure failure" [ref=f7e1034]
+                  - cell [ref=f7e1035]:
+                    - text: "nothing written: the server was unreachable, the"
+                    - code [ref=f7e1036]: "--out"
+                    - text: target was refused, the metadata could not be decoded
+                - row [ref=f7e1037]:
+                  - cell [ref=f7e1038]:
+                    - code [ref=f7e1039]: "2"
+                  - cell "usage error" [ref=f7e1040]
+                  - 'cell "nothing done: the command line, the layout or the connection settings cannot be used as they stand" [ref=f7e1041]'
+                - row [ref=f7e1042]:
+                  - cell [ref=f7e1043]:
+                    - code [ref=f7e1044]: "3"
+                  - cell "incomplete result" [ref=f7e1045]
+                  - cell [ref=f7e1046]:
+                    - text: without
+                    - code [ref=f7e1047]: "--allow-partial"
+                    - text: ", one skipped object discards a full dump — nothing is written; with it, the incomplete result is written and the exit stays 3. A targeted export writes the objects it did find and exits 3 when a name matched nothing or an object was skipped"
+            - paragraph [ref=f7e1048]:
+              - text: stdout carries data only; every diagnostic is a
+              - code [ref=f7e1049]: "[TAG] message"
+              - text: line on stderr —
+              - code [ref=f7e1050]: "[INFO]"
+              - text: ","
+              - code [ref=f7e1051]: "[WARNING]"
+              - text: ","
+              - code [ref=f7e1052]: "[ERROR]"
+              - text: ", plus"
+              - code [ref=f7e1053]: "[DEBUG]"
+              - text: under
+              - code [ref=f7e1054]: "-v"
+              - text: . A script that automates fb-dump reads the exit code, never the stderr.
+            - generic [ref=f7e1055]:
+              - heading "Environment variables" [level=2] [ref=f7e1056]
+              - link "Section titled “Environment variables”" [ref=f7e1057] [cursor=pointer]:
+                - /url: "#environment-variables"
+            - table [ref=f7e1062]:
+              - rowgroup [ref=f7e1063]:
+                - row [ref=f7e1064]:
+                  - columnheader "Variable" [ref=f7e1065]
+                  - columnheader "Feeds" [ref=f7e1066]
+                  - columnheader "Default" [ref=f7e1067]
+              - rowgroup [ref=f7e1068]:
+                - row [ref=f7e1069]:
+                  - cell [ref=f7e1070]:
+                    - code [ref=f7e1071]: FB_DATABASE
+                  - cell [ref=f7e1072]:
+                    - code [ref=f7e1073]: "-d"
+                    - text: /
+                    - code [ref=f7e1074]: "--database"
+                  - cell "— (required, here or on the flag)" [ref=f7e1075]
+                - row [ref=f7e1076]:
+                  - cell [ref=f7e1077]:
+                    - code [ref=f7e1078]: ISC_USER
+                  - cell [ref=f7e1079]:
+                    - code [ref=f7e1080]: "-u"
+                    - text: /
+                    - code [ref=f7e1081]: "--user"
+                  - cell [ref=f7e1082]:
+                    - text: "— (none: without a user the connect step fails — see"
+                    - code [ref=f7e1083]: "-u"
+                    - text: )
+                - row [ref=f7e1084]:
+                  - cell [ref=f7e1085]:
+                    - code [ref=f7e1086]: ISC_PASSWORD
+                  - cell "the password" [ref=f7e1087]
+                  - cell "— (no password flag exists)" [ref=f7e1088]
+                - row [ref=f7e1089]:
+                  - cell [ref=f7e1090]:
+                    - code [ref=f7e1091]: FB_ROLE
+                  - cell [ref=f7e1092]:
+                    - code [ref=f7e1093]: "-r"
+                    - text: /
+                    - code [ref=f7e1094]: "--role"
+                  - cell "—" [ref=f7e1095]
+                - row [ref=f7e1096]:
+                  - cell [ref=f7e1097]:
+                    - code [ref=f7e1098]: FB_CHARSET
+                  - cell [ref=f7e1099]:
+                    - code [ref=f7e1100]: "--charset"
+                  - cell [ref=f7e1101]:
+                    - code [ref=f7e1102]: UTF8
+                - row [ref=f7e1103]:
+                  - cell [ref=f7e1104]:
+                    - code [ref=f7e1105]: FB_ISOLATION
+                  - cell [ref=f7e1106]:
+                    - code [ref=f7e1107]: "--isolation"
+                  - cell [ref=f7e1108]:
+                    - code [ref=f7e1109]: read-committed
+            - paragraph [ref=f7e1110]:
+              - code [ref=f7e1111]: ISC_USER
+              - text: and
+              - code [ref=f7e1112]: ISC_PASSWORD
+              - text: "are the standard Firebird client variables: fb-dump reads them and passes them to the provider. A flag beats its environment variable; an empty value counts as not given on either side."
+            - generic [ref=f7e1113]:
+              - heading "Where next" [level=2] [ref=f7e1114]
+              - link "Section titled “Where next”" [ref=f7e1115] [cursor=pointer]:
+                - /url: "#where-next"
+            - paragraph [ref=f7e1120]:
+              - link "Applying the script" [ref=f7e1121] [cursor=pointer]:
+                - /url: ../applying-the-script/
+              - text: is what to do with what fb-dump writes — and where its promises run out (
+              - link "Known limits" [ref=f7e1122] [cursor=pointer]:
+                - /url: ../limits/
+              - text: ).
+              - link "The design chapter" [ref=f7e1123] [cursor=pointer]:
+                - /url: ../design/
+              - text: has the why behind the refusals on this page.
+          - generic [ref=f7e1125]:
+            - link [ref=f7e1126] [cursor=pointer]:
+              - /url: /firebird-dump-schema/
+              - generic [ref=f7e1129]: PreviousOverview
+            - link [ref=f7e1130] [cursor=pointer]:
+              - /url: /firebird-dump-schema/output/
+              - generic [ref=f7e1133]: NextWhat fb-dump writes

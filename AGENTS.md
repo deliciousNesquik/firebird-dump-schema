@@ -9,11 +9,10 @@ dotnet build                                                   # 0 warnings requ
 dotnet test                                                    # the whole suite (Microsoft.Testing.Platform)
 dotnet test -- --filter-class FirebirdDumpSchema.Tests.RenderTests         # one class; --filter-method and --filter-namespace likewise
 dotnet publish src/FirebirdDumpSchema -r osx-arm64 -p:PublishAot=true      # the native binary for one RID; no diagnostic allowed
-uv run --with pytest pytest tools/parity                                   # the parity harness's suite (the oracle runs as a subprocess, never imported)
 cd docs && npm ci && npm run build                                         # the Astro/Starlight docs site; docs.yml builds and deploys it to GitHub Pages
 ```
 
-A filter that matches nothing exits 8. Run the whole suite before a commit, never a filter alone. The live gate and the differential harness run against the private Firebird server (port 30550): the recipes are `tools/live-check/README.md` and `tools/parity/README.md` — the phase 5 exit gate's recipe (build → suite → AOT publish → harness → the bite proofs) is the parity README's, and its evidence is `tools/parity/phase5-gate-2026-12-03.txt`. The push and everything after it is `docs/release/cutover.md`.
+A filter that matches nothing exits 8. Run the whole suite before a commit, never a filter alone. The live gate runs against the private Firebird server (port 30550); its recipe is `tools/live-check/README.md`. The release gate (build → suite → AOT publish → parity harness → the bite proofs) ran at phase 5's close and is finished; the parity harness retired to the v2.0.0 tag — its recipe and evidence (`tools/parity/phase5-gate-2026-12-03.txt`) live there, restored by `git worktree add <dir> v2.0.0`. The push and everything after it is `docs/release/cutover.md`.
 
 ## Hard rules
 
@@ -95,6 +94,13 @@ phase 5 exit gate (2026-12-03) all but one are closed:
   writes metadata bytes that are not text in the connection's character set
   (`tools/live-check/phase2-live-facts.md`, finding 6), so the gap cannot be
   produced by any seed, and its live proof needs an older-engine or
-  binary-written database — the parity fixture cannot carry it either
-  (`tools/parity/README.md`, "What the fixture cannot cover"). A real-schema
-  soak with a meta-mcp cross-check is the work that would meet it.
+  binary-written database. A real-schema soak with a meta-mcp cross-check is
+  the work that would meet it.
+- **Also never covered by the fixture pair** (soak/future work; the parity
+  fixture retired with the harness and is preserved at the v2.0.0 tag):
+  **package-body staleness** — no seed alters a package header after its body
+  was written (`RDB$VALID_BODY_FLAG` false), though 2.0 dumps such a package
+  as stored with a warning; and **unknown-grantee privilege rows** — grants
+  whose grantee or grantor is a system object neither the 1.x oracle nor 2.0
+  dumps ("Privileges on N object(s) not in the dump (system objects) were not
+  written") — both skip them alike, so a difference there cannot surface.

@@ -197,7 +197,7 @@ dotnet publish src/FirebirdDumpSchema -r osx-arm64 -p:PublishAot=true   # the na
 ```
 
 - **`tools/live-check`** — the private-server recipe: a user-level Firebird 5.0.3 instance on port 30550 (nothing in `/Library` is written), two seed databases, and the live catalog gate. See [tools/live-check/README.md](tools/live-check/README.md).
-- **`tools/parity`** — the differential harness: the Python 1.x oracle and the C# product against the same fixture databases, one statement splitter, every difference accounted as EXPECTED, FOLDED or UNEXPECTED. Fixture-only; `uv run --with pytest pytest tools/parity`. See [tools/parity/README.md](tools/parity/README.md).
+- **1.x parity evidence** — the differential harness that proved the 2.0 output against the Python 1.x oracle retired at the release; its delta table and the committed reports live at the [v2.0.0 tag](https://github.com/deliciousNesquik/firebird-dump-schema/tree/v2.0.0/tools/parity).
 
 CI runs a three-OS matrix (ubuntu-latest, macos-latest, windows-latest) that builds with zero warnings, runs the full serial suite and publishes the NativeAOT binary for `linux-x64`, `osx-arm64` and `win-x64` on every push. No Firebird runs in CI: the offline suite never opens a socket and behaves identically on all three OS, while the live gate needs a private Firebird 5 root and stays a local recipe.
 

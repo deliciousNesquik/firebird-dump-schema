@@ -1,0 +1,200 @@
+- generic [active] [ref=f3e1]:
+  - link "Skip to content" [ref=f3e2] [cursor=pointer]:
+    - /url: "#_top"
+  - generic [ref=f3e3]:
+    - banner [ref=f3e4]:
+      - generic [ref=f3e5]:
+        - link "Firebird Trace Analyzer Firebird Trace Analyzer" [ref=f3e7] [cursor=pointer]:
+          - /url: /firebird-trace-analyzer/
+          - img "Firebird Trace Analyzer" [ref=f3e8]
+          - generic [ref=f3e9]: Firebird Trace Analyzer
+        - button "Search" [ref=f3e12] [cursor=pointer]:
+          - generic [aria-hidden] [ref=f3e15]: Search
+          - generic [ref=f3e16]:
+            - generic [ref=f3e17]: ⌘
+            - generic [ref=f3e18]: K
+        - generic [ref=f3e19]:
+          - link "GitHub" [ref=f3e21] [cursor=pointer]:
+            - /url: https://github.com/deliciousNesquik/firebird-trace-analyzer
+          - generic [ref=f3e26]:
+            - generic [ref=f3e27]: Select theme
+            - combobox "Select theme" [ref=f3e28] [cursor=pointer]:
+              - option "Dark"
+              - option "Light"
+              - option "Auto" [selected]
+          - generic [ref=f3e30]:
+            - generic [ref=f3e31]: Select language
+            - combobox "Select language" [ref=f3e32] [cursor=pointer]:
+              - option "English" [selected]
+              - option "Русский"
+    - navigation "Main":
+      - list [ref=f3e36]:
+        - listitem [ref=f3e37]:
+          - group [ref=f3e38]:
+            - generic "Getting started" [ref=f3e39] [cursor=pointer]
+            - list [ref=f3e43]:
+              - listitem [ref=f3e44]:
+                - link "Overview" [ref=f3e45] [cursor=pointer]:
+                  - /url: /firebird-trace-analyzer/getting-started/overview/
+              - listitem [ref=f3e46]:
+                - link "Install & run" [ref=f3e47] [cursor=pointer]:
+                  - /url: /firebird-trace-analyzer/getting-started/install/
+        - listitem [ref=f3e48]:
+          - group [ref=f3e49]:
+            - generic "Guides" [ref=f3e50] [cursor=pointer]
+            - list [ref=f3e54]:
+              - listitem [ref=f3e55]:
+                - link "Loading logs" [ref=f3e56] [cursor=pointer]:
+                  - /url: /firebird-trace-analyzer/guides/loading-logs/
+              - listitem [ref=f3e57]:
+                - link "Exploring & filtering" [ref=f3e58] [cursor=pointer]:
+                  - /url: /firebird-trace-analyzer/guides/exploring/
+              - listitem [ref=f3e59]:
+                - link "Local event store" [ref=f3e60] [cursor=pointer]:
+                  - /url: /firebird-trace-analyzer/guides/event-store/
+              - listitem [ref=f3e61]:
+                - link "Reports" [ref=f3e62] [cursor=pointer]:
+                  - /url: /firebird-trace-analyzer/guides/reports/
+              - listitem [ref=f3e63]:
+                - link "Plugins" [ref=f3e64] [cursor=pointer]:
+                  - /url: /firebird-trace-analyzer/guides/plugins/
+              - listitem [ref=f3e65]:
+                - link "Keyboard shortcuts" [ref=f3e66] [cursor=pointer]:
+                  - /url: /firebird-trace-analyzer/guides/keyboard-shortcuts/
+              - listitem [ref=f3e67]:
+                - link "Parser statistics" [ref=f3e68] [cursor=pointer]:
+                  - /url: /firebird-trace-analyzer/guides/parser-statistics/
+              - listitem [ref=f3e69]:
+                - link "Event Inspector" [ref=f3e70] [cursor=pointer]:
+                  - /url: /firebird-trace-analyzer/guides/event-inspector/
+              - listitem [ref=f3e71]:
+                - link "Reporting bugs" [ref=f3e72] [cursor=pointer]:
+                  - /url: /firebird-trace-analyzer/guides/reporting-bugs/
+        - listitem [ref=f3e73]:
+          - group [ref=f3e74]:
+            - generic "SDK" [ref=f3e75] [cursor=pointer]
+            - list [ref=f3e79]:
+              - listitem [ref=f3e80]:
+                - link "SDK overview" [ref=f3e81] [cursor=pointer]:
+                  - /url: /firebird-trace-analyzer/sdk/overview/
+              - listitem [ref=f3e82]:
+                - link "Sort plugins" [ref=f3e83] [cursor=pointer]:
+                  - /url: /firebird-trace-analyzer/sdk/sort-plugins/
+              - listitem [ref=f3e84]:
+                - link "Filter plugins" [ref=f3e85] [cursor=pointer]:
+                  - /url: /firebird-trace-analyzer/sdk/filter-plugins/
+              - listitem [ref=f3e86]:
+                - link "Event model" [ref=f3e87] [cursor=pointer]:
+                  - /url: /firebird-trace-analyzer/sdk/event-model/
+              - listitem [ref=f3e88]:
+                - link "Building & loading" [ref=f3e89] [cursor=pointer]:
+                  - /url: /firebird-trace-analyzer/sdk/building-and-loading/
+        - listitem [ref=f3e90]:
+          - group [ref=f3e91]:
+            - generic "Changes" [ref=f3e92] [cursor=pointer]
+            - list [ref=f3e96]:
+              - listitem [ref=f3e97]:
+                - link "What's new" [ref=f3e98] [cursor=pointer]:
+                  - /url: /firebird-trace-analyzer/changes/whats-new/
+    - generic [ref=f3e100]:
+      - complementary [ref=f3e101]:
+        - navigation [ref=f3e106]:
+          - heading "On this page" [level=2] [ref=f3e107]
+          - list [ref=f3e108]:
+            - listitem [ref=f3e109]:
+              - link "Overview" [ref=f3e110] [cursor=pointer]:
+                - /url: "#_top"
+            - listitem [ref=f3e111]:
+              - link "Why" [ref=f3e112] [cursor=pointer]:
+                - /url: "#why"
+            - listitem [ref=f3e113]:
+              - link "What it does" [ref=f3e114] [cursor=pointer]:
+                - /url: "#what-it-does"
+            - listitem [ref=f3e115]:
+              - link "Who it’s for" [ref=f3e116] [cursor=pointer]:
+                - /url: "#who-its-for"
+            - listitem [ref=f3e117]:
+              - link "License" [ref=f3e118] [cursor=pointer]:
+                - /url: "#license"
+      - main [ref=f3e120]:
+        - heading "Overview" [level=1] [ref=f3e123]
+        - generic [ref=f3e125]:
+          - generic [ref=f3e126]:
+            - paragraph [ref=f3e127]:
+              - strong [ref=f3e128]: Firebird Trace Analyzer
+              - text: is a cross-platform desktop application for reading, exploring and reporting on
+              - link "Firebird" [ref=f3e129] [cursor=pointer]:
+                - /url: https://firebirdsql.org
+              - text: trace & audit logs. It runs natively on
+              - strong [ref=f3e130]: Windows, macOS and Linux
+              - text: .
+            - generic [ref=f3e131]:
+              - heading "Why" [level=2] [ref=f3e132]
+              - link "Section titled “Why”" [ref=f3e133] [cursor=pointer]:
+                - /url: "#why"
+            - paragraph [ref=f3e138]:
+              - text: Firebird’s trace API produces flat, verbose text that’s hard to read and harder to analyze. This app parses that output into structured, typed
+              - strong [ref=f3e139]: events
+              - text: ", lets you slice them with filters and search, and turns the result into shareable reports — without writing scripts or loading everything into a spreadsheet."
+            - figure "Raw trace log text — technically complete, but exhausting to read straight from the file." [ref=f3e140]:
+              - img "Raw Firebird trace log text" [ref=f3e141]
+            - generic [ref=f3e143]:
+              - heading "What it does" [level=2] [ref=f3e144]
+              - link "Section titled “What it does”" [ref=f3e145] [cursor=pointer]:
+                - /url: "#what-it-does"
+            - list [ref=f3e150]:
+              - listitem [ref=f3e151]:
+                - strong [ref=f3e152]: Loads logs three ways
+                - text: — from local files, remotely over
+                - strong [ref=f3e153]: SSH/SFTP
+                - text: ", or re-opened from a local store."
+              - listitem [ref=f3e154]:
+                - strong [ref=f3e155]: Streams and parses
+                - text: trace files of any size, off the UI thread, so large logs stay responsive.
+              - listitem [ref=f3e156]:
+                - strong [ref=f3e157]: Renders typed event cards
+                - text: for every Firebird trace event type (attach/detach, statement start/restart/finish, failed statements, procedures, triggers, errors, and more).
+              - listitem [ref=f3e158]:
+                - strong [ref=f3e159]: Filters, sorts and searches
+                - text: — multi-select, numeric ranges, date/time ranges, full-text search and stable multi-key sorting.
+              - listitem [ref=f3e160]:
+                - strong [ref=f3e161]: Optionally persists
+                - text: parsed sessions in a local
+                - strong [ref=f3e162]: SQLite
+                - text: store (WAL) with deduplication, storage analytics, a read-only SQL console and on-demand compaction.
+              - listitem [ref=f3e163]:
+                - strong [ref=f3e164]: Builds and exports reports
+                - text: — a live designer with grouping and aggregation, reusable templates, and export to
+                - strong [ref=f3e165]: PDF, DOCX, XLSX and CSV
+                - text: .
+              - listitem [ref=f3e166]:
+                - strong [ref=f3e167]: Extends
+                - text: via drop-in sort/filter plugins.
+              - listitem [ref=f3e168]:
+                - strong [ref=f3e169]: Themes & languages
+                - text: — Light / Dark / Auto, English and Russian.
+            - generic [ref=f3e170]:
+              - heading "Who it’s for" [level=2] [ref=f3e171]
+              - link "Section titled “Who it’s for”" [ref=f3e172] [cursor=pointer]:
+                - /url: "#who-its-for"
+            - paragraph [ref=f3e177]: Firebird DBAs, backend developers and support engineers who need to understand what a database was doing — slow statements, failing queries, connection churn, trigger/procedure activity — and to hand a clean report to someone else.
+            - generic [ref=f3e178]:
+              - heading "License" [level=2] [ref=f3e179]
+              - link "Section titled “License”" [ref=f3e180] [cursor=pointer]:
+                - /url: "#license"
+            - paragraph [ref=f3e185]:
+              - text: The project is
+              - strong [ref=f3e186]: source-available
+              - text: under the
+              - link "PolyForm Noncommercial License 1.0.0" [ref=f3e187] [cursor=pointer]:
+                - /url: https://github.com/deliciousNesquik/firebird-trace-analyzer/blob/master/LICENSE.md
+              - text: ": free to use, modify and share for"
+              - strong [ref=f3e188]: noncommercial
+              - text: purposes. For commercial use, contact the author.
+          - generic [ref=f3e189]:
+            - paragraph [ref=f3e191]:
+              - text: "Last updated:"
+              - time [ref=f3e192]: Nov 27, 2026
+            - link [ref=f3e194] [cursor=pointer]:
+              - /url: /firebird-trace-analyzer/getting-started/install/
+              - generic [ref=f3e197]: NextInstall & run

@@ -1,0 +1,890 @@
+- generic [active] [ref=f11e1]:
+  - navigation [ref=f11e2]:
+    - link "Home" [ref=f11e3] [cursor=pointer]:
+      - /url: /firebird-dump-schema/
+    - text: ·
+    - link "Command reference" [ref=f11e4] [cursor=pointer]:
+      - /url: /firebird-dump-schema/cli/
+    - text: ·
+    - link "Output" [ref=f11e5] [cursor=pointer]:
+      - /url: /firebird-dump-schema/output/
+    - text: ·
+    - link "Design" [ref=f11e6] [cursor=pointer]:
+      - /url: /firebird-dump-schema/design/
+    - text: ·
+    - link "Applying the script" [ref=f11e7] [cursor=pointer]:
+      - /url: /firebird-dump-schema/applying-the-script/
+    - text: ·
+    - link "Known limits" [ref=f11e8] [cursor=pointer]:
+      - /url: /firebird-dump-schema/limits/
+  - main [ref=f11e9]:
+    - heading "The command reference" [level=1] [ref=f11e10]
+    - paragraph [ref=f11e11]:
+      - code [ref=f11e12]: fb-dump
+      - text: is one command with four modes. This page documents every option — its default, and the exact refusal each misuse produces, quoted verbatim, because a usage error is documented behavior, not implementation noise. What the modes write is the
+      - link "output chapter" [ref=f11e13] [cursor=pointer]:
+        - /url: ../output/
+      - text: ’s subject; why the tool behaves as it does is the
+      - link "design chapter" [ref=f11e14] [cursor=pointer]:
+        - /url: ../design/
+      - text: ’s.
+    - heading [level=2] [ref=f11e15]:
+      - code [ref=f11e16]: fb-dump --help
+      - text: ", verbatim"
+    - paragraph [ref=f11e17]:
+      - code [ref=f11e18]: fb-dump --help
+      - text: (or
+      - code [ref=f11e19]: "-h"
+      - text: ") prints this text on stdout and exits 0:"
+    - code [ref=f11e21]:
+      - generic [ref=f11e22]: "usage: fb-dump [-h] [--version] [-q | -v] [-d DSN] [-u USER] [-r ROLE] [--charset CHARSET]"
+      - generic [ref=f11e23]: "[--isolation LEVEL] [--fallback-charset CHARSET] [-o DIR] [--layout PRESET|FILE]"
+      - generic [ref=f11e24]: "[--print-layout] [--allow-partial] [--force] [--type TYPE] [--list] [NAME ...]"
+      - generic [ref=f11e25]: Dump a Firebird database schema as one .sql file per object.
+      - generic [ref=f11e26]: "positional arguments:"
+      - generic [ref=f11e27]: NAME object names to export; none = full dump
+      - generic [ref=f11e28]: "options:"
+      - generic [ref=f11e29]: "-h, --help show this help message and exit"
+      - generic [ref=f11e30]: "--version show the version and exit"
+      - generic [ref=f11e31]: "-q, --quiet errors only"
+      - generic [ref=f11e32]: "-v, --verbose debug output"
+      - generic [ref=f11e33]: "connection:"
+      - generic [ref=f11e34]: "-d, --database DSN database: alias, path or HOST:ALIAS_OR_PATH [env FB_DATABASE]"
+      - generic [ref=f11e35]: "-u, --user USER user name [env ISC_USER]; the password is read from ISC_PASSWORD only"
+      - generic [ref=f11e36]: "-r, --role ROLE SQL role to connect with [env FB_ROLE]"
+      - generic [ref=f11e37]: "--charset CHARSET connection character set [env FB_CHARSET, default UTF8]"
+      - generic [ref=f11e38]: "--isolation LEVEL transaction isolation for reading the catalog: read-committed |"
+      - generic [ref=f11e39]: read-consistency | snapshot [env FB_ISOLATION, default
+      - generic [ref=f11e40]: read-committed]; snapshot gives one consistent view of the schema,
+      - generic [ref=f11e41]: read-consistency (Firebird 4+) gives it per collection. All are
+      - generic [ref=f11e42]: read-only and never wait on a lock
+      - generic [ref=f11e43]: "--fallback-charset CHARSET re-read a metadata collection through a second connection with this"
+      - generic [ref=f11e44]: charset when the primary one fails to decode it (mixed-encoding legacy
+      - generic [ref=f11e45]: databases)
+      - generic [ref=f11e46]: "output:"
+      - generic [ref=f11e47]: "-o, --out DIR write the tree here instead of stdout"
+      - generic [ref=f11e48]: "--layout PRESET|FILE directory layout: numbered, plain, flat or a TOML file [default"
+      - generic [ref=f11e49]: numbered]; a targeted export into an existing tree uses the tree's own
+      - generic [ref=f11e50]: .fb-dump.toml, and an explicit --layout must match it
+      - generic [ref=f11e51]: "--print-layout print the effective layout as TOML (a starting point for your own) and"
+      - generic [ref=f11e52]: exit
+      - generic [ref=f11e53]: "--allow-partial full dump: produce the output (tree or script) even if some objects"
+      - generic [ref=f11e54]: could not be dumped
+      - generic [ref=f11e55]: "--force full dump: replace a non-empty directory that has no .fb-dump.toml or"
+      - generic [ref=f11e56]: "that contains foreign entries; targeted export: write into such a"
+      - generic [ref=f11e57]: directory
+      - generic [ref=f11e58]: "selection:"
+      - generic [ref=f11e59]: "--type TYPE object type for NAME, or the filter of --list: collation, domain,"
+      - generic [ref=f11e60]: exception, external-function, external_function, function, generator,
+      - generic [ref=f11e61]: index, package, proc, procedure, role, sequence, table, trigger, udf,
+      - generic [ref=f11e62]: view
+      - generic [ref=f11e63]: "--list print \"type<TAB>name\" for every object and exit"
+      - generic [ref=f11e64]: Without --out the SQL is printed to stdout. Diagnostics always go to stderr.
+      - generic [ref=f11e65]: "Exit codes: 0 success, 1 infrastructure failure, 2 usage error, 3 incomplete result."
+    - paragraph [ref=f11e66]:
+      - text: "The sections below follow the help’s own grouping:"
+      - strong [ref=f11e67]: options
+      - text: ","
+      - strong [ref=f11e68]: connection
+      - text: ","
+      - strong [ref=f11e69]: output
+      - text: ","
+      - strong [ref=f11e70]: selection
+      - text: ", plus the positional"
+      - code [ref=f11e71]: NAME
+      - text: .
+    - heading "How the command line is read" [level=2] [ref=f11e72]
+    - paragraph [ref=f11e73]: "The parser follows Python’s argparse, which the 1.x tool used — the scripts in use keep working:"
+    - list [ref=f11e74]:
+      - listitem [ref=f11e75]:
+        - text: a long option takes its value after a space or after
+        - code [ref=f11e76]: =
+        - text: (
+        - code [ref=f11e77]: "--database employee"
+        - text: ","
+        - code [ref=f11e78]: "--database=employee"
+        - text: ), and an unambiguous prefix of its name stands for it (
+        - code [ref=f11e79]: "--data"
+        - text: is
+        - code [ref=f11e80]: "--database"
+        - text: );
+      - listitem [ref=f11e81]:
+        - text: short options cluster, with the switches first and a value-taking option last (
+        - code [ref=f11e82]: "-qd employee"
+        - text: is
+        - code [ref=f11e83]: "-q -d employee"
+        - text: ), and one that takes a value also takes it attached (
+        - code [ref=f11e84]: "-dDSN"
+        - text: ","
+        - code [ref=f11e85]: "-d=DSN"
+        - text: );
+      - listitem [ref=f11e86]:
+        - text: a token that names an option is never taken as an object name, whatever else it looks like — so a value may contain a space (
+        - code [ref=f11e87]: "--database='x y'"
+        - text: );
+      - listitem [ref=f11e88]:
+        - text: object names are the first stretch of tokens that are not options, wherever it stands; a name outside that stretch is refused (
+        - code [ref=f11e89]: "unrecognized arguments: …"
+        - text: );
+      - listitem [ref=f11e90]:
+        - text: the first
+        - code [ref=f11e91]: "--"
+        - text: "ends the options: what follows is read as names, and the marker itself is dropped;"
+      - listitem [ref=f11e92]: a repeated option takes its last value, and an empty value counts as no value;
+      - listitem [ref=f11e93]:
+        - text: no switch takes a value;
+        - code [ref=f11e94]: "-h"
+        - text: /
+        - code [ref=f11e95]: "--help"
+        - text: and
+        - code [ref=f11e96]: "--version"
+        - text: end the command line where they stand — nothing after them is even read.
+    - paragraph [ref=f11e97]:
+      - text: Object names match case-insensitively over the trimmed name (Firebird folds unquoted identifiers to upper case). A name that exists in several categories matches in each of them, and fb-dump says so once on stderr —
+      - code [ref=f11e98]: "\"LC_X\" matched several categories: function, procedure"
+      - text: "(illustrative: the shape of the line; no object of the fixture database actually shares a name across categories). A name nothing answers is a"
+      - code [ref=f11e99]: "[WARNING]"
+      - text: and taints the exit code, but what did match is still written.
+    - heading "The four modes" [level=2] [ref=f11e100]
+    - heading "1. Full dump to stdout — the apply script" [level=3] [ref=f11e101]
+    - code [ref=f11e103]:
+      - generic [ref=f11e104]: fb-dump -d employee -u SYSDBA > schema.sql
+    - paragraph [ref=f11e105]:
+      - text: "The whole schema as one SQL document, in the apply order: run it against an empty database and the schema comes back. On stderr (the numbers are the project’s fixture database,"
+      - code [ref=f11e106]: livecheck
+      - text: "— yours are your database’s):"
+    - code [ref=f11e108]:
+      - generic [ref=f11e109]: "[INFO] Connecting (read-committed, read-only, NO WAIT)..."
+      - generic [ref=f11e110]: "[INFO] Reading the schema..."
+      - generic [ref=f11e111]: "[INFO] Privileges on 72 object(s) not in the dump (system objects) were not written"
+      - generic [ref=f11e112]: "[INFO] Done: 188 statement(s) printed as a script"
+    - paragraph [ref=f11e113]: "The privileges line is always there in script mode: system objects carry grants too, the dump never writes those, and the line says how many it left out."
+    - heading [level=3] [ref=f11e114]:
+      - text: 2. Full dump to a tree —
+      - code [ref=f11e115]: "--out"
+    - code [ref=f11e117]:
+      - generic [ref=f11e118]: fb-dump -d employee -u SYSDBA -o schema/
+    - paragraph [ref=f11e119]:
+      - text: One
+      - code [ref=f11e120]: .sql
+      - text: file per object in numbered category directories, plus
+      - code [ref=f11e121]: DATABASE.sql
+      - text: and the
+      - code [ref=f11e122]: .fb-dump.toml
+      - text: "manifest:"
+    - code [ref=f11e124]:
+      - generic [ref=f11e125]: "[INFO] Privileges on 72 object(s) not in the dump (system objects) were not written"
+      - generic [ref=f11e126]: "[INFO] Done: 75 file(s) written to schema/"
+    - paragraph [ref=f11e127]:
+      - text: "The directory is replaced whole: a non-empty directory that fb-dump did not write (no"
+      - code [ref=f11e128]: .fb-dump.toml
+      - text: ", or foreign entries such as a"
+      - code [ref=f11e129]: .git/
+      - text: ) is refused with exit 1 and nothing touched, unless
+      - code [ref=f11e130]: "--force"
+      - text: is given. See
+      - link "the output chapter" [ref=f11e131] [cursor=pointer]:
+        - /url: ../output/#the-tree
+      - text: .
+    - heading [level=3] [ref=f11e132]:
+      - text: 3. Targeted export and refresh —
+      - code [ref=f11e133]: NAME …
+    - paragraph [ref=f11e134]:
+      - text: Give one or more object names and only those objects are dumped. With
+      - code [ref=f11e135]: "--out"
+      - text: ", this is the tree’s"
+      - strong [ref=f11e136]: refresh
+      - text: ": the tree’s own"
+      - code [ref=f11e137]: .fb-dump.toml
+      - text: "names its layout, only the files whose bytes differ are rewritten, nothing is deleted, and the manifest is kept. A second run of the same command changes nothing:"
+    - code [ref=f11e139]:
+      - generic [ref=f11e140]: fb-dump -d employee -u SYSDBA LC_PARENT -o schema/
+    - code [ref=f11e142]:
+      - generic [ref=f11e143]: "[INFO] Connecting (read-committed, read-only, NO WAIT)..."
+      - generic [ref=f11e144]: "[INFO] Reading the schema..."
+      - generic [ref=f11e145]: "[INFO] Done: 0 file(s) written to schema/, 1 unchanged; 1 object(s), 0 skipped, 0 not found"
+    - paragraph [ref=f11e146]:
+      - code [ref=f11e147]: 0 written, 1 unchanged
+      - text: — the file on disk already holds the right bytes, and its modification time is left alone. Without
+      - code [ref=f11e148]: "--out"
+      - text: ", the objects’ files are printed to stdout, each behind a"
+      - code [ref=f11e149]: "-- ===== path ====="
+      - text: header — the same bytes the tree would hold. A targeted export has no
+      - code [ref=f11e150]: "--allow-partial"
+      - text: ": it writes what it found and exits 3 when a name matched nothing or an object was skipped."
+    - heading [level=3] [ref=f11e151]:
+      - text: 4. Listing and layout —
+      - code [ref=f11e152]: "--list"
+      - text: ","
+      - code [ref=f11e153]: "--print-layout"
+    - code [ref=f11e155]:
+      - generic [ref=f11e156]: fb-dump -d employee -u SYSDBA --list
+    - code [ref=f11e158]:
+      - generic [ref=f11e159]: role LC_ROLE1
+      - generic [ref=f11e160]: role LC_ROLE2
+      - generic [ref=f11e161]: role LC_USER2_ROLE
+      - generic [ref=f11e162]: collation LC_COLL
+      - generic [ref=f11e163]: external_function LC_UDF_ABS
+    - paragraph [ref=f11e164]:
+      - text: One
+      - code [ref=f11e165]: type<TAB>name
+      - text: line per object, in the dump’s order — categories in canonical order, names ordinal within a category (the external functions of the fixture sort
+      - code [ref=f11e166]: LC_UDF_ABS
+      - text: ","
+      - code [ref=f11e167]: LC_UDF_ADD
+      - text: ","
+      - code [ref=f11e168]: LC_UDF_LOWER
+      - text: ).
+      - code [ref=f11e169]: "--type TYPE"
+      - text: narrows the listing to one category.
+      - code [ref=f11e170]: "--list"
+      - text: connects to the database;
+      - code [ref=f11e171]: "--print-layout"
+      - text: "does not:"
+    - code [ref=f11e173]:
+      - generic [ref=f11e174]: fb-dump --print-layout
+    - paragraph [ref=f11e175]:
+      - text: prints the effective layout as TOML — the tree’s manifest format, and a starting point for your own
+      - code [ref=f11e176]: "--layout"
+      - text: file — and exits 0 without connecting.
+    - heading "The options" [level=2] [ref=f11e177]
+    - heading "General options" [level=3] [ref=f11e178]
+    - list [ref=f11e179]:
+      - listitem [ref=f11e180]:
+        - paragraph [ref=f11e181]:
+          - strong [ref=f11e182]:
+            - code [ref=f11e183]: "-h"
+            - text: ","
+            - code [ref=f11e184]: "--help"
+          - text: "— show the usage text and exit 0. Ends the command line where it stands: nothing after it is read, not even the rules of combination ("
+          - code [ref=f11e185]: fb-dump --help --list NAME
+          - text: still just prints the help).
+      - listitem [ref=f11e186]:
+        - paragraph [ref=f11e187]:
+          - strong [ref=f11e188]:
+            - code [ref=f11e189]: "--version"
+          - text: — print
+          - code [ref=f11e190]: fb-dump 2.0.0
+          - text: and exit 0, under the same rule.
+      - listitem [ref=f11e191]:
+        - paragraph [ref=f11e192]:
+          - strong [ref=f11e193]:
+            - code [ref=f11e194]: "-q"
+            - text: ","
+            - code [ref=f11e195]: "--quiet"
+          - text: "— errors only: the"
+          - code [ref=f11e196]: "[INFO]"
+          - text: and
+          - code [ref=f11e197]: "[WARNING]"
+          - text: lines are suppressed. stdout carries data only, whatever the level.
+      - listitem [ref=f11e198]:
+        - paragraph [ref=f11e199]:
+          - strong [ref=f11e200]:
+            - code [ref=f11e201]: "-v"
+            - text: ","
+            - code [ref=f11e202]: "--verbose"
+          - text: "— debug output on stderr after the normal lines: the resolved connection settings, collections re-read through the fallback charset, the trace of an unexpected failure. Cannot be combined with"
+          - code [ref=f11e203]: "-q"
+          - text: ; the message names them in the order given (
+          - code [ref=f11e204]: "-q -v"
+          - text: first,
+          - code [ref=f11e205]: "-v -q"
+          - text: "second), exit 2 either way:"
+        - code [ref=f11e207]:
+          - generic [ref=f11e208]: "[ERROR] --verbose cannot be used with --quiet"
+          - generic [ref=f11e209]: "[ERROR] --quiet cannot be used with --verbose"
+    - heading "Connection" [level=3] [ref=f11e210]
+    - list [ref=f11e211]:
+      - listitem [ref=f11e212]:
+        - paragraph [ref=f11e213]:
+          - strong [ref=f11e214]:
+            - code [ref=f11e215]: "-d"
+            - text: ","
+            - code [ref=f11e216]: "--database DSN"
+          - text: "— the database to dump: an alias, a file path, or"
+          - code [ref=f11e217]: HOST:ALIAS_OR_PATH
+          - text: (a port joins the host as
+          - code [ref=f11e218]: HOST/PORT:ALIAS
+          - text: ). Also read from
+          - code [ref=f11e219]: FB_DATABASE
+          - text: ". Without it, from either place:"
+        - code [ref=f11e221]:
+          - generic [ref=f11e222]: "[ERROR] no database given: use --database or set FB_DATABASE"
+        - paragraph [ref=f11e223]: exit 2.
+      - listitem [ref=f11e224]:
+        - paragraph [ref=f11e225]:
+          - strong [ref=f11e226]:
+            - code [ref=f11e227]: "-u"
+            - text: ","
+            - code [ref=f11e228]: "--user USER"
+          - text: — the user to connect as; also
+          - code [ref=f11e229]: ISC_USER
+          - text: ". Without either, the run fails in the connect step (exit 1) before the server is contacted: with no user named, the provider attaches with Windows trusted authentication, and that path needs"
+          - code [ref=f11e230]: secur32
+          - text: "— a library that exists only on Windows. The refusal on any other machine:"
+        - code [ref=f11e232]:
+          - generic [ref=f11e233]: "[ERROR] DllNotFoundException: Unable to load shared library 'secur32' or one of its dependencies. …"
+        - paragraph [ref=f11e234]: (the rest of the line lists where the loader looked). A user — flag or variable — and the ordinary user/password attach runs.
+      - listitem [ref=f11e235]:
+        - paragraph [ref=f11e236]:
+          - strong [ref=f11e237]:
+            - code [ref=f11e238]: "-r"
+            - text: ","
+            - code [ref=f11e239]: "--role ROLE"
+          - text: — the SQL role to connect with; also
+          - code [ref=f11e240]: FB_ROLE
+          - text: .
+      - listitem [ref=f11e241]:
+        - paragraph [ref=f11e242]:
+          - strong [ref=f11e243]:
+            - code [ref=f11e244]: "--charset CHARSET"
+          - text: — the connection character set; also
+          - code [ref=f11e245]: FB_CHARSET
+          - text: ; default
+          - code [ref=f11e246]: UTF8
+          - text: ". The value is normalized: surrounding blanks and dashes out, upper case ("
+          - code [ref=f11e247]: win-1251
+          - text: is
+          - code [ref=f11e248]: WIN1251
+          - text: "). When metadata text does not decode in it, the run fails with a hint naming what to do:"
+        - code [ref=f11e250]:
+          - generic [ref=f11e251]: "[ERROR] Cannot decode metadata: …"
+          - generic [ref=f11e252]: "[ERROR] The database charset is probably not UTF8: pass --charset (e.g. WIN1251), or --fallback-charset for mixed-encoding metadata"
+        - paragraph [ref=f11e253]: exit 1.
+      - listitem [ref=f11e254]:
+        - paragraph [ref=f11e255]:
+          - strong [ref=f11e256]:
+            - code [ref=f11e257]: "--isolation LEVEL"
+          - text: — the transaction isolation for reading the catalog; also
+          - code [ref=f11e258]: FB_ISOLATION
+          - text: ; default
+          - code [ref=f11e259]: read-committed
+          - text: . One of
+          - code [ref=f11e260]: read-committed
+          - text: ","
+          - code [ref=f11e261]: read-consistency
+          - text: ","
+          - code [ref=f11e262]: snapshot
+          - text: — all read-only and NO WAIT (they never block on a lock, and never block a writer).
+          - code [ref=f11e263]: snapshot
+          - text: sees the schema as one consistent moment;
+          - code [ref=f11e264]: read-consistency
+          - text: "(Firebird 4+) per collection. Anything else:"
+        - code [ref=f11e266]:
+          - generic [ref=f11e267]: "[ERROR] unknown isolation \"bogus\"; choose from read-committed, read-consistency, snapshot"
+        - paragraph [ref=f11e268]:
+          - text: exit 2. The levels that would block writers (
+          - code [ref=f11e269]: SNAPSHOT TABLE STABILITY
+          - text: ) or fail on any concurrent modification are deliberately not offered — see
+          - link "the design chapter" [ref=f11e270] [cursor=pointer]:
+            - /url: ../design/#the-dump-never-locks-anything
+          - text: .
+      - listitem [ref=f11e271]:
+        - paragraph [ref=f11e272]:
+          - strong [ref=f11e273]:
+            - code [ref=f11e274]: "--fallback-charset CHARSET"
+          - text: "— a second character set for mixed-encoding legacy databases: a collection that fails to decode as"
+          - code [ref=f11e275]: "--charset"
+          - text: is re-read through a second connection with this one (a
+          - code [ref=f11e276]: "[WARNING]"
+          - text: names each collection re-read). Must differ from
+          - code [ref=f11e277]: "--charset"
+          - text: ":"
+        - code [ref=f11e279]:
+          - generic [ref=f11e280]: "[ERROR] --fallback-charset must differ from --charset"
+        - paragraph [ref=f11e281]: exit 2.
+    - paragraph [ref=f11e282]:
+      - text: There is
+      - strong [ref=f11e283]: no password option
+      - text: . The password is read from
+      - code [ref=f11e284]: ISC_PASSWORD
+      - text: only — on the command line it would leak through
+      - code [ref=f11e285]: ps
+      - text: .
+    - heading "Output" [level=3] [ref=f11e286]
+    - list [ref=f11e287]:
+      - listitem [ref=f11e288]:
+        - paragraph [ref=f11e289]:
+          - strong [ref=f11e290]:
+            - code [ref=f11e291]: "-o"
+            - text: ","
+            - code [ref=f11e292]: "--out DIR"
+          - text: — write the tree here instead of printing the script to stdout. With object names,
+          - code [ref=f11e293]: "--out"
+          - text: "makes the run a refresh of that tree. The target is checked before anything connects: a doomed"
+          - code [ref=f11e294]: "--out"
+          - text: is reported in milliseconds, not after the schema came in.
+      - listitem [ref=f11e295]:
+        - paragraph [ref=f11e296]:
+          - strong [ref=f11e297]:
+            - code [ref=f11e298]: "--layout PRESET|FILE"
+          - text: "— the directory layout:"
+          - code [ref=f11e299]: numbered
+          - text: (the default —
+          - code [ref=f11e300]: 01_ROLES
+          - text: …
+          - code [ref=f11e301]: 13_TRIGGERS
+          - text: ),
+          - code [ref=f11e302]: plain
+          - text: (
+          - code [ref=f11e303]: ROLES
+          - text: …
+          - code [ref=f11e304]: TRIGGERS
+          - text: ),
+          - code [ref=f11e305]: flat
+          - text: (everything in one directory, files named
+          - code [ref=f11e306]: NAME.TYPE.sql
+          - text: ), or a path to a TOML file of the same shape
+          - code [ref=f11e307]: "--print-layout"
+          - text: writes. A targeted export into an existing tree uses that tree’s own manifest, and an explicit
+          - code [ref=f11e308]: "--layout"
+          - text: "has to match it:"
+        - code [ref=f11e310]:
+          - generic [ref=f11e311]: "[ERROR] --layout differs from the layout recorded in schema/.fb-dump.toml; drop --layout to reuse it, or run a full dump to rebuild the tree"
+        - paragraph [ref=f11e312]: "exit 2. An unknown preset is refused the same way:"
+        - code [ref=f11e314]:
+          - generic [ref=f11e315]: "[ERROR] layout \"fancy\" is neither a preset (numbered, plain, flat) nor an existing file"
+      - listitem [ref=f11e316]:
+        - paragraph [ref=f11e317]:
+          - strong [ref=f11e318]:
+            - code [ref=f11e319]: "--print-layout"
+          - text: "— print the effective layout as TOML and exit 0. No database is resolved:"
+          - code [ref=f11e320]: fb-dump --print-layout
+          - text: works alone, and
+          - code [ref=f11e321]: fb-dump --layout my.toml --print-layout
+          - text: shows what a file resolves to.
+      - listitem [ref=f11e322]:
+        - paragraph [ref=f11e323]:
+          - strong [ref=f11e324]:
+            - code [ref=f11e325]: "--allow-partial"
+          - text: "— full dump only: produce the output even though some objects could not be dumped (each named by a"
+          - code [ref=f11e326]: "[WARNING]"
+          - text: "while the run worked). Without it, one skipped object discards the whole dump and the exit is 3 with nothing written. Misused:"
+        - code [ref=f11e328]:
+          - generic [ref=f11e329]: "[ERROR] --allow-partial applies to the full dump only"
+        - paragraph [ref=f11e330]: exit 2.
+      - listitem [ref=f11e331]:
+        - paragraph [ref=f11e332]:
+          - strong [ref=f11e333]:
+            - code [ref=f11e334]: "--force"
+          - text: "— full dump: replace a non-empty directory that has no"
+          - code [ref=f11e335]: .fb-dump.toml
+          - text: "or that contains foreign entries; targeted export: write into such a directory. Without"
+          - code [ref=f11e336]: "--out"
+          - text: "it makes no sense:"
+        - code [ref=f11e338]:
+          - generic [ref=f11e339]: "[ERROR] --force applies to --out only"
+        - paragraph [ref=f11e340]: exit 2.
+    - heading "Selection" [level=3] [ref=f11e341]
+    - list [ref=f11e342]:
+      - listitem [ref=f11e343]:
+        - paragraph [ref=f11e344]:
+          - strong [ref=f11e345]:
+            - code [ref=f11e346]: NAME …
+          - text: — the objects to export; none means a full dump. Matched case-insensitively; see
+          - link "how the command line is read" [ref=f11e347] [cursor=pointer]:
+            - /url: "#how-the-command-line-is-read"
+          - text: . A name may follow an option —
+          - code [ref=f11e348]: "--quiet NAME"
+          - text: is one name after the switch, and fails only later, with the ordinary no-database refusal. A name
+          - emphasis [ref=f11e349]: past
+          - text: "the stretch of names is what is refused:"
+          - code [ref=f11e350]: fb-dump FIRST --quiet NAME
+          - text: answers
+        - code [ref=f11e352]:
+          - generic [ref=f11e353]: "[ERROR] unrecognized arguments: \"NAME\""
+        - paragraph [ref=f11e354]: exit 2.
+      - listitem [ref=f11e355]:
+        - paragraph [ref=f11e356]:
+          - strong [ref=f11e357]:
+            - code [ref=f11e358]: "--type TYPE"
+          - text: — the object type of the
+          - code [ref=f11e359]: NAME
+          - text: s (a name that exists only in another category is then missing like an unknown one), or the filter of
+          - code [ref=f11e360]: "--list"
+          - text: ". Seventeen accepted values: the thirteen categories under their keys ("
+          - code [ref=f11e361]: role
+          - text: ","
+          - code [ref=f11e362]: collation
+          - text: ","
+          - code [ref=f11e363]: external_function
+          - text: ","
+          - code [ref=f11e364]: generator
+          - text: ","
+          - code [ref=f11e365]: exception
+          - text: ","
+          - code [ref=f11e366]: domain
+          - text: ","
+          - code [ref=f11e367]: table
+          - text: ","
+          - code [ref=f11e368]: index
+          - text: ","
+          - code [ref=f11e369]: function
+          - text: ","
+          - code [ref=f11e370]: view
+          - text: ","
+          - code [ref=f11e371]: procedure
+          - text: ","
+          - code [ref=f11e372]: package
+          - text: ","
+          - code [ref=f11e373]: trigger
+          - text: ) plus the 1.x aliases —
+          - code [ref=f11e374]: external-function
+          - text: and
+          - code [ref=f11e375]: udf
+          - text: answer the external functions,
+          - code [ref=f11e376]: sequence
+          - text: a generator,
+          - code [ref=f11e377]: proc
+          - text: "a procedure. A refusal lists them all, sorted ordinally:"
+          - code [ref=f11e378]: collation
+          - text: ","
+          - code [ref=f11e379]: domain
+          - text: ","
+          - code [ref=f11e380]: exception
+          - text: ","
+          - code [ref=f11e381]: external-function
+          - text: ","
+          - code [ref=f11e382]: external_function
+          - text: ","
+          - code [ref=f11e383]: function
+          - text: ","
+          - code [ref=f11e384]: generator
+          - text: ","
+          - code [ref=f11e385]: index
+          - text: ","
+          - code [ref=f11e386]: package
+          - text: ","
+          - code [ref=f11e387]: proc
+          - text: ","
+          - code [ref=f11e388]: procedure
+          - text: ","
+          - code [ref=f11e389]: role
+          - text: ","
+          - code [ref=f11e390]: sequence
+          - text: ","
+          - code [ref=f11e391]: table
+          - text: ","
+          - code [ref=f11e392]: trigger
+          - text: ","
+          - code [ref=f11e393]: udf
+          - text: ","
+          - code [ref=f11e394]: view
+          - text: ". Matching is exact and ordinal: a case-changed alias is no alias. Anything else:"
+        - code [ref=f11e396]:
+          - generic [ref=f11e397]: "[ERROR] unknown type \"bogus\"; choose from collation, domain, exception, external-function, external_function, function, generator, index, package, proc, procedure, role, sequence, table, trigger, udf, view"
+        - paragraph [ref=f11e398]: "exit 2. And the combinations rule:"
+        - code [ref=f11e400]:
+          - generic [ref=f11e401]: "[ERROR] --type needs object names or --list"
+      - listitem [ref=f11e402]:
+        - paragraph [ref=f11e403]:
+          - strong [ref=f11e404]:
+            - code [ref=f11e405]: "--list"
+          - text: — print
+          - code [ref=f11e406]: type<TAB>name
+          - text: for every object and exit 0. It takes neither names nor
+          - code [ref=f11e407]: "--out"
+          - text: ":"
+        - code [ref=f11e409]:
+          - generic [ref=f11e410]: "[ERROR] --list cannot be combined with object names"
+          - generic [ref=f11e411]: "[ERROR] --list prints to stdout; --out makes no sense with it"
+    - heading "Refusals you may hit" [level=2] [ref=f11e412]
+    - paragraph [ref=f11e413]:
+      - text: A refusal is one
+      - code [ref=f11e414]: "[ERROR] message"
+      - text: "line on stderr (one per run — the first rule broken is the one reported), exit code 2 unless noted. The command-line syntax refusals:"
+    - table [ref=f11e415]:
+      - rowgroup [ref=f11e416]:
+        - row [ref=f11e417]:
+          - columnheader "You wrote" [ref=f11e418]
+          - columnheader "fb-dump answers" [ref=f11e419]
+      - rowgroup [ref=f11e420]:
+        - row [ref=f11e421]:
+          - cell [ref=f11e422]:
+            - code [ref=f11e423]: "--quiet --verbose"
+          - cell [ref=f11e424]:
+            - code [ref=f11e425]: "[ERROR] --verbose cannot be used with --quiet"
+        - row [ref=f11e426]:
+          - cell [ref=f11e427]:
+            - code [ref=f11e428]: "--verbose --quiet"
+          - cell [ref=f11e429]:
+            - code [ref=f11e430]: "[ERROR] --quiet cannot be used with --verbose"
+            - text: (the names follow the order given)
+        - row [ref=f11e431]:
+          - cell [ref=f11e432]:
+            - code [ref=f11e433]: "--l"
+          - cell [ref=f11e434]:
+            - code [ref=f11e435]: "[ERROR] ambiguous option \"--l\" could match --layout, --list"
+        - row [ref=f11e436]:
+          - cell [ref=f11e437]:
+            - code [ref=f11e438]: "--database"
+            - text: (no value)
+          - cell [ref=f11e439]:
+            - code [ref=f11e440]: "[ERROR] --database expects a value"
+        - row [ref=f11e441]:
+          - cell [ref=f11e442]:
+            - code [ref=f11e443]: "--list=1"
+          - cell [ref=f11e444]:
+            - code [ref=f11e445]: "[ERROR] --list takes no value"
+        - row [ref=f11e446]:
+          - cell [ref=f11e447]:
+            - code [ref=f11e448]: "--quiet NAME"
+            - text: (no database given — the name is legal where it stands)
+          - cell [ref=f11e449]:
+            - code [ref=f11e450]: "[ERROR] no database given: use --database or set FB_DATABASE"
+        - row [ref=f11e451]:
+          - cell [ref=f11e452]:
+            - code [ref=f11e453]: FIRST --quiet NAME
+            - text: (a name past the stretch of names)
+          - cell [ref=f11e454]:
+            - code [ref=f11e455]: "[ERROR] unrecognized arguments: \"NAME\""
+        - row [ref=f11e456]:
+          - cell [ref=f11e457]:
+            - code [ref=f11e458]: "--type bogus"
+          - cell [ref=f11e459]:
+            - code [ref=f11e460]: "[ERROR] unknown type \"bogus\"; choose from …"
+        - row [ref=f11e461]:
+          - cell [ref=f11e462]:
+            - code [ref=f11e463]: "--isolation bogus"
+          - cell [ref=f11e464]:
+            - code [ref=f11e465]: "[ERROR] unknown isolation \"bogus\"; choose from read-committed, read-consistency, snapshot"
+    - paragraph [ref=f11e466]:
+      - text: The rules of combination (checked before anything is done,
+      - code [ref=f11e467]: "--print-layout"
+      - text: "included):"
+    - table [ref=f11e468]:
+      - rowgroup [ref=f11e469]:
+        - row [ref=f11e470]:
+          - columnheader "You wrote" [ref=f11e471]
+          - columnheader "fb-dump answers" [ref=f11e472]
+      - rowgroup [ref=f11e473]:
+        - row [ref=f11e474]:
+          - cell [ref=f11e475]:
+            - code [ref=f11e476]: "--list NAME"
+          - cell [ref=f11e477]:
+            - code [ref=f11e478]: "[ERROR] --list cannot be combined with object names"
+        - row [ref=f11e479]:
+          - cell [ref=f11e480]:
+            - code [ref=f11e481]: "--list -o DIR"
+          - cell [ref=f11e482]:
+            - code [ref=f11e483]: "[ERROR] --list prints to stdout; --out makes no sense with it"
+        - row [ref=f11e484]:
+          - cell [ref=f11e485]:
+            - code [ref=f11e486]: "--type table"
+            - text: (no names, no
+            - code [ref=f11e487]: "--list"
+            - text: )
+          - cell [ref=f11e488]:
+            - code [ref=f11e489]: "[ERROR] --type needs object names or --list"
+        - row [ref=f11e490]:
+          - cell [ref=f11e491]:
+            - code [ref=f11e492]: "--allow-partial"
+            - text: with names or
+            - code [ref=f11e493]: "--list"
+          - cell [ref=f11e494]:
+            - code [ref=f11e495]: "[ERROR] --allow-partial applies to the full dump only"
+        - row [ref=f11e496]:
+          - cell [ref=f11e497]:
+            - code [ref=f11e498]: "--force"
+            - text: without
+            - code [ref=f11e499]: "--out"
+          - cell [ref=f11e500]:
+            - code [ref=f11e501]: "[ERROR] --force applies to --out only"
+    - paragraph [ref=f11e502]: "The connection and layout settings (exit 2), and the two infrastructure refusals (exit 1):"
+    - table [ref=f11e503]:
+      - rowgroup [ref=f11e504]:
+        - row [ref=f11e505]:
+          - columnheader "You wrote" [ref=f11e506]
+          - columnheader "fb-dump answers" [ref=f11e507]
+      - rowgroup [ref=f11e508]:
+        - row [ref=f11e509]:
+          - cell [ref=f11e510]:
+            - text: "no"
+            - code [ref=f11e511]: "-d"
+            - text: and no
+            - code [ref=f11e512]: FB_DATABASE
+          - cell [ref=f11e513]:
+            - code [ref=f11e514]: "[ERROR] no database given: use --database or set FB_DATABASE"
+        - row [ref=f11e515]:
+          - cell [ref=f11e516]:
+            - code [ref=f11e517]: "--fallback-charset"
+            - text: equal to
+            - code [ref=f11e518]: "--charset"
+          - cell [ref=f11e519]:
+            - code [ref=f11e520]: "[ERROR] --fallback-charset must differ from --charset"
+        - row [ref=f11e521]:
+          - cell [ref=f11e522]:
+            - code [ref=f11e523]: "--charset bogus"
+          - cell [ref=f11e524]:
+            - code [ref=f11e525]: "[ERROR] unknown character set \"BOGUS\"; choose from NONE, OCTETS, …"
+        - row [ref=f11e526]:
+          - cell [ref=f11e527]:
+            - code [ref=f11e528]: "--layout bogus"
+          - cell [ref=f11e529]:
+            - code [ref=f11e530]: "[ERROR] layout \"bogus\" is neither a preset (numbered, plain, flat) nor an existing file"
+        - row [ref=f11e531]:
+          - cell [ref=f11e532]:
+            - code [ref=f11e533]: "--layout my.toml"
+            - text: with
+            - code [ref=f11e534]: version = 2
+            - text: in it
+          - cell [ref=f11e535]:
+            - code [ref=f11e536]: "[ERROR] my.toml: layout version must be the integer 1, not 2"
+        - row [ref=f11e537]:
+          - cell [ref=f11e538]:
+            - code [ref=f11e539]: "--layout X"
+            - text: on a refresh of a tree laid out by Y
+          - cell [ref=f11e540]:
+            - code [ref=f11e541]: "[ERROR] --layout differs from the layout recorded in DIR/.fb-dump.toml; drop --layout to reuse it, or run a full dump to rebuild the tree"
+        - row [ref=f11e542]:
+          - cell "full dump into a foreign directory (exit 1)" [ref=f11e543]
+          - cell [ref=f11e544]:
+            - code [ref=f11e545]: "[ERROR] DIR is not empty and was not written by fb-dump (no .fb-dump.toml); refusing to touch it — pass --force to override"
+        - row [ref=f11e546]:
+          - cell [ref=f11e547]:
+            - text: full dump over a tree holding a manifest plus a stranger,
+            - code [ref=f11e548]: notes.txt
+            - text: (exit 1)
+          - cell [ref=f11e549]:
+            - code [ref=f11e550]: "[ERROR] DIR contains entries a full dump would delete: notes.txt — move them out (keep the tree in its own directory) or pass --force"
+    - paragraph [ref=f11e551]:
+      - text: The charset refusal names the value as the connection will carry it —
+      - code [ref=f11e552]: bogus
+      - text: is normalized to
+      - code [ref=f11e553]: "\"BOGUS\""
+      - text: — and spells out every character set it knows; the
+      - code [ref=f11e554]: …
+      - text: above elides that list. A layout
+      - emphasis [ref=f11e555]: file
+      - text: carries a grammar of its own — unknown keys, bad templates, directories that would escape the tree — and every one of its refusals names the file and the key it balks at;
+      - code [ref=f11e556]: fb-dump --print-layout
+      - text: prints a valid starting point, and
+      - link "the manifest section of the output chapter" [ref=f11e557] [cursor=pointer]:
+        - /url: ../output/#the-manifest
+      - text: shows the shape.
+    - paragraph [ref=f11e558]:
+      - text: "A targeted run has two lines of its own:"
+      - code [ref=f11e559]: "[WARNING] Object not found: NAME"
+      - text: per missing name, and
+      - code [ref=f11e560]: "[ERROR] Nothing to write"
+      - text: (exit 3) when no name matched anything.
+    - heading "Exit codes" [level=2] [ref=f11e561]
+    - table [ref=f11e562]:
+      - rowgroup [ref=f11e563]:
+        - row [ref=f11e564]:
+          - columnheader "Code" [ref=f11e565]
+          - columnheader "Meaning" [ref=f11e566]
+          - columnheader "What you get" [ref=f11e567]
+      - rowgroup [ref=f11e568]:
+        - row [ref=f11e569]:
+          - cell [ref=f11e570]:
+            - code [ref=f11e571]: "0"
+          - cell "success" [ref=f11e572]
+          - cell [ref=f11e573]:
+            - text: the complete result — the script on stdout, or the tree in
+            - code [ref=f11e574]: "--out"
+        - row [ref=f11e575]:
+          - cell [ref=f11e576]:
+            - code [ref=f11e577]: "1"
+          - cell "infrastructure failure" [ref=f11e578]
+          - cell [ref=f11e579]:
+            - text: "nothing written: the server was unreachable, the"
+            - code [ref=f11e580]: "--out"
+            - text: target was refused, the metadata could not be decoded
+        - row [ref=f11e581]:
+          - cell [ref=f11e582]:
+            - code [ref=f11e583]: "2"
+          - cell "usage error" [ref=f11e584]
+          - 'cell "nothing done: the command line, the layout or the connection settings cannot be used as they stand" [ref=f11e585]'
+        - row [ref=f11e586]:
+          - cell [ref=f11e587]:
+            - code [ref=f11e588]: "3"
+          - cell "incomplete result" [ref=f11e589]
+          - cell [ref=f11e590]:
+            - text: without
+            - code [ref=f11e591]: "--allow-partial"
+            - text: ", one skipped object discards a full dump — nothing is written; with it, the incomplete result is written and the exit stays 3. A targeted export writes the objects it did find and exits 3 when a name matched nothing or an object was skipped"
+    - paragraph [ref=f11e592]:
+      - text: stdout carries data only; every diagnostic is a
+      - code [ref=f11e593]: "[TAG] message"
+      - text: line on stderr —
+      - code [ref=f11e594]: "[INFO]"
+      - text: ","
+      - code [ref=f11e595]: "[WARNING]"
+      - text: ","
+      - code [ref=f11e596]: "[ERROR]"
+      - text: ", plus"
+      - code [ref=f11e597]: "[DEBUG]"
+      - text: under
+      - code [ref=f11e598]: "-v"
+      - text: . A script that automates fb-dump reads the exit code, never the stderr.
+    - heading "Environment variables" [level=2] [ref=f11e599]
+    - table [ref=f11e600]:
+      - rowgroup [ref=f11e601]:
+        - row [ref=f11e602]:
+          - columnheader "Variable" [ref=f11e603]
+          - columnheader "Feeds" [ref=f11e604]
+          - columnheader "Default" [ref=f11e605]
+      - rowgroup [ref=f11e606]:
+        - row [ref=f11e607]:
+          - cell [ref=f11e608]:
+            - code [ref=f11e609]: FB_DATABASE
+          - cell [ref=f11e610]:
+            - code [ref=f11e611]: "-d"
+            - text: /
+            - code [ref=f11e612]: "--database"
+          - cell "— (required, here or on the flag)" [ref=f11e613]
+        - row [ref=f11e614]:
+          - cell [ref=f11e615]:
+            - code [ref=f11e616]: ISC_USER
+          - cell [ref=f11e617]:
+            - code [ref=f11e618]: "-u"
+            - text: /
+            - code [ref=f11e619]: "--user"
+          - cell [ref=f11e620]:
+            - text: "— (none: without a user the connect step fails — see"
+            - code [ref=f11e621]: "-u"
+            - text: )
+        - row [ref=f11e622]:
+          - cell [ref=f11e623]:
+            - code [ref=f11e624]: ISC_PASSWORD
+          - cell "the password" [ref=f11e625]
+          - cell "— (no password flag exists)" [ref=f11e626]
+        - row [ref=f11e627]:
+          - cell [ref=f11e628]:
+            - code [ref=f11e629]: FB_ROLE
+          - cell [ref=f11e630]:
+            - code [ref=f11e631]: "-r"
+            - text: /
+            - code [ref=f11e632]: "--role"
+          - cell "—" [ref=f11e633]
+        - row [ref=f11e634]:
+          - cell [ref=f11e635]:
+            - code [ref=f11e636]: FB_CHARSET
+          - cell [ref=f11e637]:
+            - code [ref=f11e638]: "--charset"
+          - cell [ref=f11e639]:
+            - code [ref=f11e640]: UTF8
+        - row [ref=f11e641]:
+          - cell [ref=f11e642]:
+            - code [ref=f11e643]: FB_ISOLATION
+          - cell [ref=f11e644]:
+            - code [ref=f11e645]: "--isolation"
+          - cell [ref=f11e646]:
+            - code [ref=f11e647]: read-committed
+    - paragraph [ref=f11e648]:
+      - code [ref=f11e649]: ISC_USER
+      - text: and
+      - code [ref=f11e650]: ISC_PASSWORD
+      - text: "are the standard Firebird client variables: fb-dump reads them and passes them to the provider. A flag beats its environment variable; an empty value counts as not given on either side."
+    - heading "Where next" [level=2] [ref=f11e651]
+    - paragraph [ref=f11e652]:
+      - link "Applying the script" [ref=f11e653] [cursor=pointer]:
+        - /url: ../applying-the-script/
+      - text: is what to do with what fb-dump writes — and where its promises run out (
+      - link "Known limits" [ref=f11e654] [cursor=pointer]:
+        - /url: ../limits/
+      - text: ).
+      - link "The design chapter" [ref=f11e655] [cursor=pointer]:
+        - /url: ../design/
+      - text: has the why behind the refusals on this page.

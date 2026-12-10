@@ -1,0 +1,108 @@
+- generic [active] [ref=f13e1]:
+  - navigation [ref=f13e2]:
+    - link "Home" [ref=f13e3] [cursor=pointer]:
+      - /url: /firebird-dump-schema/
+    - text: ·
+    - link "Command reference" [ref=f13e4] [cursor=pointer]:
+      - /url: /firebird-dump-schema/cli/
+    - text: ·
+    - link "Output" [ref=f13e5] [cursor=pointer]:
+      - /url: /firebird-dump-schema/output/
+    - text: ·
+    - link "Design" [ref=f13e6] [cursor=pointer]:
+      - /url: /firebird-dump-schema/design/
+    - text: ·
+    - link "Applying the script" [ref=f13e7] [cursor=pointer]:
+      - /url: /firebird-dump-schema/applying-the-script/
+    - text: ·
+    - link "Known limits" [ref=f13e8] [cursor=pointer]:
+      - /url: /firebird-dump-schema/limits/
+  - main [ref=f13e9]:
+    - heading "firebird-dump-schema" [level=1] [ref=f13e10]
+    - paragraph [ref=f13e11]:
+      - strong [ref=f13e12]:
+        - code [ref=f13e13]: fb-dump
+      - text: "reads a live Firebird 3/4/5 catalog and writes the schema out as SQL: one ordered apply script on stdout, or one"
+      - code [ref=f13e14]: .sql
+      - text: file per object in a directory tree (
+      - code [ref=f13e15]: "--out"
+      - text: ). One native executable per OS — no runtime to install, no Firebird client library needed.
+    - heading "Sixty seconds" [level=2] [ref=f13e16]
+    - list [ref=f13e17]:
+      - listitem [ref=f13e18]:
+        - strong [ref=f13e19]: Install
+        - text: — download a per-RID zip from
+        - link "Releases" [ref=f13e20] [cursor=pointer]:
+          - /url: https://github.com/deliciousNesquik/firebird-dump-schema/releases
+        - text: ", unpack, verify the SHA256 (the"
+        - link "README’s install section" [ref=f13e21] [cursor=pointer]:
+          - /url: https://github.com/deliciousNesquik/firebird-dump-schema#install
+        - text: has the table and the checksums).
+      - listitem [ref=f13e22]:
+        - strong [ref=f13e23]: Dump
+        - text: "— point it at a database:"
+        - code [ref=f13e25]:
+          - generic [ref=f13e26]: "export ISC_PASSWORD=… # the password has no flag, by design"
+          - generic [ref=f13e27]: "fb-dump -d employee -u SYSDBA > schema.sql # the apply script, or:"
+          - generic [ref=f13e28]: "fb-dump -d employee -u SYSDBA -o schema/ # the tree"
+        - text: "(full reference:"
+        - link "the command reference" [ref=f13e29] [cursor=pointer]:
+          - /url: cli/
+        - text: )
+      - listitem [ref=f13e30]:
+        - strong [ref=f13e31]: Apply
+        - text: — run the script against an
+        - emphasis [ref=f13e32]: empty
+        - text: Firebird database and the schema comes back (
+        - link "Applying the script" [ref=f13e33] [cursor=pointer]:
+          - /url: applying-the-script/
+        - text: ).
+    - paragraph [ref=f13e34]:
+      - text: "The two artifacts in two sentences:"
+      - strong [ref=f13e35]: the script
+      - text: is executable SQL in the apply order — roles first, routine headers before anything that calls them, comments and grants last — written to restore the schema in one pass.
+      - strong [ref=f13e36]: The tree
+      - text: is the same schema as readable, diffable files plus a
+      - code [ref=f13e37]: .fb-dump.toml
+      - text: manifest — what you keep in git and refresh object-by-object with
+      - code [ref=f13e38]: fb-dump -d employee -u SYSDBA LC_PARENT -o schema/
+      - text: .
+    - heading "The manual" [level=2] [ref=f13e39]
+    - list [ref=f13e40]:
+      - listitem [ref=f13e41]:
+        - link "The command reference" [ref=f13e42] [cursor=pointer]:
+          - /url: cli/
+        - text: "— every mode and every flag: defaults, exact refusal texts, exit codes, environment variables."
+      - listitem [ref=f13e43]:
+        - link "What fb-dump writes" [ref=f13e44] [cursor=pointer]:
+          - /url: output/
+        - text: — the script, the tree, the manifest, the listings; real output throughout.
+      - listitem [ref=f13e45]:
+        - link "Why it works this way" [ref=f13e46] [cursor=pointer]:
+          - /url: design/
+        - text: "— the design rationale: canonical output, the native binary, all-or-nothing dumps, triggers and the tail, determinism."
+      - listitem [ref=f13e47]:
+        - link "Applying the script" [ref=f13e48] [cursor=pointer]:
+          - /url: applying-the-script/
+        - text: — the two artifacts, the apply order, exit-3 semantics.
+      - listitem [ref=f13e49]:
+        - link "Known limits" [ref=f13e50] [cursor=pointer]:
+          - /url: limits/
+        - text: — the five shapes an apply or re-dump deserves attention for.
+      - listitem [ref=f13e51]:
+        - link "Architecture decision records" [ref=f13e52] [cursor=pointer]:
+          - /url: https://github.com/deliciousNesquik/firebird-dump-schema/tree/main/docs/adr
+        - text: — the full design arguments behind
+        - link "the design chapter" [ref=f13e53] [cursor=pointer]:
+          - /url: design/
+        - text: .
+      - listitem [ref=f13e54]:
+        - link "Glossary" [ref=f13e55] [cursor=pointer]:
+          - /url: https://github.com/deliciousNesquik/firebird-dump-schema/blob/main/GLOSSARY.md
+        - text: — the Firebird and fb-dump terms the docs use.
+    - paragraph [ref=f13e56]:
+      - text: The repository’s
+      - link "README" [ref=f13e57] [cursor=pointer]:
+        - /url: https://github.com/deliciousNesquik/firebird-dump-schema#readme
+      - text: carries the install table, SHA256 verification, building from source and the usage quick-start; this site is the full manual.
+    - paragraph [ref=f13e58]: This site is English-only for now; a Russian translation of the manual is planned as future work.

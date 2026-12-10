@@ -11,7 +11,8 @@ as history.
 > **HARD CONSTRAINT — read first.**
 > The differential harness runs Python 1.x out of the local clone
 > `~/Projects/firebird-dump-schema-deprecated` — that clone is the parity
-> oracle ([tools/parity/README.md](../../tools/parity/README.md)). Every step below
+> oracle ([tools/parity/README.md](https://github.com/deliciousNesquik/firebird-dump-schema/blob/v2.0.0/tools/parity/README.md),
+> preserved at the tag). Every step below
 > from step 2 on happens **only after** the Phase 5 exit gate (the whole suite
 > green, the parity harness at zero unexpected diffs, everything committed) and
 > after `v2.0.0` exists as a **local** tag — never before. Until then the clone
@@ -133,9 +134,10 @@ Then delete the clone:
 rm -rf ~/Projects/firebird-dump-schema-deprecated
 ```
 
-Future parity runs re-clone the oracle from the preserved branch (this amends
-the harness README's pointer — [tools/parity/README.md](../../tools/parity/README.md)
-says so):
+Future parity runs re-clone the oracle from the preserved branch. The harness
+itself retired from `main` after the release and lives at the
+[v2.0.0 tag](https://github.com/deliciousNesquik/firebird-dump-schema/tree/v2.0.0/tools/parity) —
+take it from a worktree there:
 
 ```bash
 git clone -b python-1x-legacy https://github.com/deliciousNesquik/firebird-dump-schema.git

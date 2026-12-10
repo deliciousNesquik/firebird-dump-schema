@@ -18,7 +18,8 @@ Phase 5 plan's cutover steps were rewritten on 2026-12-03 to the force-push
 variant, and the binding runbook is
 [docs/release/cutover.md](../release/cutover.md).
 
-The Python 1.x tool itself is not in this tree: until the cutover it lives in
-the local deprecated clone, and afterwards on the `python-1x-legacy` branch —
-which is also where the parity harness's oracle comes from after the cutover
-([tools/parity/README.md](../../tools/parity/README.md)).
+The Python 1.x tool itself is not in this tree: it lives on the
+`python-1x-legacy` branch (its final state is commit `896c635`, the v1.2.2 tag).
+The parity harness that compared it with the C# tool retired at the v2.0.0
+release and lives at the
+[v2.0.0 tag](https://github.com/deliciousNesquik/firebird-dump-schema/tree/v2.0.0/tools/parity).
