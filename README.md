@@ -1,24 +1,58 @@
 # firebird-dump-schema
 
-**A native C# command-line tool — `fb-dump` — that reads a live Firebird 3/4/5 database catalog and writes the schema out as SQL: one `.sql` file per object in a directory tree, or one ordered apply script on stdout.**
-
 [![Latest release](https://img.shields.io/github/v/release/deliciousNesquik/firebird-dump-schema?sort=semver)](https://github.com/deliciousNesquik/firebird-dump-schema/releases)
 [![Downloads](https://img.shields.io/github/downloads/deliciousNesquik/firebird-dump-schema/total)](https://github.com/deliciousNesquik/firebird-dump-schema/releases)
 [![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-blue)](#install)
 [![License: PolyForm NC 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange)](LICENSE.md)
+[![standard-readme compliant](https://img.shields.io/badge/readme%20style-standard-brightgreen.svg?style=flat-square)](https://github.com/RichardLitt/standard-readme)
 
-## Overview
+Dump a Firebird schema as one .sql file per object — deterministic, atomic.
 
-- **Native and self-contained** — .NET 10 published with NativeAOT: a single-file native executable per OS (`linux-x64`, `osx-arm64`, `win-x64`), no .NET runtime to install and no Firebird client library on the machine — the wire protocol is managed (`FirebirdSql.Data.FirebirdClient`).
-- **Two artifacts from one command** — without `--out`, the whole schema as one script whose statement order applies against an empty database; with `--out`, a tree of one `.sql` file per object plus a `.fb-dump.toml` manifest — for reading, diffing, keeping in git and targeted refreshes.
-- **Safe by construction** — every transaction is read-only and NO WAIT; a full dump is all-or-nothing unless `--allow-partial` says otherwise; the same database dumps to the same bytes, every time.
-- **Replaces the Python 1.x tool outright** — the same command surface, modes, exit codes, layout presets and manifest format. The output is canonical — deterministic and self-consistent across 2.0 runs — not byte-identical to 1.x ([ADR-0002](docs/adr/0002-no-parity-canonical-csharp.md)). Trees written by 1.x stay readable: the first 2.0 dump of an existing 1.x tree is a one-time full diff.
+**A native C# command-line tool — `fb-dump` — that reads a live Firebird 3/4/5 database catalog and writes the schema out as SQL: one `.sql` file per object in a directory tree, or one ordered apply script on stdout.**
 
-The design decisions and their reasons live in the [architecture decision records](docs/adr/): the C# rewrite ([ADR-0001](docs/adr/0001-csharp-rewrite.md)), canonical instead of byte-identical output ([ADR-0002](docs/adr/0002-no-parity-canonical-csharp.md)) and the DDL-trigger phase ([ADR-0003](docs/adr/0003-ddl-trigger-phase-stays.md)).
+fb-dump is native and self-contained: .NET 10 published with NativeAOT — a single-file native executable per OS (`linux-x64`, `osx-arm64`, `win-x64`), no .NET runtime to install and no Firebird client library on the machine; the wire protocol is managed ([`FirebirdSql.Data.FirebirdClient`](https://www.nuget.org/packages/FirebirdSql.Data.FirebirdClient)). One command, two artifacts: without `--out`, the whole schema as one script whose statement order applies against an empty database; with `--out`, a tree of one `.sql` file per object plus a `.fb-dump.toml` manifest — for reading, diffing, keeping in git and targeted refreshes.
 
-## Getting started
+It replaces the published Python 1.x tool outright: the same command surface, modes, exit codes, layout presets and manifest format. The output is canonical — deterministic and self-consistent across 2.0 runs — not byte-identical to 1.x ([ADR-0002](docs/adr/0002-no-parity-canonical-csharp.md)). Trees written by 1.x stay readable: the first 2.0 dump of an existing 1.x tree is a one-time full diff.
 
-### Install
+## Table of Contents
+
+- [Security](#security)
+- [Background](#background)
+- [Install](#install)
+  - [Prebuilt binaries](#prebuilt-binaries)
+  - [Build from source](#build-from-source)
+- [Usage](#usage)
+  - [CLI](#cli)
+  - [Applying the script](#applying-the-script)
+- [Development](#development)
+- [Maintainers](#maintainers)
+- [Thanks](#thanks)
+- [Contributing](#contributing)
+- [License](#license)
+
+## Security
+
+fb-dump is safe by construction:
+
+- Every transaction is **read-only and NO WAIT** — fb-dump never writes to your database and never blocks on a lock.
+- A full dump is **all-or-nothing** unless `--allow-partial` says otherwise (the exit code stays `3`).
+- The same database dumps to **the same bytes, every time**.
+
+The password is read from `ISC_PASSWORD` only — it is never a command-line option, so it cannot leak into shell history or process listings. The other connection settings also read environment variables (`FB_DATABASE`, `ISC_USER`, `FB_ROLE`, `FB_CHARSET`, `FB_ISOLATION`); see [Usage](#usage).
+
+Every release carries `SHA256SUMS.txt` over its zips — verify before unpacking. The binaries carry no Developer ID signature and are not notarized (an ad-hoc local signature only); see [Install](#install).
+
+## Background
+
+fb-dump started as the Python 1.x tool and was rewritten in C# to dump the same `RDB$` catalog into SQL you can keep in git: readable per-object files, diffs you can review, targeted refreshes of single objects.
+
+The design decisions and their reasons live in the [architecture decision records](docs/adr/): the C# rewrite ([ADR-0001](docs/adr/0001-csharp-rewrite.md)), canonical instead of byte-identical output ([ADR-0002](docs/adr/0002-no-parity-canonical-csharp.md)) and the DDL-trigger phase ([ADR-0003](docs/adr/0003-ddl-trigger-phase-stays.md)). The terms used across the docs, the code and the ADRs are fixed in [GLOSSARY.md](GLOSSARY.md).
+
+The [user documentation site](https://deliciousnesquik.github.io/firebird-dump-schema/) is built from [docs/](docs/) with Astro.
+
+## Install
+
+### Prebuilt binaries
 
 Prebuilt per-RID zips are on the [**Releases**](https://github.com/deliciousNesquik/firebird-dump-schema/releases) page — download, unpack and run. No Firebird client library is needed.
 
@@ -78,7 +112,7 @@ fb-dump -d employee -u SYSDBA --print-layout
 
 The password is read from `ISC_PASSWORD` only. `--database`, `--user` and `--role` also read the environment variables `FB_DATABASE`, `ISC_USER` and `FB_ROLE`; `--charset` and `--isolation` also read `FB_CHARSET` and `FB_ISOLATION`. Character sets and isolation are explicit options: `--charset` (default `UTF8`), `--fallback-charset` — re-read a metadata collection through a second connection when the primary one fails to decode it (mixed-encoding legacy databases) — and `--isolation` (`read-committed` | `read-consistency` | `snapshot`; all read-only and never waiting on a lock).
 
-### Reference
+### CLI
 
 The command surface, verbatim from `fb-dump --help`:
 
@@ -167,22 +201,20 @@ dotnet publish src/FirebirdDumpSchema -r osx-arm64 -p:PublishAot=true   # the na
 
 CI runs a three-OS matrix (ubuntu-latest, macos-latest, windows-latest) that builds with zero warnings, runs the full serial suite and publishes the NativeAOT binary for `linux-x64`, `osx-arm64` and `win-x64` on every push. No Firebird runs in CI: the offline suite never opens a socket and behaves identically on all three OS, while the live gate needs a private Firebird 5 root and stays a local recipe.
 
-## Documentation
+## Maintainers
 
-The user documentation site, built from [docs/](docs/) with Astro: [deliciousnesquik.github.io/firebird-dump-schema](https://deliciousnesquik.github.io/firebird-dump-schema/)
+[@deliciousNesquik](https://github.com/deliciousNesquik).
 
-In the repository:
+## Thanks
 
-- [Applying the script](docs/applying-the-script.md) — apply order, the two artifacts, the known limits
-- [Architecture decision records](docs/adr/) — the rewrite, the canonical-output decision, the DDL-trigger phase
-- [GLOSSARY.md](GLOSSARY.md) — the Firebird and fb-dump terms the docs use
+The [Firebird project](https://www.firebirdsql.org/) for the database whose catalog this tool reads, and the maintainers of [`FirebirdSql.Data.FirebirdClient`](https://www.nuget.org/packages/FirebirdSql.Data.FirebirdClient) — the managed wire-protocol provider fb-dump connects through.
 
 ## Contributing
 
-Issues and pull requests are welcome. For larger changes, please open an issue first to discuss the direction; make sure the solution builds cleanly and all tests pass (`dotnet test`). Before contributing, read the [Code of Conduct](CODE_OF_CONDUCT.md) — no change is accepted if its rules are violated.
+Issues and pull requests are welcome — [open an issue](https://github.com/deliciousNesquik/firebird-dump-schema/issues) to ask questions or report bugs. For larger changes, please open an issue first to discuss the direction; make sure the solution builds cleanly and all tests pass (`dotnet test`). Before contributing, read the [Code of Conduct](CODE_OF_CONDUCT.md) — no change is accepted if its rules are violated.
 
 ## License
 
-**Source-available** under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): free to use, modify and share for noncommercial purposes; for commercial use, contact the author.
+[PolyForm Noncommercial License 1.0.0](LICENSE.md) © deliciousNesquik — source-available: free to use, modify and share for noncommercial purposes; for commercial use, contact the author.
 
 The Firebird ADO.NET provider [`FirebirdSql.Data.FirebirdClient`](https://www.nuget.org/packages/FirebirdSql.Data.FirebirdClient), through which fb-dump connects, is licensed separately by its project under the IDPL (Initial Developer's Public License, version 1.0), a license in the Mozilla family; this repository's license does not cover it.
