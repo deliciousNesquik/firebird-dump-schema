@@ -491,3 +491,6 @@ $RECYCLE.BIN/
 .superpowers/
 
 # Test fixtures live in tests/Fixtures/ and are tracked on purpose. Never add a rule that matches them.
+
+# Playwright MCP page snapshots — local artifacts, never committed
+.playwright-mcp/
