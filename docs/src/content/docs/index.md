@@ -40,4 +40,4 @@ The two artifacts in two sentences: **the script** is executable SQL in the appl
 
 The repository's [README](https://github.com/deliciousNesquik/firebird-dump-schema#readme) carries the install table, SHA256 verification, building from source and the usage quick-start; this site is the full manual.
 
-This site is English-only for now; a Russian translation of the manual is planned as future work.
+This site is available in English and Russian.

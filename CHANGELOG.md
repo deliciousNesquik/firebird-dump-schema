@@ -15,6 +15,10 @@ preserved at the v2.0.0 tag; see the
 
 ### Added
 
+- The documentation site is available in Russian: a `/ru/` section with all six
+  pages translated, a language switcher in the site header, and a Russian
+  `README.ru.md` alongside the English original. The README also shows the CI
+  badge for the three-OS matrix.
 - Contributor files: `CONTRIBUTING.md` (setup, the rules the code obeys, the
   commit style), `SECURITY.md` (the private reporting channel, the scope split
   against the engine and the provider), GitHub issue forms and a pull-request

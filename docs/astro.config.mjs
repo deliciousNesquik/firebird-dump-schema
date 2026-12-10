@@ -14,6 +14,14 @@ export default defineConfig({
       title: 'firebird-dump-schema',
       description:
         'fb-dump reads a live Firebird 3/4/5 catalog and writes the schema out as SQL — one ordered apply script, or one .sql file per object.',
+      // Root-locale i18n: the default locale is keyed `root` (not `en`) so English
+      // content stays at the content root with no `/en/` prefix, and Russian is
+      // served under `/ru/`.
+      locales: {
+        root: { label: 'English', lang: 'en' },
+        ru: { label: 'Русский', lang: 'ru' },
+      },
+      defaultLocale: 'root',
       social: [
         {
           icon: 'github',
