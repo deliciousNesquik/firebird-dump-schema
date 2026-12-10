@@ -3,7 +3,7 @@
 [![Latest release](https://img.shields.io/github/v/release/deliciousNesquik/firebird-dump-schema?sort=semver)](https://github.com/deliciousNesquik/firebird-dump-schema/releases)
 [![Downloads](https://img.shields.io/github/downloads/deliciousNesquik/firebird-dump-schema/total)](https://github.com/deliciousNesquik/firebird-dump-schema/releases)
 [![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-blue)](#install)
-[![License: PolyForm NC 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange)](LICENSE.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
 [![standard-readme compliant](https://img.shields.io/badge/readme%20style-standard-brightgreen.svg?style=flat-square)](https://github.com/RichardLitt/standard-readme)
 
 Dump a Firebird schema as one .sql file per object — deterministic, atomic.
@@ -215,6 +215,6 @@ Issues and pull requests are welcome — [open an issue](https://github.com/deli
 
 ## License
 
-[PolyForm Noncommercial License 1.0.0](LICENSE.md) © deliciousNesquik — source-available: free to use, modify and share for noncommercial purposes; for commercial use, contact the author.
+[MIT](LICENSE.md) © deliciousNesquik — free to use, modify and distribute, commercial use included, as long as the copyright notice rides along.
 
 The Firebird ADO.NET provider [`FirebirdSql.Data.FirebirdClient`](https://www.nuget.org/packages/FirebirdSql.Data.FirebirdClient), through which fb-dump connects, is licensed separately by its project under the IDPL (Initial Developer's Public License, version 1.0), a license in the Mozilla family; this repository's license does not cover it.

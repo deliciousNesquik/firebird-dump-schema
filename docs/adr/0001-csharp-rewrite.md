@@ -2,12 +2,19 @@
 
 ## Status
 
-Accepted (2026-12-02, controller — the rewrite shipped through the phase gates; the license was
-amended to PolyForm Noncommercial 1.0.0 at the public-ready cutover, see the amendment above)
+Accepted (2026-12-02, controller — the rewrite shipped through the phase gates; the license is MIT
+since 2026-12-10, see the amendments below)
 
 Amended 2026-12-02, controller: the project ships under PolyForm Noncommercial
 1.0.0 (the firebird-trace-analyzer sibling's license), superseding this ADR's
 MIT mention — a user decision made when the repository went public-ready.
+
+Amended 2026-12-10, controller: the project returns to MIT (© deliciousNesquik),
+superseding the PolyForm amendment — the Firebird audience is overwhelmingly
+commercial, and a noncommercial gate on the tool itself contradicted its purpose.
+The change takes effect from this commit forward; the released v2.0.0 keeps the
+license it shipped under. The IDPL note for `FirebirdSql.Data.FirebirdClient` is
+unaffected — the provider stays separately licensed by its project.
 
 ## Context
 
