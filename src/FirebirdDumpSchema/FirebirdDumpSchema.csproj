@@ -58,11 +58,14 @@
     NativeAOT compiler and runtime packs, used only by `dotnet publish -p:PublishAot=true`.
     The SDK pinned in global.json resolves Microsoft.DotNet.ILCompiler 10.0.9, which is affected by
     GHSA-p3jp-9v83-76w9 (CVE-2026-111497, Brotli decoder); with TreatWarningsAsErrors its NU1903 fails the restore.
-    10.0.14 is the first patched version; 10.0.15 is the one SDK 10.0.404 ships.
+    10.0.14 is the first patched version. The pin must track the newest band: SDK 10.0.405 (the
+    2026-12-08 security release, runtime 10.0.16) with a 10.0.15 pin mixes the packs and the publish
+    dies with "Overriding System.Private.CoreLib.dll with a newer version is not supported" — seen
+    on every OS in CI on 2026-12-10. Newer SDK bands than the pin are broken; older ones are fine.
     Remove once the pinned SDK resolves a patched compiler itself (10.0.4xx band and later).
   -->
   <ItemGroup>
-    <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler" ILCompilerPackVersion="10.0.15" />
+    <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler" ILCompilerPackVersion="10.0.16" />
   </ItemGroup>
 
 </Project>
