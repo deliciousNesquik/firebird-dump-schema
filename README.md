@@ -41,7 +41,7 @@ fb-dump is safe by construction:
 - A full dump is **all-or-nothing** unless `--allow-partial` says otherwise (the exit code stays `3`).
 - The same database dumps to **the same bytes, every time**.
 
-The password is read from `ISC_PASSWORD` only — it is never a command-line option, so it cannot leak into shell history or process listings. The other connection settings also read environment variables (`FB_DATABASE`, `ISC_USER`, `FB_ROLE`, `FB_CHARSET`, `FB_ISOLATION`); see [Usage](#usage).
+The password comes from `ISC_PASSWORD`; when it names none and the input is an interactive terminal, fb-dump asks for it with the echo off. It is never a command-line option, so it cannot leak into shell history or process listings, and a redirected input behaves exactly as before. The other connection settings also read environment variables (`FB_DATABASE`, `ISC_USER`, `FB_ROLE`, `FB_CHARSET`, `FB_ISOLATION`); see [Usage](#usage).
 
 Every release carries `SHA256SUMS.txt` over its zips — verify before unpacking. The binaries carry no Developer ID signature and are not notarized (an ad-hoc local signature only); see [Install](#install).
 
@@ -113,7 +113,7 @@ fb-dump -d employee -u SYSDBA --list
 fb-dump -d employee -u SYSDBA --print-layout
 ```
 
-The password is read from `ISC_PASSWORD` only. `--database`, `--user` and `--role` also read the environment variables `FB_DATABASE`, `ISC_USER` and `FB_ROLE`; `--charset` and `--isolation` also read `FB_CHARSET` and `FB_ISOLATION`. Character sets and isolation are explicit options: `--charset` (default `UTF8`), `--fallback-charset` — re-read a metadata collection through a second connection when the primary one fails to decode it (mixed-encoding legacy databases) — and `--isolation` (`read-committed` | `read-consistency` | `snapshot`; all read-only and never waiting on a lock).
+The password comes from `ISC_PASSWORD`; when it names none and the input is an interactive terminal, fb-dump asks for it with the echo off. `--database`, `--user` and `--role` also read the environment variables `FB_DATABASE`, `ISC_USER` and `FB_ROLE`; `--charset` and `--isolation` also read `FB_CHARSET` and `FB_ISOLATION`. Character sets and isolation are explicit options: `--charset` (default `UTF8`), `--fallback-charset` — re-read a metadata collection through a second connection when the primary one fails to decode it (mixed-encoding legacy databases) — and `--isolation` (`read-committed` | `read-consistency` | `snapshot`; all read-only and never waiting on a lock).
 
 ### CLI
 
@@ -137,7 +137,7 @@ options:
 
 connection:
   -d, --database DSN          database: alias, path or HOST:ALIAS_OR_PATH [env FB_DATABASE]
-  -u, --user USER             user name [env ISC_USER]; the password is read from ISC_PASSWORD only
+  -u, --user USER             user name [env ISC_USER]; the password comes from ISC_PASSWORD, or the echo-off prompt
   -r, --role ROLE             SQL role to connect with [env FB_ROLE]
   --charset CHARSET           connection character set [env FB_CHARSET, default UTF8]
   --isolation LEVEL           transaction isolation for reading the catalog: read-committed |

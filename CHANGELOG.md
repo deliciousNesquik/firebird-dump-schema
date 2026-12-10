@@ -15,6 +15,9 @@ preserved at the v2.0.0 tag; see the
 
 ### Added
 
+- An interactive terminal is asked for the password with the echo off when
+  `ISC_PASSWORD` is unset; a redirected input behaves exactly as before, and
+  there is still no password flag — it cannot leak through `ps`.
 - The documentation site is available in Russian: a `/ru/` section with all six
   pages translated, a language switcher in the site header, and a Russian
   `README.ru.md` alongside the English original. The README also shows the CI

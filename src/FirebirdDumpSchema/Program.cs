@@ -23,4 +23,4 @@ catch (Exception)
     Console.SetError(TextWriter.Null);
     stderr = TextWriter.Null;
 }
-return (int)FirebirdDumpSchema.Cli.Run(args, env, stdout, stderr);
+return (int)FirebirdDumpSchema.Cli.Run(args, env, stdout, stderr, password: FirebirdDumpSchema.SecretPrompt.For(env));

@@ -7,7 +7,7 @@ namespace FirebirdDumpSchema;
 /// </summary>
 /// <param name="Database">The database to dump: a file path, a host:alias or a host/port:alias.</param>
 /// <param name="User">The user to connect as, or null to let the client decide.</param>
-/// <param name="Password">The password, taken from the environment only, or null.</param>
+/// <param name="Password">The password: from the environment, or asked for on an interactive terminal; or null.</param>
 /// <param name="Role">The SQL role to assume, or null.</param>
 /// <param name="Charset">The character set of the dump files, e.g. UTF8.</param>
 /// <param name="FallbackCharset">
@@ -57,7 +57,10 @@ public static class Config
     /// Resolves the settings: every parameter is the flag when it names a value and the environment
     /// when it does not; an empty string means "not given" as well. The character set and the
     /// fallback are normalized (blanks and dashes out, upper case), the isolation is one of the
-    /// three offered levels, and the database must name one.
+    /// three offered levels, and the database must name one. <paramref name="password"/> is what the
+    /// CLI asked for on an interactive terminal when the environment did not name one
+    /// (<see cref="SecretPrompt.For"/>) — there is no flag for it, so it cannot leak through the
+    /// command line.
     /// </summary>
     /// <exception cref="ConfigException">No database is named, the fallback equals the charset, or the isolation is unknown.</exception>
     public static Settings Resolve(
@@ -67,7 +70,8 @@ public static class Config
         string? role = null,
         string? charset = null,
         string? fallbackCharset = null,
-        string? isolation = null)
+        string? isolation = null,
+        string? password = null)
     {
         var db = FirstSet(database, Get(env, EnvDatabase)) ?? "";
         if (string.IsNullOrWhiteSpace(db))
@@ -88,7 +92,7 @@ public static class Config
         return new Settings(
             Database: db.Trim(),
             User: FirstSet(FirstSet(user, Get(env, EnvUser)), null),
-            Password: FirstSet(Get(env, EnvPassword), null),
+            Password: FirstSet(FirstSet(password, Get(env, EnvPassword)), null),
             Role: FirstSet(FirstSet(role, Get(env, EnvRole)), null),
             Charset: cs,
             FallbackCharset: fb,

@@ -27,7 +27,7 @@ options:
 
 connection:
   -d, --database DSN          database: alias, path or HOST:ALIAS_OR_PATH [env FB_DATABASE]
-  -u, --user USER             user name [env ISC_USER]; the password is read from ISC_PASSWORD only
+  -u, --user USER             user name [env ISC_USER]; the password comes from ISC_PASSWORD, or the echo-off prompt
   -r, --role ROLE             SQL role to connect with [env FB_ROLE]
   --charset CHARSET           connection character set [env FB_CHARSET, default UTF8]
   --isolation LEVEL           transaction isolation for reading the catalog: read-committed |
@@ -205,7 +205,7 @@ fb-dump --print-layout
 
   код выхода 2.
 
-Параметра **пароля нет**. Пароль читается только из `ISC_PASSWORD` — в командной строке он протекал бы через `ps`.
+Параметра **пароля нет**. Пароль берётся из `ISC_PASSWORD`; если она не задана, а ввод — интерактивный терминал, fb-dump спросит пароль с выключенным эхом. В командной строке он протекал бы через `ps`, а перенаправленный ввод ведёт себя ровно как раньше — об ошибке скажет собственный отказ движка в аутентификации.
 
 ### Вывод
 
@@ -326,7 +326,7 @@ stdout несёт только данные; каждая диагностика
 | :--- | :--- | :--- |
 | `FB_DATABASE` | `-d` / `--database` | — (обязательна, здесь или во флаге) |
 | `ISC_USER` | `-u` / `--user` | — (нет: без пользователя шаг подключения падает — см. `-u`) |
-| `ISC_PASSWORD` | пароль | — (флага пароля не существует) |
+| `ISC_PASSWORD` | пароль | спрашивается с выключенным эхом, когда не задана, а ввод — интерактивный терминал |
 | `FB_ROLE` | `-r` / `--role` | — |
 | `FB_CHARSET` | `--charset` | `UTF8` |
 | `FB_ISOLATION` | `--isolation` | `read-committed` |

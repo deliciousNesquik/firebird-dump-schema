@@ -41,6 +41,17 @@ public class ConfigTests
     }
 
     [Fact]
+    public void The_prompted_password_beats_the_env_and_alone_leaves_it_null()
+    {
+        // The CLI asks only when the environment does not name one, so both being set cannot
+        // happen in a real run; the parameter still wins, being the closer answer to the user.
+        var s = Config.Resolve(Env(("FB_DATABASE", "x"), ("ISC_PASSWORD", "envpw")), password: "typed");
+        Assert.Equal("typed", s.Password);
+        // No answer (a redirected input, say): null, exactly as before the prompt existed.
+        Assert.Null(Config.Resolve(DbX).Password);
+    }
+
+    [Fact]
     public void Missing_database_is_a_config_error()
     {
         var ex = Assert.Throws<ConfigException>(() => Config.Resolve(Env()));

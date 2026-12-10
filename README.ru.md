@@ -41,7 +41,7 @@ fb-dump безопасен по построению:
 - Полный дамп **всё-или-ничего**, если `--allow-partial` не говорит об обратном (код выхода остаётся `3`).
 - Одна и та же база данных дампится в **одни и те же байты, каждый раз**.
 
-Пароль читается только из `ISC_PASSWORD` — он никогда не является параметром командной строки, поэтому не может утечь в историю shell или в списки процессов. Остальные настройки подключения также читают переменные окружения (`FB_DATABASE`, `ISC_USER`, `FB_ROLE`, `FB_CHARSET`, `FB_ISOLATION`); см. [Использование](#использование).
+Пароль берётся из `ISC_PASSWORD`; если она не задана, а ввод — интерактивный терминал, fb-dump спросит пароль с выключенным эхом. Он никогда не является параметром командной строки, поэтому не может утечь в историю shell или в списки процессов, а перенаправленный ввод ведёт себя ровно как раньше. Остальные настройки подключения также читают переменные окружения (`FB_DATABASE`, `ISC_USER`, `FB_ROLE`, `FB_CHARSET`, `FB_ISOLATION`); см. [Использование](#использование).
 
 Каждый релиз содержит `SHA256SUMS.txt` по своим zip-архивам — проверяйте перед распаковкой. Бинарные файлы не подписаны Developer ID и не нотарифицированы (только локальная ad-hoc-подпись); см. [Установка](#установка).
 
@@ -113,7 +113,7 @@ fb-dump -d employee -u SYSDBA --list
 fb-dump -d employee -u SYSDBA --print-layout
 ```
 
-Пароль читается только из `ISC_PASSWORD`. `--database`, `--user` и `--role` также читают переменные окружения `FB_DATABASE`, `ISC_USER` и `FB_ROLE`; `--charset` и `--isolation` также читают `FB_CHARSET` и `FB_ISOLATION`. Кодировки и изоляция задаются явными опциями: `--charset` (по умолчанию `UTF8`), `--fallback-charset` — перечитать коллекцию метаданных через второе подключение, когда основное не смогло её декодировать (унаследованные базы данных со смешанной кодировкой) — и `--isolation` (`read-committed` | `read-consistency` | `snapshot`; все только для чтения и никогда не ждут на блокировке).
+Пароль берётся из `ISC_PASSWORD`; если она не задана, а ввод — интерактивный терминал, fb-dump спросит пароль с выключенным эхом. `--database`, `--user` и `--role` также читают переменные окружения `FB_DATABASE`, `ISC_USER` и `FB_ROLE`; `--charset` и `--isolation` также читают `FB_CHARSET` и `FB_ISOLATION`. Кодировки и изоляция задаются явными опциями: `--charset` (по умолчанию `UTF8`), `--fallback-charset` — перечитать коллекцию метаданных через второе подключение, когда основное не смогло её декодировать (унаследованные базы данных со смешанной кодировкой) — и `--isolation` (`read-committed` | `read-consistency` | `snapshot`; все только для чтения и никогда не ждут на блокировке).
 
 ### CLI
 
@@ -137,7 +137,7 @@ options:
 
 connection:
   -d, --database DSN          database: alias, path or HOST:ALIAS_OR_PATH [env FB_DATABASE]
-  -u, --user USER             user name [env ISC_USER]; the password is read from ISC_PASSWORD only
+  -u, --user USER             user name [env ISC_USER]; the password comes from ISC_PASSWORD, or the echo-off prompt
   -r, --role ROLE             SQL role to connect with [env FB_ROLE]
   --charset CHARSET           connection character set [env FB_CHARSET, default UTF8]
   --isolation LEVEL           transaction isolation for reading the catalog: read-committed |

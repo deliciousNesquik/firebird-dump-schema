@@ -30,7 +30,7 @@ public static class Cli
     /// process-wide <see cref="Log"/> included. Returns the exit code; the entry point hands it to the
     /// process.
     /// </summary>
-    public static ExitCode Run(string[] argv, IReadOnlyDictionary<string, string?> env, TextWriter stdout, TextWriter stderr)
+    public static ExitCode Run(string[] argv, IReadOnlyDictionary<string, string?> env, TextWriter stdout, TextWriter stderr, string? password = null)
     {
         // Diagnostics go where this run is told they go, whatever they were told before — one try per
         // line, never twice at the run's result: a stderr that went away (a closed pipe) costs the
@@ -41,7 +41,7 @@ public static class Cli
         Settings? settings = null;
         try
         {
-            return Decide(argv, env, stdout, resolved => settings = resolved);
+            return Decide(argv, env, stdout, resolved => settings = resolved, password);
         }
         catch (Exception ex) when (ex is UsageException or ConfigException or LayoutException)
         {
@@ -84,7 +84,7 @@ public static class Cli
     // settings is the contract the tests pin: the target before the connection, the report before the
     // open, the read before the dispatch — and the mode last, because it is the first thing that can
     // still say nothing is wrong.
-    private static ExitCode Decide(string[] argv, IReadOnlyDictionary<string, string?> env, TextWriter stdout, Action<Settings> resolved)
+    private static ExitCode Decide(string[] argv, IReadOnlyDictionary<string, string?> env, TextWriter stdout, Action<Settings> resolved, string? password = null)
     {
         // The command line. What cannot be read is thrown, and Run reports it like any other refusal.
         var args = ArgParser.Parse(argv);
@@ -118,8 +118,11 @@ public static class Cli
             return ExitCode.Success;
         }
 
-        // The connection settings: a database must be named, here or in the environment.
-        var settings = Config.Resolve(env, args.Database, args.User, args.Role, args.Charset, args.FallbackCharset, args.Isolation);
+        // The connection settings: a database must be named, here or in the environment. The password
+        // arrives already resolved — <see cref="SecretPrompt.For"/> asked on an interactive terminal
+        // when the environment did not name one — and never through a flag, so it cannot leak through
+        // the command line.
+        var settings = Config.Resolve(env, args.Database, args.User, args.Role, args.Charset, args.FallbackCharset, args.Isolation, password);
         resolved(settings);
 
         // The target of --out, before anything connects: a doomed --out is reported in milliseconds,
@@ -432,7 +435,7 @@ public static class Cli
 
         connection:
           -d, --database DSN          database: alias, path or HOST:ALIAS_OR_PATH [env FB_DATABASE]
-          -u, --user USER             user name [env ISC_USER]; the password is read from ISC_PASSWORD only
+          -u, --user USER             user name [env ISC_USER]; the password comes from ISC_PASSWORD, or the echo-off prompt
           -r, --role ROLE             SQL role to connect with [env FB_ROLE]
           --charset CHARSET           connection character set [env FB_CHARSET, default UTF8]
           --isolation LEVEL           transaction isolation for reading the catalog: read-committed |

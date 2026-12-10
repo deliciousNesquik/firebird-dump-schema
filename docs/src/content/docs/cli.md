@@ -27,7 +27,7 @@ options:
 
 connection:
   -d, --database DSN          database: alias, path or HOST:ALIAS_OR_PATH [env FB_DATABASE]
-  -u, --user USER             user name [env ISC_USER]; the password is read from ISC_PASSWORD only
+  -u, --user USER             user name [env ISC_USER]; the password comes from ISC_PASSWORD, or the echo-off prompt
   -r, --role ROLE             SQL role to connect with [env FB_ROLE]
   --charset CHARSET           connection character set [env FB_CHARSET, default UTF8]
   --isolation LEVEL           transaction isolation for reading the catalog: read-committed |
@@ -205,7 +205,7 @@ prints the effective layout as TOML — the tree's manifest format, and a starti
 
   exit 2.
 
-There is **no password option**. The password is read from `ISC_PASSWORD` only — on the command line it would leak through `ps`.
+There is **no password option**. The password comes from `ISC_PASSWORD`; when it names none and the input is an interactive terminal, fb-dump asks for it with the echo off. On the command line it would leak through `ps`, and a redirected input behaves exactly as before — the engine's own auth refusal says what is wrong.
 
 ### Output
 
@@ -326,7 +326,7 @@ stdout carries data only; every diagnostic is a `[TAG] message` line on stderr �
 | :--- | :--- | :--- |
 | `FB_DATABASE` | `-d` / `--database` | — (required, here or on the flag) |
 | `ISC_USER` | `-u` / `--user` | — (none: without a user the connect step fails — see `-u`) |
-| `ISC_PASSWORD` | the password | — (no password flag exists) |
+| `ISC_PASSWORD` | the password | asked for with the echo off when unset and the input is an interactive terminal |
 | `FB_ROLE` | `-r` / `--role` | — |
 | `FB_CHARSET` | `--charset` | `UTF8` |
 | `FB_ISOLATION` | `--isolation` | `read-committed` |
