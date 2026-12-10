@@ -1,0 +1,34 @@
+name: Feature request
+description: A capability fb-dump lacks — filters, output shapes, workflow integration.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: >
+        What you cannot do today, in terms of your workflow — not the solution
+        you have in mind. "I re-dump 400 tables nightly and must hand-edit the
+        script before applying" is a problem; "add a --do-it flag" is not.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: The solution you would like
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and workarounds
+      description: >
+        What you do instead today — including with git over the dump tree, whose
+        manifest format is designed to make diffs the comparison tool.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and the docs site for this capability.
+          required: true

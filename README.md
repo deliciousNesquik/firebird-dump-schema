@@ -211,7 +211,7 @@ The [Firebird project](https://www.firebirdsql.org/) for the database whose cata
 
 ## Contributing
 
-Issues and pull requests are welcome — [open an issue](https://github.com/deliciousNesquik/firebird-dump-schema/issues) to ask questions or report bugs. For larger changes, please open an issue first to discuss the direction; make sure the solution builds cleanly and all tests pass (`dotnet test`). Before contributing, read the [Code of Conduct](CODE_OF_CONDUCT.md) — no change is accepted if its rules are violated.
+Issues and pull requests are welcome — [open an issue](https://github.com/deliciousNesquik/firebird-dump-schema/issues) to ask questions or report bugs. For larger changes, please open an issue first to discuss the direction; the [contributing guide](CONTRIBUTING.md) spells out the setup, the rules the code obeys and the commit style, and the [security policy](SECURITY.md) explains where vulnerability reports belong. Make sure the solution builds cleanly and all tests pass (`dotnet test`). Before contributing, read the [Code of Conduct](CODE_OF_CONDUCT.md) — no change is accepted if its rules are violated.
 
 ## License
 

@@ -1,0 +1,77 @@
+name: Bug report
+description: Something in fb-dump misbehaves — a crash, wrong SQL, a diff that should not exist.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Thanks for taking the time. The more of the catalog's shape you can show,
+        the faster the fix — identifiers' spellings, character sets and package
+        bodies are the usual suspects.
+  - type: input
+    id: version
+    attributes:
+      label: fb-dump version
+      description: Output of `fb-dump --version`.
+      placeholder: fb-dump 2.0.0
+    validations:
+      required: true
+  - type: input
+    id: firebird
+    attributes:
+      label: Firebird server version and dialect
+      placeholder: 5.0.3, dialect 3
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Where fb-dump ran
+      options:
+        - Linux
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Windows
+        - other / built from source
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command line
+      description: >
+        The exact invocation, redacted. Never paste your ISC_PASSWORD value —
+        the variable's name alone is enough.
+      placeholder: fb-dump -d employee.fdb -u SYSDBA -o schema/
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual
+      description: The wrong output, the error text with its `[TAG]` line, and the exit code.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: >
+        The SQL that creates the object(s) involved, if the bug shows in a dump's
+        content. For an apply failure — the script snippet that was refused and
+        the engine's error.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I redacted credentials and confidential metadata from everything above.
+          required: true
+        - label: I searched existing issues for this report.
+          required: true
