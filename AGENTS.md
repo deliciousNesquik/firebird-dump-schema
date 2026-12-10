@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`firebird-dump-schema` is a native C# CLI (`src/FirebirdDumpSchema`, .NET 10, published with NativeAOT) that reads a live Firebird 3/4/5 catalog and writes the schema as one `.sql` file per object; its command is `fb-dump`. It replaces the Python 1.x tool outright: same command surface, canonical — not byte-compatible — output. The shipped version is 2.0.0, the succession ADR-0002's amended decision names. Decisions live in `docs/adr/`.
+`firebird-dump-schema` is a native C# CLI (`src/FirebirdDumpSchema`, .NET 10, published with NativeAOT) that reads a live Firebird 3/4/5 catalog and writes the schema as one `.sql` file per object; its command and binary are `fb-dump` (`FirebirdDumpSchema` is only the project and namespace name). It replaces the Python 1.x tool outright: same command surface, canonical — not byte-compatible — output. The shipped version is 2.0.0, a succession number: 2.0 replaces 1.x rather than standing beside it (ADR-0002's amended decision). Decisions live in `docs/adr/`; the terms the docs, code and ADRs use are fixed in `GLOSSARY.md`.
 
 ## Commands
 
@@ -10,6 +10,7 @@ dotnet test                                                    # the whole suite
 dotnet test -- --filter-class FirebirdDumpSchema.Tests.RenderTests         # one class; --filter-method and --filter-namespace likewise
 dotnet publish src/FirebirdDumpSchema -r osx-arm64 -p:PublishAot=true      # the native binary for one RID; no diagnostic allowed
 uv run --with pytest pytest tools/parity                                   # the parity harness's suite (the oracle runs as a subprocess, never imported)
+cd docs && npm ci && npm run build                                         # the Astro/Starlight docs site; docs.yml builds and deploys it to GitHub Pages
 ```
 
 A filter that matches nothing exits 8. Run the whole suite before a commit, never a filter alone. The live gate and the differential harness run against the private Firebird server (port 30550): the recipes are `tools/live-check/README.md` and `tools/parity/README.md` — the phase 5 exit gate's recipe (build → suite → AOT publish → harness → the bite proofs) is the parity README's, and its evidence is `tools/parity/phase5-gate-2026-12-03.txt`. The push and everything after it is `docs/release/cutover.md`.
@@ -25,7 +26,18 @@ A filter that matches nothing exits 8. Run the whole suite before a commit, neve
 - **`tests/Fixtures/` holds 1.x manifests and 2.0's self-goldens** (under `goldens/`): the manifests
   are parsing input, never byte fixtures, and carry `-text` in `.gitattributes`, so git never touches
   their bytes; the goldens are the committed dump of the live fixture database — byte fixtures, and
-  any byte that changes in them is a reviewed change, never regenerated in passing.
+  any byte that changes in them is a reviewed change, never regenerated in passing. `.editorconfig`
+  exempts them too — editors must not "fix" their line endings or whitespace.
+- **`InvariantGlobalization=false` is deliberate** (`Directory.Build.props`): fb-dump renders Unicode
+  identifiers, so it needs full ICU — do not switch it to invariant mode; on hosts without libicu the
+  answer is `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` at run time, which changes no bytes.
+- **Pinned dependency bumps are reviewed changes, not routine updates.** `CatalogConnectionFactoryTests`
+  reads FirebirdClient's internal character-set table by its private field name and `LayoutTomlTests`
+  pin Tomlyn 2.11.1's diagnostic wording and positions — a bump that changes either fails the build by
+  design. The csproj's `NoWarn` (IL2104/IL3053/IL3000) exists because FirebirdClient 10.3.4 ships no
+  AOT/trim annotations — re-check the assembly of whatever version a bump lands. The
+  `KnownILCompilerPack` pin (10.0.15) dodges a GHSA in the compiler pack the pinned SDK resolves
+  (NU1903 fails restore under `TreatWarningsAsErrors`); remove it once the SDK resolves a patched pack.
 - **Commits carry no AI mentions** — no `Co-Authored-By`, no "generated with". Conventional commit, subject states what changed (descriptive is fine — "feat: argument parsing and validation" is the house style), body says why.
 
 ## Known restore limits
@@ -60,29 +72,29 @@ The user-facing statement of these limits: `docs/applying-the-script.md`.
   as stored, with a warning.** The engine sets `RDB$VALID_BODY_FLAG` false on
   every header ALTER — it says "altered since the body was written", not
   "body does not match": a `RECREATE PACKAGE BODY` is refused only where the
-  header changed a routine signature or added one (PackageNodes.epp). The
+  header changed a routine signature or added one (cited from the Firebird
+  engine's own source, `PackageNodes.epp` — not a file in this repo). The
   body is dumped with an apply warning naming the package
   (ViewsPackagesTriggers); a NULL flag means no body at all — `DROP PACKAGE
   BODY` nulls the source — so nothing is dumped for it.
 
-## The carried ledger, at phase 5's close
+## Carried items, at phase 5's close
 
 The phase plans (`docs/history/plans/`) carried open items forward; at the
-phase 5 exit gate (2026-12-03) nothing is carried open any more:
+phase 5 exit gate (2026-12-03) all but one are closed:
 
-- ~~**Symlinked-ancestor canonicalization**~~ → closed: the writer resolves the
-  current directory's ancestors before comparing it with the target
-  (`Writer.cs`), pinned by `WriterTests.The_directory_under_a_symlinked_ancestor_holding_the_current_directory_is_rebuilt_in_place`
-  — the `/tmp` → `/private/tmp` alias case.
-- ~~**Windows cwd cases live; Firebird 3/4 catalog forms**~~ → closed: `ci.yml`'s
-  3-OS matrix is configured to run the whole suite on real Windows on every
-  push — the first push is its first run — and the Firebird 3 shapes are the
-  `*Firebird3` queries (`Catalog/Queries.cs`), pinned by `QueriesTests` and
+- Closed — symlinked-ancestor canonicalization: the writer resolves the current
+  directory's ancestors before comparing it with the target (`Writer.cs`),
+  pinned by `WriterTests.The_directory_under_a_symlinked_ancestor_holding_the_current_directory_is_rebuilt_in_place`
+  (the `/tmp` → `/private/tmp` alias case).
+- Closed — Windows coverage and the Firebird 3 catalog shapes: `ci.yml` runs the
+  whole suite on real Windows on every push, and the Firebird 3 query shapes are
+  the `*Firebird3` constants (`Catalog/Queries.cs`), pinned by `QueriesTests` and
   `CatalogReaderTests`.
-- **The strict-decode seed gap stays soak/future work** — no SQL on 5.0.3 writes
-  metadata bytes that are not text in the connection's character set
-  (tools/live-check/phase2-live-facts.md, finding 6): the gap cannot be produced
-  by any SQL seed on 5.0.3, and its live proof requires an older-engine or
-  binary-written database (the parity fixture cannot carry it either —
-  tools/parity/README.md, "What the fixture cannot cover"). Real-schema soak
-  with a meta-mcp cross-check is the future work that would meet it.
+- **Still open, soak/future work — the strict-decode seed gap**: no SQL on 5.0.3
+  writes metadata bytes that are not text in the connection's character set
+  (`tools/live-check/phase2-live-facts.md`, finding 6), so the gap cannot be
+  produced by any seed, and its live proof needs an older-engine or
+  binary-written database — the parity fixture cannot carry it either
+  (`tools/parity/README.md`, "What the fixture cannot cover"). A real-schema
+  soak with a meta-mcp cross-check is the work that would meet it.
