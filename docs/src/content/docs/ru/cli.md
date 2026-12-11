@@ -10,7 +10,7 @@ description: Каждый режим и флаг fb-dump — значения п
 `fb-dump --help` (или `-h`) печатает этот текст в stdout и завершается с кодом 0:
 
 ```text
-usage: fb-dump [-h] [--version] [-q | -v] [-d DSN] [-u USER] [-r ROLE] [--charset CHARSET]
+usage: fb-dump [-h] [--version] [-q | -v] [--config PATH] [-d DSN] [-u USER] [-r ROLE] [--charset CHARSET]
                [--isolation LEVEL] [--fallback-charset CHARSET] [-o DIR] [--layout PRESET|FILE]
                [--print-layout] [--allow-partial] [--force] [--type TYPE] [--include PATTERN]
                [--exclude PATTERN] [--list] [NAME ...]
@@ -27,7 +27,13 @@ options:
   -v, --verbose               debug output
 
 connection:
-  -d, --database DSN          database: alias, path or HOST:ALIAS_OR_PATH [env FB_DATABASE]
+  --config PATH               the per-project config file (fb-dump.toml): connection
+                              defaults for the run — database, user, role, charset,
+                              isolation, fallback-charset, layout; found walking up
+                              from the current directory when the flag is not given;
+                              the password has no key there (ISC_PASSWORD, or the
+                              prompt)
+          database: alias, path or HOST:ALIAS_OR_PATH [env FB_DATABASE]
   -u, --user USER             user name [env ISC_USER]; the password comes from ISC_PASSWORD, or the echo-off prompt
   -r, --role ROLE             SQL role to connect with [env FB_ROLE]
   --charset CHARSET           connection character set [env FB_CHARSET, default UTF8]
@@ -260,6 +266,18 @@ fb-dump --print-layout
   ```
 
   код выхода 2.
+- **`--config PATH`** — конфиг-файл проекта, `fb-dump.toml`: настройки подключения — `database`, `user`, `role`, `charset`, `isolation`, `fallback-charset`, `layout`. Без флага файл ищется подъёмом от текущего каталога; с флагом указанный файл обязан существовать. Командная строка сильнее окружения, окружение сильнее файла. Ключа для пароля в файле нет — файл, предназначенный для git, не может его нести, — а неизвестный ключ, нестроковое значение или ключ `password` — отказ, никакой догадки. Относительный `layout` разрешается от каталога самого конфиг-файла:
+
+  ```toml
+  # fb-dump.toml — коммитится рядом с деревом схемы
+  database  = "localhost/3050:employee"
+  user      = "SYSDBA"
+  isloation = "snapshot"
+  ```
+
+  ```text
+  [ERROR] fb-dump.toml: unknown keys: "isloation"
+  ```
 - **`--include PATTERN` / `--exclude PATTERN`** — сужают полный дамп до выборки объектов, повторяемы с обеих сторон. Паттерн — shell-glob по всему имени объекта: `*` — любая последовательность символов, `?` — один, `[a-z]` и `[!a-z]` — один внутри или вне набора, `[*]` — буквальная звёздочка; регистр сворачивается, как у NAME (`pay*` находит `PAYROLL`), а паттерн с префиксом `table/PAY*` бьёт только по таблицам. Exclude всегда сильнее include; `--include` без `--exclude` — белый список, `--exclude` без include — чёрный список по всему, а вместе exclude вырезает из include. Паттерн, не совпавший ни с чем, получает `[WARNING] … matched no object`; выборка, не оставившая ничего на базе с объектами, — `[ERROR] nothing to write …` и код 3. Фильтры идут с `--type` и с `--list` — список является пробным прогоном дампа той же команды — но не с именами объектов:
 
   ```text
@@ -288,6 +306,7 @@ fb-dump --print-layout
 | `FIRST --quiet NAME` (имя за отрезком имён) | `[ERROR] unrecognized arguments: "NAME"` |
 | `--type bogus` | `[ERROR] unknown type "bogus"; choose from …` |
 | `--isolation bogus` | `[ERROR] unknown isolation "bogus"; choose from read-committed, read-consistency, snapshot` |
+| `--config missing.toml` (именованный конфиг-файл должен существовать) | `[ERROR] the config file missing.toml does not exist` |
 
 Правила комбинирования (проверяются до всякого действия, включая `--print-layout`):
 
@@ -295,7 +314,8 @@ fb-dump --print-layout
 | :--- | :--- |
 | `--list NAME` | `[ERROR] --list cannot be combined with object names` |
 | `--list -o DIR` | `[ERROR] --list prints to stdout; --out makes no sense with it` |
-| `--type table` (нет имён, нет `--list`) | `[ERROR] --type needs object names or --list` |
+| `--type table` (нет имён, нет `--list`) | дамп сужается до таблиц — этот отказ исчез |
+| `--include A NAME` (фильтры вместе с именами) | `[ERROR] --include/--exclude cannot be combined with object names` |
 | `--allow-partial` с именами или `--list` | `[ERROR] --allow-partial applies to the full dump only` |
 | `--force` без `--out` | `[ERROR] --force applies to --out only` |
 

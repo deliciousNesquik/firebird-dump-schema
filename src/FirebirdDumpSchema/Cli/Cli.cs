@@ -108,8 +108,17 @@ public static class Cli
         // How much is reported from here on.
         Log.SetLevel(args.Quiet ? Level.Quiet : args.Verbose ? Level.Verbose : Level.Normal);
 
-        // The layout, read before anything else needs it.
-        var layout = ChooseLayout(args);
+        // The project's config file: the command line's --config names it when there is one, and the
+        // walk up from the current directory finds it when there is not. It is read before the layout
+        // — the file's layout is the layout's source too — and its values fill the gaps the flags and
+        // the environment leave.
+        var config = args.ConfigPath is { } named ? ConfigFile.Load(named) : null;
+        var located = config is null ? ConfigFile.Locate() : null;
+        var file = config ?? (located is { } found ? ConfigFile.Load(found) : null);
+
+        // The layout, read before anything else needs it: the flag names one, the file names one, the
+        // default is the preset.
+        var layout = ChooseLayout(args, file);
 
         // --print-layout asks for the layout and nothing else: no connection is resolved.
         if (args.PrintLayout)
@@ -122,7 +131,7 @@ public static class Cli
         // arrives already resolved — <see cref="SecretPrompt.For"/> asked on an interactive terminal
         // when the environment did not name one — and never through a flag, so it cannot leak through
         // the command line.
-        var settings = Config.Resolve(env, args.Database, args.User, args.Role, args.Charset, args.FallbackCharset, args.Isolation, password);
+        var settings = Config.Resolve(env, args.Database, args.User, args.Role, args.Charset, args.FallbackCharset, args.Isolation, password, file);
         resolved(settings);
 
         // The patterns, compiled before anything connects: a typo in a glob is a usage error, not a
@@ -353,9 +362,9 @@ public static class Cli
     // --layout that cannot be read is refused whatever else is given. A targeted export into a tree
     // whose manifest records a layout uses that one, and an explicit --layout has to be it: a refresh
     // does not re-lay-out the tree. Anything else takes the default preset.
-    private static Layout ChooseLayout(Args args)
+    private static Layout ChooseLayout(Args args, FileConfig? file)
     {
-        var requested = args.Layout is null ? null : LayoutLoader.Load(args.Layout);
+        var requested = (args.Layout ?? file?.Layout) is { } spec ? LayoutLoader.Load(spec) : null;
         if (args.Names.Count > 0 && args.OutDir is not null && LayoutLoader.LoadManifest(args.OutDir) is { } recorded)
         {
             if (requested is not null && requested != recorded)
@@ -445,10 +454,10 @@ public static class Cli
     }
 
     const string UsageText = """
-        usage: fb-dump [-h] [--version] [-q | -v] [-d DSN] [-u USER] [-r ROLE] [--charset CHARSET]
-                       [--isolation LEVEL] [--fallback-charset CHARSET] [-o DIR] [--layout PRESET|FILE]
-                       [--print-layout] [--allow-partial] [--force] [--type TYPE] [--include PATTERN]
-                       [--exclude PATTERN] [--list] [NAME ...]
+        usage: fb-dump [-h] [--version] [-q | -v] [--config PATH] [-d DSN] [-u USER] [-r ROLE]
+                       [--charset CHARSET] [--isolation LEVEL] [--fallback-charset CHARSET] [-o DIR]
+                       [--layout PRESET|FILE] [--print-layout] [--allow-partial] [--force]
+                       [--type TYPE] [--include PATTERN] [--exclude PATTERN] [--list] [NAME ...]
 
         Dump a Firebird database schema as one .sql file per object.
 
@@ -462,6 +471,11 @@ public static class Cli
           -v, --verbose               debug output
 
         connection:
+          --config PATH               the per-project config file (fb-dump.toml): connection defaults
+                                      for the run — database, user, role, charset, isolation,
+                                      fallback-charset, layout; found walking up from the current
+                                      directory when the flag is not given; the password has no key
+                                      there (ISC_PASSWORD, or the prompt)
           -d, --database DSN          database: alias, path or HOST:ALIAS_OR_PATH [env FB_DATABASE]
           -u, --user USER             user name [env ISC_USER]; the password comes from ISC_PASSWORD, or the echo-off prompt
           -r, --role ROLE             SQL role to connect with [env FB_ROLE]

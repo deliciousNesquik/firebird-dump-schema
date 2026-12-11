@@ -120,7 +120,7 @@ fb-dump -d employee -u SYSDBA --print-layout
 Набор команд — дословно из `fb-dump --help`:
 
 ```text
-usage: fb-dump [-h] [--version] [-q | -v] [-d DSN] [-u USER] [-r ROLE] [--charset CHARSET]
+usage: fb-dump [-h] [--version] [-q | -v] [--config PATH] [-d DSN] [-u USER] [-r ROLE] [--charset CHARSET]
                [--isolation LEVEL] [--fallback-charset CHARSET] [-o DIR] [--layout PRESET|FILE]
                [--print-layout] [--allow-partial] [--force] [--type TYPE] [--include PATTERN]
                [--exclude PATTERN] [--list] [NAME ...]
@@ -137,7 +137,13 @@ options:
   -v, --verbose               debug output
 
 connection:
-  -d, --database DSN          database: alias, path or HOST:ALIAS_OR_PATH [env FB_DATABASE]
+  --config PATH               the per-project config file (fb-dump.toml): connection
+                              defaults for the run — database, user, role, charset,
+                              isolation, fallback-charset, layout; found walking up
+                              from the current directory when the flag is not given;
+                              the password has no key there (ISC_PASSWORD, or the
+                              prompt)
+          database: alias, path or HOST:ALIAS_OR_PATH [env FB_DATABASE]
   -u, --user USER             user name [env ISC_USER]; the password comes from ISC_PASSWORD, or the echo-off prompt
   -r, --role ROLE             SQL role to connect with [env FB_ROLE]
   --charset CHARSET           connection character set [env FB_CHARSET, default UTF8]
@@ -177,6 +183,15 @@ selection:
 
 Without --out the SQL is printed to stdout. Diagnostics always go to stderr.
 Exit codes: 0 success, 1 infrastructure failure, 2 usage error, 3 incomplete result.
+```
+
+Проект может нести свои настройки подключения в конфиг-файле `fb-dump.toml` — `database`, `user`, `role`, `charset`, `isolation`, `fallback-charset`, `layout` — который находится подъёмом от текущего каталога или задаётся через `--config`. Командная строка сильнее окружения, окружение сильнее файла; ключа для пароля в файле нет (файл, предназначенный для git, не должен его хранить), поэтому пароль остаётся в `ISC_PASSWORD` или в промпте.
+
+```toml
+# fb-dump.toml — коммитится рядом с деревом схемы
+database  = "localhost/3050:employee"
+user      = "SYSDBA"
+isolation = "snapshot"
 ```
 
 Выборка сужает полный дамп: `--include`/`--exclude` — glob-паттерны по именам объектов без учёта регистра, с `*`, `?` и классами `[a-z]`/`[!a-z]`, повторяемые с обеих сторон; exclude сильнее include, а префикс `тип/ПАТТЕРН` ограничивает паттерн одним типом. `--list` — пробный прогон: он печатает ровно то, что дампировала бы та же команда. Выборка, не оставившая ни одного объекта на базе с объектами, ничего не пишет и выходит с кодом 3 — фильтры дают представление схемы, а не готовый к применению скрипт.

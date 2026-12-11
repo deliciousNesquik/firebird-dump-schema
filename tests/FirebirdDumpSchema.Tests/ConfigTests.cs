@@ -52,6 +52,21 @@ public class ConfigTests
     }
 
     [Fact]
+    public void The_config_file_fills_the_gaps_the_flags_and_env_leave()
+    {
+        // The chain is the flag, the environment, the file, the default: the file's database fills
+        // where the environment is silent, the environment's user beats the file's, the flag beats both.
+        var file = new FileConfig(Database: "filedb", User: "FILEU", Role: "FILER", Charset: null,
+            FallbackCharset: null, Isolation: "snapshot", Layout: null);
+        var s = Config.Resolve(Env(("FB_DATABASE", "envdb"), ("ISC_USER", "ENVU")), user: "FLAGU", file: file);
+        Assert.Equal(("envdb", "FLAGU", "FILER", "snapshot"),
+            (s.Database, s.User, s.Role, s.Isolation));
+
+        var silent = Config.Resolve(Env(("ISC_USER", "ENVU")), file: file);
+        Assert.Equal(("filedb", "ENVU"), (silent.Database, silent.User));
+    }
+
+    [Fact]
     public void Missing_database_is_a_config_error()
     {
         var ex = Assert.Throws<ConfigException>(() => Config.Resolve(Env()));

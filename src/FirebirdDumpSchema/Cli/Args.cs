@@ -14,6 +14,7 @@ namespace FirebirdDumpSchema;
 /// A second character set to re-read a collection that does not decode as <paramref name="Charset"/>, or null.
 /// </param>
 /// <param name="Isolation">One of the offered isolation levels, as given.</param>
+/// <param name="ConfigPath">The config file named by <c>--config</c>, or null: the file is then the project's own, found walking up from the current directory — or there is none.</param>
 /// <param name="OutDir">The directory the tree is written to; null sends the script to stdout.</param>
 /// <param name="Layout">A preset name or a path to a TOML layout file.</param>
 /// <param name="PrintLayout">Print the effective layout as TOML instead of dumping.</param>
@@ -34,6 +35,7 @@ public sealed record Args(
     string? Charset,
     string? FallbackCharset,
     string? Isolation,
+    string? ConfigPath,
     string? OutDir,
     string? Layout,
     bool PrintLayout,

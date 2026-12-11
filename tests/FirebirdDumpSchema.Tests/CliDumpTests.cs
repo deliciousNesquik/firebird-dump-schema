@@ -1126,4 +1126,50 @@ public class CliDumpTests : IDisposable
         Assert.Equal(ExitCode.Success, r.Code);
         Assert.DoesNotContain("[WARNING]", r.Err);
     }
+
+    // ---- the project's config file ----
+
+    [Fact]
+    public void A_config_file_supplies_the_database_and_the_list_stays_the_dry_run()
+    {
+        using var dir = new TempDirectory();
+        var config = dir.Write("fb-dump.toml", "database = \"DSN\"\n");
+
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var code = Cli.Run(["--config", config, "--list"], NoEnv, stdout, stderr);
+
+        Assert.Equal(ExitCode.Success, code);
+        Assert.Contains("table\tT", stdout.ToString());
+        Assert.Contains("procedure\tP", stdout.ToString());
+        Assert.Equal(Connecting + Reading, stderr.ToString());
+    }
+
+    [Fact]
+    public void The_config_file_s_password_key_is_refused_with_a_pointer_to_the_environment()
+    {
+        using var dir = new TempDirectory();
+        var config = dir.Write("fb-dump.toml", "password = \"oops\"\n");
+
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var code = Cli.Run(["--config", config], NoEnv, stdout, stderr);
+
+        Assert.Equal(ExitCode.Usage, code);
+        Assert.Equal("", stdout.ToString());
+        Assert.Equal("[ERROR] " + config + ": the password has no config key — it cannot live in a file "
+            + "that is meant to be committed; set ISC_PASSWORD, or answer the prompt\n", stderr.ToString());
+    }
+
+    [Fact]
+    public void An_explicit_config_that_does_not_exist_is_refused_by_its_path()
+    {
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var code = Cli.Run(["--config", "/nowhere/fb-dump.toml", "-d", "DSN"], NoEnv, stdout, stderr);
+
+        Assert.Equal(ExitCode.Usage, code);
+        Assert.Contains("/nowhere/fb-dump.toml", stderr.ToString());
+        Assert.Contains("does not exist", stderr.ToString());
+    }
 }

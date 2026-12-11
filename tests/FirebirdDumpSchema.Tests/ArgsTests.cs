@@ -94,6 +94,9 @@ public class ArgsTests
     [InlineData(new[] { "--list", "--type", "table" }, "type=table list")]
     [InlineData(new[] { "--include", "A*", "--include", "B?", "--exclude", "C*" }, "include=[A*, B?] exclude=[C*]")]
     [InlineData(new[] { "--include=A", "--exclude=B" }, "include=[A] exclude=[B]")] // --include=-x* works too
+    [InlineData(new[] { "--config", "proj.toml", "--list" }, "config=proj.toml list")]
+    [InlineData(new[] { "--config=proj.toml", "-d", "DSN" }, "database=DSN config=proj.toml")]
+    [InlineData(new[] { "--config=" }, "")] // an empty value is no value, as everywhere
     public void Every_option_is_read(string[] argv, string expected) =>
         Assert.Equal(expected, Describe(ArgParser.Parse(argv)));
 
@@ -211,7 +214,7 @@ public class ArgsTests
     [InlineData(new[] { "-o" }, "--out expects a value")]
     [InlineData(new[] { "-o", "-x" }, "--out expects a value")]
     [InlineData(new[] { "--layout", "-x" }, "--layout expects a value")]
-    [InlineData(new[] { "--c" }, "--charset expects a value")]
+    [InlineData(new[] { "--c" }, "ambiguous option \"--c\" could match --charset, --config")]
     [InlineData(new[] { "--i" }, "ambiguous option \"--i\" could match --isolation, --include")]
     [InlineData(new[] { "--r" }, "--role expects a value")] // a long option that has a short form too
     [InlineData(new[] { "-qd" }, "--database expects a value")]
@@ -413,6 +416,7 @@ public class ArgsTests
             Given("charset", a.Charset),
             Given("fallback-charset", a.FallbackCharset),
             Given("isolation", a.Isolation),
+            Given("config", a.ConfigPath),
             Given("out", a.OutDir),
             Given("layout", a.Layout),
             a.PrintLayout ? "print-layout" : null,

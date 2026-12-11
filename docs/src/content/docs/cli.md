@@ -10,7 +10,7 @@ description: Every fb-dump mode and flag — defaults, exact refusal texts, exit
 `fb-dump --help` (or `-h`) prints this text on stdout and exits 0:
 
 ```text
-usage: fb-dump [-h] [--version] [-q | -v] [-d DSN] [-u USER] [-r ROLE] [--charset CHARSET]
+usage: fb-dump [-h] [--version] [-q | -v] [--config PATH] [-d DSN] [-u USER] [-r ROLE] [--charset CHARSET]
                [--isolation LEVEL] [--fallback-charset CHARSET] [-o DIR] [--layout PRESET|FILE]
                [--print-layout] [--allow-partial] [--force] [--type TYPE] [--include PATTERN]
                [--exclude PATTERN] [--list] [NAME ...]
@@ -27,7 +27,13 @@ options:
   -v, --verbose               debug output
 
 connection:
-  -d, --database DSN          database: alias, path or HOST:ALIAS_OR_PATH [env FB_DATABASE]
+  --config PATH               the per-project config file (fb-dump.toml): connection
+                              defaults for the run — database, user, role, charset,
+                              isolation, fallback-charset, layout; found walking up
+                              from the current directory when the flag is not given;
+                              the password has no key there (ISC_PASSWORD, or the
+                              prompt)
+          database: alias, path or HOST:ALIAS_OR_PATH [env FB_DATABASE]
   -u, --user USER             user name [env ISC_USER]; the password comes from ISC_PASSWORD, or the echo-off prompt
   -r, --role ROLE             SQL role to connect with [env FB_ROLE]
   --charset CHARSET           connection character set [env FB_CHARSET, default UTF8]
@@ -260,6 +266,18 @@ There is **no password option**. The password comes from `ISC_PASSWORD`; when it
   ```
 
   exit 2.
+- **`--config PATH`** — the per-project config file, `fb-dump.toml`: connection defaults — `database`, `user`, `role`, `charset`, `isolation`, `fallback-charset`, `layout`. Without the flag the file is found walking up from the current directory; with it, the named file must exist. The command line beats the environment, the environment beats the file. The password has no key in the file — a file meant to be committed cannot carry one — and an unknown key, a non-string value or the `password` key is a refusal, never a guess. A relative `layout` resolves against the config file's own directory:
+
+  ```toml
+  # fb-dump.toml — committed next to the schema tree
+  database  = "localhost/3050:employee"
+  user      = "SYSDBA"
+  isloation = "snapshot"
+  ```
+
+  ```text
+  [ERROR] fb-dump.toml: unknown keys: "isloation"
+  ```
 - **`--include PATTERN` / `--exclude PATTERN`** — narrow the full dump to a selection of its objects, repeatable on either side. A pattern is a shell glob over the whole object name: `*` is any run of characters, `?` one, `[a-z]` and `[!a-z]` one inside or outside the set, `[*]` a literal star; matching folds the case the way NAMEs fold (`pay*` hits `PAYROLL`), and a pattern scoped `table/PAY*` hits the tables only. Exclude always wins over include; `--include` alone is an allow-list, `--exclude` alone a deny-list, and together the excludes carve the includes down. A pattern that matches nothing earns `[WARNING] … matched no object`; a selection that keeps nothing on a database that has objects is `[ERROR] nothing to write …` and exit 3. The filters go with `--type` and with `--list` — the listing is the dry run of the same command line's dump — but not with object names:
 
   ```text
@@ -288,6 +306,7 @@ A refusal is one `[ERROR] message` line on stderr (one per run — the first rul
 | `FIRST --quiet NAME` (a name past the stretch of names) | `[ERROR] unrecognized arguments: "NAME"` |
 | `--type bogus` | `[ERROR] unknown type "bogus"; choose from …` |
 | `--isolation bogus` | `[ERROR] unknown isolation "bogus"; choose from read-committed, read-consistency, snapshot` |
+| `--config missing.toml` (a named config file must exist) | `[ERROR] the config file missing.toml does not exist` |
 
 The rules of combination (checked before anything is done, `--print-layout` included):
 
@@ -295,7 +314,8 @@ The rules of combination (checked before anything is done, `--print-layout` incl
 | :--- | :--- |
 | `--list NAME` | `[ERROR] --list cannot be combined with object names` |
 | `--list -o DIR` | `[ERROR] --list prints to stdout; --out makes no sense with it` |
-| `--type table` (no names, no `--list`) | `[ERROR] --type needs object names or --list` |
+| `--type table` (no names, no `--list`) | the dump narrows itself to tables — this refusal is gone |
+| `--include A NAME` (filters and names together) | `[ERROR] --include/--exclude cannot be combined with object names` |
 | `--allow-partial` with names or `--list` | `[ERROR] --allow-partial applies to the full dump only` |
 | `--force` without `--out` | `[ERROR] --force applies to --out only` |
 

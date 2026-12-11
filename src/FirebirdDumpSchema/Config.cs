@@ -71,29 +71,34 @@ public static class Config
         string? charset = null,
         string? fallbackCharset = null,
         string? isolation = null,
-        string? password = null)
+        string? password = null,
+        FileConfig? file = null)
     {
-        var db = FirstSet(database, Get(env, EnvDatabase)) ?? "";
+        // The chain is the flag, the environment, the config file, the default — every key the same
+        // way. The password is not in the chain: it is the environment's and the prompt's alone, and
+        // the config file refuses to carry one.
+        var db = FirstSet(FirstSet(database, Get(env, EnvDatabase)), file?.Database) ?? "";
         if (string.IsNullOrWhiteSpace(db))
         {
             throw new ConfigException($"no database given: use --database or set {EnvDatabase}");
         }
-        var cs = NormalizeCharset(FirstSet(charset, Get(env, EnvCharset), DefaultCharset));
-        var fb = string.IsNullOrEmpty(fallbackCharset) ? null : NormalizeCharset(fallbackCharset);
+        var cs = NormalizeCharset(FirstSet(FirstSet(charset, Get(env, EnvCharset)), file?.Charset, DefaultCharset));
+        var fbFlag = FirstSet(fallbackCharset, file?.FallbackCharset);
+        var fb = string.IsNullOrEmpty(fbFlag) ? null : NormalizeCharset(fbFlag);
         if (fb is not null && fb == cs)
         {
             throw new ConfigException("--fallback-charset must differ from --charset");
         }
-        var iso = FirstSet(isolation, Get(env, EnvIsolation), DefaultIsolation).Trim().ToLowerInvariant();
+        var iso = FirstSet(FirstSet(isolation, Get(env, EnvIsolation)), file?.Isolation, DefaultIsolation).Trim().ToLowerInvariant();
         if (!Isolations.Contains(iso))
         {
             throw new ConfigException($"unknown isolation {Layout.Quote(iso)}; choose from {string.Join(", ", Isolations)}");
         }
         return new Settings(
             Database: db.Trim(),
-            User: FirstSet(FirstSet(user, Get(env, EnvUser)), null),
+            User: FirstSet(FirstSet(user, Get(env, EnvUser)), file?.User),
             Password: FirstSet(FirstSet(password, Get(env, EnvPassword)), null),
-            Role: FirstSet(FirstSet(role, Get(env, EnvRole)), null),
+            Role: FirstSet(FirstSet(role, Get(env, EnvRole)), file?.Role),
             Charset: cs,
             FallbackCharset: fb,
             Isolation: iso);

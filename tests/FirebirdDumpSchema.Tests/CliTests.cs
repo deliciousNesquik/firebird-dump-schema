@@ -54,7 +54,7 @@ public class CliTests : IDisposable
         { "database", "d" }, { "user", "u" }, { "role", "r" }, { "charset", null },
         { "isolation", null }, { "fallback-charset", null }, { "out", "o" }, { "layout", null },
         { "print-layout", null }, { "allow-partial", null }, { "force", null }, { "type", null },
-        { "include", null }, { "exclude", null }, { "list", null },
+        { "config", null }, { "include", null }, { "exclude", null }, { "list", null },
     };
 
     [Theory]

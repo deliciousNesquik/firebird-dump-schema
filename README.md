@@ -120,7 +120,7 @@ The password comes from `ISC_PASSWORD`; when it names none and the input is an i
 The command surface, verbatim from `fb-dump --help`:
 
 ```text
-usage: fb-dump [-h] [--version] [-q | -v] [-d DSN] [-u USER] [-r ROLE] [--charset CHARSET]
+usage: fb-dump [-h] [--version] [-q | -v] [--config PATH] [-d DSN] [-u USER] [-r ROLE] [--charset CHARSET]
                [--isolation LEVEL] [--fallback-charset CHARSET] [-o DIR] [--layout PRESET|FILE]
                [--print-layout] [--allow-partial] [--force] [--type TYPE] [--include PATTERN]
                [--exclude PATTERN] [--list] [NAME ...]
@@ -137,7 +137,13 @@ options:
   -v, --verbose               debug output
 
 connection:
-  -d, --database DSN          database: alias, path or HOST:ALIAS_OR_PATH [env FB_DATABASE]
+  --config PATH               the per-project config file (fb-dump.toml): connection
+                              defaults for the run — database, user, role, charset,
+                              isolation, fallback-charset, layout; found walking up
+                              from the current directory when the flag is not given;
+                              the password has no key there (ISC_PASSWORD, or the
+                              prompt)
+          database: alias, path or HOST:ALIAS_OR_PATH [env FB_DATABASE]
   -u, --user USER             user name [env ISC_USER]; the password comes from ISC_PASSWORD, or the echo-off prompt
   -r, --role ROLE             SQL role to connect with [env FB_ROLE]
   --charset CHARSET           connection character set [env FB_CHARSET, default UTF8]
@@ -177,6 +183,15 @@ selection:
 
 Without --out the SQL is printed to stdout. Diagnostics always go to stderr.
 Exit codes: 0 success, 1 infrastructure failure, 2 usage error, 3 incomplete result.
+```
+
+A project can carry its connection defaults in a `fb-dump.toml` config file — `database`, `user`, `role`, `charset`, `isolation`, `fallback-charset`, `layout` — found walking up from the current directory, or named with `--config`. The command line beats the environment, the environment beats the file; the file carries no password key (a file meant for git cannot hold one), so the password stays in `ISC_PASSWORD` or the prompt.
+
+```toml
+# fb-dump.toml — committed next to the schema tree
+database  = "localhost/3050:employee"
+user      = "SYSDBA"
+isolation = "snapshot"
 ```
 
 Selection narrows a full dump: `--include`/`--exclude` patterns — shell globs over object names, case-insensitive, with `*`, `?` and `[a-z]`/`[!a-z]` classes, repeatable on either side — where exclude wins over include and a `type/PATTERN` prefix scopes a pattern to one type. `--list` is the dry run: it lists exactly what the same command line would dump. A selection that keeps nothing on a database that has objects writes nothing and exits 3 — the filters are a view of the schema, not an apply-ready script.

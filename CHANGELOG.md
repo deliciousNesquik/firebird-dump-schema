@@ -15,6 +15,11 @@ preserved at the v2.0.0 tag; see the
 
 ### Added
 
+- The per-project config file, `fb-dump.toml`: connection defaults (`database`, `user`, `role`,
+  `charset`, `isolation`, `fallback-charset`, `layout`) found walking up from the current directory
+  or named by `--config`. The command line beats the environment beats the file; the password has no
+  key there — a file meant to be committed cannot carry one — and unknown keys or non-string values
+  are refusals, never guesses (ADR-0006).
 - The release carries five RIDs: `osx-x64` (cross-compiled on the arm64 macOS runner) and
   `linux-arm64` (the free arm64 ubuntu runner) join the three, from this release's assets onward.
   The Homebrew formula and the winget manifests are prepared in `packaging/` — the tap repository
@@ -50,7 +55,9 @@ preserved at the v2.0.0 tag; see the
 - `--type TYPE` given alone — without names — now dumps just that category; it
   used to be a usage error, while `--list --type TYPE` already worked this way.
   The two-letter abbreviation `--i` became ambiguous (`--include`/`--isolation`)
-  and is refused: spell `--iso` or `--in` (ADR-0004).
+  and is refused: spell `--iso` or `--in` (ADR-0004). The one-letter `--c`
+  followed it when `--config` arrived: ambiguous with `--charset`, refused —
+  spell `--ch` or `--co` (ADR-0006).
 
 ### Fixed
 

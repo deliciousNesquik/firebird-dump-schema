@@ -45,6 +45,7 @@ public static class ArgParser
         new(Opt.Role, "--role", 'r', true),
         new(Opt.Charset, "--charset", null, true),
         new(Opt.Isolation, "--isolation", null, true, ("isolation", Config.Isolations)),
+        new(Opt.ConfigPath, "--config", null, true),
         new(Opt.FallbackCharset, "--fallback-charset", null, true),
         new(Opt.Out, "--out", 'o', true),
         new(Opt.Layout, "--layout", null, true),
@@ -67,7 +68,7 @@ public static class ArgParser
     // What --help and --version leave: the command line ends there, and nothing else of it is read.
     private static readonly Args Nothing = new(
         Database: null, User: null, Role: null, Charset: null, FallbackCharset: null, Isolation: null,
-        OutDir: null, Layout: null,
+        ConfigPath: null, OutDir: null, Layout: null,
         PrintLayout: false, AllowPartial: false, Force: false, Type: null, Include: [], Exclude: [],
         List: false, Quiet: false, Verbose: false,
         Names: []);
@@ -182,6 +183,7 @@ public static class ArgParser
             Charset: Value(Opt.Charset),
             FallbackCharset: Value(Opt.FallbackCharset),
             Isolation: Value(Opt.Isolation),
+            ConfigPath: Value(Opt.ConfigPath),
             OutDir: Value(Opt.Out),
             Layout: Value(Opt.Layout),
             PrintLayout: on.Contains(Opt.PrintLayout),
@@ -386,6 +388,7 @@ public static class ArgParser
         Charset,
         Isolation,
         FallbackCharset,
+        ConfigPath,
         Out,
         Layout,
         PrintLayout,
