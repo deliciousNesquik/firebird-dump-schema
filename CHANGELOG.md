@@ -15,6 +15,10 @@ preserved at the v2.0.0 tag; see the
 
 ### Added
 
+- The release carries five RIDs: `osx-x64` (cross-compiled on the arm64 macOS runner) and
+  `linux-arm64` (the free arm64 ubuntu runner) join the three, from this release's assets onward.
+  The Homebrew formula and the winget manifests are prepared in `packaging/` — the tap repository
+  and the winget-pkgs pull request are the publish steps.
 - The computed columns' apply order: fb-dump reads the engine's own `RDB$DEPENDENCIES` rows and
   orders the tables so a computed read stands behind its read table — the name order wherever
   nothing forces a move. What no order can take (the read partner outside the dump or a view; a

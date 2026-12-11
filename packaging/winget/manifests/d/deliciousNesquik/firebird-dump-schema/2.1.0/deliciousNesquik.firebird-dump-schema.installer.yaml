@@ -1,0 +1,13 @@
+PackageIdentifier: deliciousNesquik.firebird-dump-schema
+PackageVersion: 2.1.0
+Installers:
+- Architecture: x64
+  InstallerType: zip
+  NestedInstallerType: portable
+  NestedInstallerFiles:
+  - RelativeFilePath: fb-dump.exe
+    PortableCommandAlias: fb-dump
+  InstallerUrl: https://github.com/deliciousNesquik/firebird-dump-schema/releases/download/v2.1.0/fb-dump-2.1.0-win-x64.zip
+  InstallerSha256: faf668ca46cc63357e0aef5a37dae58f6a851ff7edaf9971ed8ad19ab59690e6
+ManifestType: installer
+ManifestVersion: 1.9.0

@@ -25,7 +25,11 @@
 # --version, 2026-12-03; the arm64 container refuses at the link step, its aarch64 ld has no
 # elf_x86_64 emulation); win-x64 is CI-only until the first real tag — no local Windows exists, and
 # this workflow is both the risk and its mitigation, the same as ci.yml's matrix proves the publish
-# on every push.
+# on every push. The two RIDs added in 2026-12-11's packaging work — osx-x64 (cross-compiled on the
+# arm64 macOS runner) and linux-arm64 (the free arm64 ubuntu label) — are proven by this workflow's
+# own release runs, not by ci.yml: ci keeps its three-RID matrix, whose every-push proof is the
+# de-risking job the five-RID release rides on. A failing publish fails the job; no step is waved
+# through.
 #
 # The merge steps (download-artifact, the checksums, `gh release create`) have no dry run: the
 # strict gate requires `--version` to equal `${GITHUB_REF_NAME#v}` byte for byte — a throwaway tag
@@ -72,11 +76,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # ubuntu-24.04-arm is one of the free hosted labels for public repos: linux-arm64 builds
+        # natively there, with no cross toolchain. osx-x64 is cross-compiled on the arm64 macOS
+        # runner — the Xcode toolchain carries both architectures.
+        os: [ubuntu-latest, macos-latest, windows-latest, ubuntu-24.04-arm]
         include:
           - { os: ubuntu-latest, rid: linux-x64 }
           - { os: macos-latest, rid: osx-arm64 }
+          - { os: macos-latest, rid: osx-x64 }
           - { os: windows-latest, rid: win-x64 }
+          - { os: ubuntu-24.04-arm, rid: linux-arm64 }
     runs-on: ${{ matrix.os }}
     # The suite is seconds; the three NativeAOT publishes are the minutes. 20 bounds a hung job
     # without crowding a slow cold Windows publish.
@@ -162,8 +171,8 @@ jobs:
           export LC_ALL=C
           cd dist
           set -- fb-dump-*.zip
-          if [ "$#" -ne 3 ]; then
-            echo "wanted 3 RID zips, found $#: refusing a partial release" >&2
+          if [ "$#" -ne 5 ]; then
+            echo "wanted 5 RID zips, found $#: refusing a partial release" >&2
             exit 1
           fi
           : > SHA256SUMS.txt

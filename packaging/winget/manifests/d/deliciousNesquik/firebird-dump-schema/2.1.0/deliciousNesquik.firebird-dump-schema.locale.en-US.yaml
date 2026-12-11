@@ -1,0 +1,24 @@
+PackageIdentifier: deliciousNesquik.firebird-dump-schema
+PackageVersion: 2.1.0
+PackageLocale: en-US
+Publisher: deliciousNesquik
+PackageName: firebird-dump-schema
+License: MIT
+LicenseUrl: https://github.com/deliciousNesquik/firebird-dump-schema/blob/v2.1.0/LICENSE.md
+Copyright: Copyright (c) 2026 deliciousNesquik
+ShortDescription: Dump a Firebird schema as one .sql file per object — deterministic, atomic.
+Description: |-
+  fb-dump reads a live Firebird 3/4/5 database catalog and writes the schema out as SQL:
+  one ordered apply script on stdout, or one .sql file per object in a directory tree with a
+  .fb-dump.toml manifest — deterministic and self-consistent across runs, safe by construction
+  (read-only NO WAIT transactions), for keeping a schema in git and diffing it.
+Moniker: fb-dump
+Tags:
+- firebird
+- database
+- schema
+- ddl
+- sql
+- git
+ManifestType: defaultLocale
+ManifestVersion: 1.9.0
