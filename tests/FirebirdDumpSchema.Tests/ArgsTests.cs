@@ -92,6 +92,8 @@ public class ArgsTests
         "out=out print-layout allow-partial force")]
     [InlineData(new[] { "--print-layout" }, "print-layout")]
     [InlineData(new[] { "--list", "--type", "table" }, "type=table list")]
+    [InlineData(new[] { "--include", "A*", "--include", "B?", "--exclude", "C*" }, "include=[A*, B?] exclude=[C*]")]
+    [InlineData(new[] { "--include=A", "--exclude=B" }, "include=[A] exclude=[B]")] // --include=-x* works too
     public void Every_option_is_read(string[] argv, string expected) =>
         Assert.Equal(expected, Describe(ArgParser.Parse(argv)));
 
@@ -210,7 +212,7 @@ public class ArgsTests
     [InlineData(new[] { "-o", "-x" }, "--out expects a value")]
     [InlineData(new[] { "--layout", "-x" }, "--layout expects a value")]
     [InlineData(new[] { "--c" }, "--charset expects a value")]
-    [InlineData(new[] { "--i" }, "--isolation expects a value")]
+    [InlineData(new[] { "--i" }, "ambiguous option \"--i\" could match --isolation, --include")]
     [InlineData(new[] { "--r" }, "--role expects a value")] // a long option that has a short form too
     [InlineData(new[] { "-qd" }, "--database expects a value")]
     [InlineData(new[] { "A", "-d" }, "--database expects a value")]
@@ -342,21 +344,21 @@ public class ArgsTests
     [Theory]
     [InlineData(new[] { "--list", "A" }, "--list cannot be combined with object names")]
     [InlineData(new[] { "--list", "-o", "out" }, "--list prints to stdout; --out makes no sense with it")]
-    [InlineData(new[] { "--type", "table" }, "--type needs object names or --list")]
+    [InlineData(new[] { "--include", "A", "NAME" }, "--include/--exclude cannot be combined with object names")]
+    [InlineData(new[] { "--exclude", "B", "--include", "A", "NAME" }, "--include/--exclude cannot be combined with object names")]
     [InlineData(new[] { "--allow-partial", "A" }, "--allow-partial applies to the full dump only")]
     [InlineData(new[] { "--allow-partial", "--list" }, "--allow-partial applies to the full dump only")]
     [InlineData(new[] { "--force" }, "--force applies to --out only")]
     // --print-layout does not suspend the rules: they are checked before it is honoured.
     [InlineData(new[] { "--print-layout", "--force" }, "--force applies to --out only")]
     [InlineData(new[] { "--force", "-o", "" }, "--force applies to --out only")] // an empty --out is no --out
-    [InlineData(new[] { "--print-layout", "--type", "table" }, "--type needs object names or --list")]
     [InlineData(new[] { "--print-layout", "--list", "A" }, "--list cannot be combined with object names")]
     // The first rule that is broken is the one reported.
-    [InlineData(new[] { "--list", "A", "-o", "out", "--type", "table", "--allow-partial", "--force" },
+    [InlineData(new[] { "--list", "A", "-o", "out", "--include", "A*", "--allow-partial", "--force" },
         "--list cannot be combined with object names")]
-    [InlineData(new[] { "--list", "-o", "out", "--type", "table", "--allow-partial", "--force" },
+    [InlineData(new[] { "--list", "-o", "out", "--allow-partial", "--force" },
         "--list prints to stdout; --out makes no sense with it")]
-    [InlineData(new[] { "--type", "table", "--allow-partial", "--force" }, "--type needs object names or --list")]
+    [InlineData(new[] { "--type", "table", "--force" }, "--force applies to --out only")]
     [InlineData(new[] { "--allow-partial", "--list", "--force" }, "--allow-partial applies to the full dump only")]
     public void A_broken_rule_of_combination_is_a_usage_exception(string[] argv, string message) =>
         Assert.Equal(message, Assert.Throws<UsageException>(() => ArgValidator.Validate(ArgParser.Parse(argv))).Message);
@@ -417,6 +419,8 @@ public class ArgsTests
             a.AllowPartial ? "allow-partial" : null,
             a.Force ? "force" : null,
             Given("type", a.Type),
+            a.Include.Count > 0 ? "include=[" + string.Join(", ", a.Include) + "]" : null,
+            a.Exclude.Count > 0 ? "exclude=[" + string.Join(", ", a.Exclude) + "]" : null,
             a.List ? "list" : null,
             a.Quiet ? "quiet" : null,
             a.Verbose ? "verbose" : null,

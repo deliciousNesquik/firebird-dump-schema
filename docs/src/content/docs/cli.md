@@ -12,7 +12,8 @@ description: Every fb-dump mode and flag — defaults, exact refusal texts, exit
 ```text
 usage: fb-dump [-h] [--version] [-q | -v] [-d DSN] [-u USER] [-r ROLE] [--charset CHARSET]
                [--isolation LEVEL] [--fallback-charset CHARSET] [-o DIR] [--layout PRESET|FILE]
-               [--print-layout] [--allow-partial] [--force] [--type TYPE] [--list] [NAME ...]
+               [--print-layout] [--allow-partial] [--force] [--type TYPE] [--include PATTERN]
+               [--exclude PATTERN] [--list] [NAME ...]
 
 Dump a Firebird database schema as one .sql file per object.
 
@@ -53,11 +54,16 @@ output:
                               directory
 
 selection:
-  --type TYPE                 object type for NAME, or the filter of --list: collation, domain,
-                              exception, external-function, external_function, function, generator,
-                              index, package, proc, procedure, role, sequence, table, trigger, udf,
-                              view
-  --list                      print "type<TAB>name" for every object and exit
+  --type TYPE                 object type for NAME, the filter of --list, or the type a full dump
+                              narrows itself to: collation, domain, exception, external-function,
+                              external_function, function, generator, index, package, proc,
+                              procedure, role, sequence, table, trigger, udf, view
+  --include PATTERN           keep only objects the pattern matches (repeatable): a shell glob over
+                              the whole name, case-insensitive — *, ?, [a-z], [!a-z]; a
+                              "type/PATTERN" prefix scopes the pattern to that type; exclude wins
+  --exclude PATTERN           drop every object the pattern matches (repeatable); a pattern matching
+                              nothing earns a warning
+  --list                      print "type<TAB>name" for every object the selection keeps and exit
 
 Without --out the SQL is printed to stdout. Diagnostics always go to stderr.
 Exit codes: 0 success, 1 infrastructure failure, 2 usage error, 3 incomplete result.
@@ -143,7 +149,7 @@ collation	LC_COLL
 external_function	LC_UDF_ABS
 ```
 
-One `type<TAB>name` line per object, in the dump's order — categories in canonical order, names ordinal within a category (the external functions of the fixture sort `LC_UDF_ABS`, `LC_UDF_ADD`, `LC_UDF_LOWER`). `--type TYPE` narrows the listing to one category. `--list` connects to the database; `--print-layout` does not:
+One `type<TAB>name` line per object, in the dump's order — categories in canonical order, names ordinal within a category (the external functions of the fixture sort `LC_UDF_ABS`, `LC_UDF_ADD`, `LC_UDF_LOWER`). `--type TYPE` narrows the listing to one category, and the `--include`/`--exclude` patterns narrow it further — the listing is the dry run of the dump: it lists exactly what the same command line would dump. `--list` connects to the database; `--print-layout` does not:
 
 ```bash
 fb-dump --print-layout
@@ -247,19 +253,20 @@ There is **no password option**. The password comes from `ISC_PASSWORD`; when it
   ```
 
   exit 2.
-- **`--type TYPE`** — the object type of the `NAME`s (a name that exists only in another category is then missing like an unknown one), or the filter of `--list`. Seventeen accepted values: the thirteen categories under their keys (`role`, `collation`, `external_function`, `generator`, `exception`, `domain`, `table`, `index`, `function`, `view`, `procedure`, `package`, `trigger`) plus the 1.x aliases — `external-function` and `udf` answer the external functions, `sequence` a generator, `proc` a procedure. A refusal lists them all, sorted ordinally: `collation`, `domain`, `exception`, `external-function`, `external_function`, `function`, `generator`, `index`, `package`, `proc`, `procedure`, `role`, `sequence`, `table`, `trigger`, `udf`, `view`. Matching is exact and ordinal: a case-changed alias is no alias. Anything else:
+- **`--type TYPE`** — the object type of the `NAME`s (a name that exists only in another category is then missing like an unknown one), the filter of `--list`, or — alone, without names — the category a full dump narrows itself to. Seventeen accepted values: the thirteen categories under their keys (`role`, `collation`, `external_function`, `generator`, `exception`, `domain`, `table`, `index`, `function`, `view`, `procedure`, `package`, `trigger`) plus the 1.x aliases — `external-function` and `udf` answer the external functions, `sequence` a generator, `proc` a procedure. A refusal lists them all, sorted ordinally: `collation`, `domain`, `exception`, `external-function`, `external_function`, `function`, `generator`, `index`, `package`, `proc`, `procedure`, `role`, `sequence`, `table`, `trigger`, `udf`, `view`. Matching is exact and ordinal: a case-changed alias is no alias. Anything else:
 
   ```text
   [ERROR] unknown type "bogus"; choose from collation, domain, exception, external-function, external_function, function, generator, index, package, proc, procedure, role, sequence, table, trigger, udf, view
   ```
 
-  exit 2. And the combinations rule:
+  exit 2.
+- **`--include PATTERN` / `--exclude PATTERN`** — narrow the full dump to a selection of its objects, repeatable on either side. A pattern is a shell glob over the whole object name: `*` is any run of characters, `?` one, `[a-z]` and `[!a-z]` one inside or outside the set, `[*]` a literal star; matching folds the case the way NAMEs fold (`pay*` hits `PAYROLL`), and a pattern scoped `table/PAY*` hits the tables only. Exclude always wins over include; `--include` alone is an allow-list, `--exclude` alone a deny-list, and together the excludes carve the includes down. A pattern that matches nothing earns `[WARNING] … matched no object`; a selection that keeps nothing on a database that has objects is `[ERROR] nothing to write …` and exit 3. The filters go with `--type` and with `--list` — the listing is the dry run of the same command line's dump — but not with object names:
 
   ```text
-  [ERROR] --type needs object names or --list
+  [ERROR] --include/--exclude cannot be combined with object names
   ```
 
-- **`--list`** — print `type<TAB>name` for every object and exit 0. It takes neither names nor `--out`:
+- **`--list`** — print `type<TAB>name` for every object the selection keeps, and exit 0. It takes neither names nor `--out`:
 
   ```text
   [ERROR] --list cannot be combined with object names

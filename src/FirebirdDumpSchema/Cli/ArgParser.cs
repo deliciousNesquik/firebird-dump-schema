@@ -52,6 +52,8 @@ public static class ArgParser
         new(Opt.AllowPartial, "--allow-partial", null, false),
         new(Opt.Force, "--force", null, false),
         new(Opt.Type, "--type", null, true, ("type", TypeChoices)),
+        new(Opt.Include, "--include", null, true),
+        new(Opt.Exclude, "--exclude", null, true),
         new(Opt.List, "--list", null, false),
     ];
 
@@ -66,7 +68,8 @@ public static class ArgParser
     private static readonly Args Nothing = new(
         Database: null, User: null, Role: null, Charset: null, FallbackCharset: null, Isolation: null,
         OutDir: null, Layout: null,
-        PrintLayout: false, AllowPartial: false, Force: false, Type: null, List: false, Quiet: false, Verbose: false,
+        PrintLayout: false, AllowPartial: false, Force: false, Type: null, Include: [], Exclude: [],
+        List: false, Quiet: false, Verbose: false,
         Names: []);
 
     /// <summary>
@@ -81,6 +84,8 @@ public static class ArgParser
         var values = new Dictionary<Opt, string>();   // options with a value: the last one given
         var on = new HashSet<Opt>();                  // switches
         var names = new List<string>();
+        var include = new List<string>();             // the patterns, in the order given
+        var exclude = new List<string>();
         var extras = new List<string>();              // tokens that name no option, and names past the stretch of names
         var inNames = false;                          // the token being read belongs to the stretch of names
 
@@ -145,6 +150,18 @@ public static class ArgParser
                 }
                 case Given { Value: not null } given:
                 {
+                    // The patterns accumulate — every occurrence is one filter — and an empty or blank
+                    // one is refused here, where the option's name is at hand: silence would mean a
+                    // full dump where a filter was wanted.
+                    if (given.Option.Opt is Opt.Include or Opt.Exclude)
+                    {
+                        if (string.IsNullOrWhiteSpace(given.Value))
+                        {
+                            throw new UsageException(ExpectsValue(given.Option));
+                        }
+                        (given.Option.Opt == Opt.Include ? include : exclude).Add(given.Value);
+                        break;
+                    }
                     // Reading the tokens gave every option that takes a value its value.
                     values[given.Option.Opt] = Checked(given.Option, given.Value);
                     break;
@@ -171,6 +188,8 @@ public static class ArgParser
             AllowPartial: on.Contains(Opt.AllowPartial),
             Force: on.Contains(Opt.Force),
             Type: Value(Opt.Type),
+            Include: include,
+            Exclude: exclude,
             List: on.Contains(Opt.List),
             Quiet: on.Contains(Opt.Quiet),
             Verbose: on.Contains(Opt.Verbose),
@@ -373,6 +392,8 @@ public static class ArgParser
         AllowPartial,
         Force,
         Type,
+        Include,
+        Exclude,
         List,
     }
 

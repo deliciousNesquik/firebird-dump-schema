@@ -12,7 +12,8 @@ description: Каждый режим и флаг fb-dump — значения п
 ```text
 usage: fb-dump [-h] [--version] [-q | -v] [-d DSN] [-u USER] [-r ROLE] [--charset CHARSET]
                [--isolation LEVEL] [--fallback-charset CHARSET] [-o DIR] [--layout PRESET|FILE]
-               [--print-layout] [--allow-partial] [--force] [--type TYPE] [--list] [NAME ...]
+               [--print-layout] [--allow-partial] [--force] [--type TYPE] [--include PATTERN]
+               [--exclude PATTERN] [--list] [NAME ...]
 
 Dump a Firebird database schema as one .sql file per object.
 
@@ -53,11 +54,16 @@ output:
                               directory
 
 selection:
-  --type TYPE                 object type for NAME, or the filter of --list: collation, domain,
-                              exception, external-function, external_function, function, generator,
-                              index, package, proc, procedure, role, sequence, table, trigger, udf,
-                              view
-  --list                      print "type<TAB>name" for every object and exit
+  --type TYPE                 object type for NAME, the filter of --list, or the type a full dump
+                              narrows itself to: collation, domain, exception, external-function,
+                              external_function, function, generator, index, package, proc,
+                              procedure, role, sequence, table, trigger, udf, view
+  --include PATTERN           keep only objects the pattern matches (repeatable): a shell glob over
+                              the whole name, case-insensitive — *, ?, [a-z], [!a-z]; a
+                              "type/PATTERN" prefix scopes the pattern to that type; exclude wins
+  --exclude PATTERN           drop every object the pattern matches (repeatable); a pattern matching
+                              nothing earns a warning
+  --list                      print "type<TAB>name" for every object the selection keeps and exit
 
 Without --out the SQL is printed to stdout. Diagnostics always go to stderr.
 Exit codes: 0 success, 1 infrastructure failure, 2 usage error, 3 incomplete result.
@@ -143,7 +149,7 @@ collation	LC_COLL
 external_function	LC_UDF_ABS
 ```
 
-По строке `type<TAB>name` на объект, в порядке дампа — категории в каноническом порядке, имена ординально внутри категории (внешние функции тестовой базы сортируются `LC_UDF_ABS`, `LC_UDF_ADD`, `LC_UDF_LOWER`). `--type TYPE` сужает список до одной категории. `--list` подключается к базе; `--print-layout` — нет:
+По строке `type<TAB>name` на объект, в порядке дампа — категории в каноническом порядке, имена ординально внутри категории (внешние функции тестовой базы сортируются `LC_UDF_ABS`, `LC_UDF_ADD`, `LC_UDF_LOWER`). `--type TYPE` сужает список до одной категории, а паттерны `--include`/`--exclude` сужают его дальше — список является пробным прогоном дампа: он печатает ровно то, что дампировала бы та же команда. `--list` подключается к базе; `--print-layout` — нет:
 
 ```bash
 fb-dump --print-layout
@@ -247,19 +253,20 @@ fb-dump --print-layout
   ```
 
   код выхода 2.
-- **`--type TYPE`** — тип объектов `NAME` (имя, существующее только в другой категории, тогда отсутствует как неизвестное) или фильтр `--list`. Семнадцать допустимых значений: тринадцать категорий под своими ключами (`role`, `collation`, `external_function`, `generator`, `exception`, `domain`, `table`, `index`, `function`, `view`, `procedure`, `package`, `trigger`) плюс алиасы 1.x — `external-function` и `udf` отвечают внешним функциям, `sequence` — генератору, `proc` — процедуре. Отказ перечисляет их все, отсортированные ординально: `collation`, `domain`, `exception`, `external-function`, `external_function`, `function`, `generator`, `index`, `package`, `proc`, `procedure`, `role`, `sequence`, `table`, `trigger`, `udf`, `view`. Сопоставление точное и ординальное: алиас со сменой регистра — не алиас. Всё прочее:
+- **`--type TYPE`** — тип объектов `NAME` (имя, существующее только в другой категории, тогда отсутствует как неизвестное), фильтр `--list` или — без имён — категория, к которой сужается полный дамп. Семнадцать допустимых значений: тринадцать категорий под своими ключами (`role`, `collation`, `external_function`, `generator`, `exception`, `domain`, `table`, `index`, `function`, `view`, `procedure`, `package`, `trigger`) плюс алиасы 1.x — `external-function` и `udf` отвечают внешним функциям, `sequence` — генератору, `proc` — процедуре. Отказ перечисляет их все, отсортированные ординально: `collation`, `domain`, `exception`, `external-function`, `external_function`, `function`, `generator`, `index`, `package`, `proc`, `procedure`, `role`, `sequence`, `table`, `trigger`, `udf`, `view`. Сопоставление точное и ординальное: алиас со сменой регистра — не алиас. Всё прочее:
 
   ```text
   [ERROR] unknown type "bogus"; choose from collation, domain, exception, external-function, external_function, function, generator, index, package, proc, procedure, role, sequence, table, trigger, udf, view
   ```
 
-  код выхода 2. И правило комбинирования:
+  код выхода 2.
+- **`--include PATTERN` / `--exclude PATTERN`** — сужают полный дамп до выборки объектов, повторяемы с обеих сторон. Паттерн — shell-glob по всему имени объекта: `*` — любая последовательность символов, `?` — один, `[a-z]` и `[!a-z]` — один внутри или вне набора, `[*]` — буквальная звёздочка; регистр сворачивается, как у NAME (`pay*` находит `PAYROLL`), а паттерн с префиксом `table/PAY*` бьёт только по таблицам. Exclude всегда сильнее include; `--include` без `--exclude` — белый список, `--exclude` без include — чёрный список по всему, а вместе exclude вырезает из include. Паттерн, не совпавший ни с чем, получает `[WARNING] … matched no object`; выборка, не оставившая ничего на базе с объектами, — `[ERROR] nothing to write …` и код 3. Фильтры идут с `--type` и с `--list` — список является пробным прогоном дампа той же команды — но не с именами объектов:
 
   ```text
-  [ERROR] --type needs object names or --list
+  [ERROR] --include/--exclude cannot be combined with object names
   ```
 
-- **`--list`** — напечатать `type<TAB>name` для каждого объекта и завершиться с кодом 0. Не принимает ни имён, ни `--out`:
+- **`--list`** — напечатать `type<TAB>name` для каждого объекта, который оставила выборка, и завершиться с кодом 0. Не принимает ни имён, ни `--out`:
 
   ```text
   [ERROR] --list cannot be combined with object names

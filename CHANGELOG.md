@@ -15,6 +15,11 @@ preserved at the v2.0.0 tag; see the
 
 ### Added
 
+- `--include PATTERN` / `--exclude PATTERN`: shell-glob filters over object names — case-insensitive
+  (`pay*` hits `PAYROLL`), `*`, `?`, `[a-z]`/`[!a-z]` classes, repeatable, exclude always winning,
+  a `type/PATTERN` prefix scoping a pattern to one category. `--list` is the dry run of the same
+  selection; a pattern matching nothing warns once; a selection keeping nothing on a database that
+  has objects is `[ERROR] nothing to write …` and exit 3 (ADR-0004).
 - An interactive terminal is asked for the password with the echo off when
   `ISC_PASSWORD` is unset; a redirected input behaves exactly as before, and
   there is still no password flag — it cannot leak through `ps`.
@@ -33,6 +38,10 @@ preserved at the v2.0.0 tag; see the
   1.0.0 from this commit forward. The released 2.0.0 keeps the license it shipped
   under, and the IDPL note for `FirebirdSql.Data.FirebirdClient` is unchanged.
   Recorded as ADR-0001's third amendment.
+- `--type TYPE` given alone — without names — now dumps just that category; it
+  used to be a usage error, while `--list --type TYPE` already worked this way.
+  The two-letter abbreviation `--i` became ambiguous (`--include`/`--isolation`)
+  and is refused: spell `--iso` or `--in` (ADR-0004).
 
 ### Fixed
 

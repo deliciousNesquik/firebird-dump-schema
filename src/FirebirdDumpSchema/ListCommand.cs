@@ -9,16 +9,25 @@ namespace FirebirdDumpSchema;
 /// </summary>
 public static class ListCommand
 {
-    /// <summary>Every listable object of the snapshot, as its type key and its name; one category when <paramref name="type"/> is given.</summary>
-    public static IReadOnlyList<(string Type, string Name)> Objects(CatalogSnapshot snapshot, CategoryKey? type = null)
+    /// <summary>
+    /// Every listable object of the snapshot, as its type key and its name; one category when
+    /// <paramref name="type"/> is given, and only what the patterns keep — the listing is the dry run
+    /// of the dump: the same selection, the same order.
+    /// </summary>
+    public static IReadOnlyList<(string Type, string Name)> Objects(CatalogSnapshot snapshot, CategoryKey? type = null, Filters? filters = null)
     {
-        var pairs = new List<(string Type, string Name)>();
-        foreach (var entry in Categories.Of(snapshot))
+        var entries = Categories.Of(snapshot);
+        if (type is { } wanted)
         {
-            if (type is { } wanted && entry.Key != wanted)
-            {
-                continue;
-            }
+            entries = entries.Where(entry => entry.Key == wanted).ToList();
+        }
+        if (filters is { } active)
+        {
+            entries = active.Apply(entries).Kept;
+        }
+        var pairs = new List<(string Type, string Name)>();
+        foreach (var entry in entries)
+        {
             pairs.Add((Layout.CategoryKeys[(int)entry.Key], entry.Name));
         }
         return pairs;

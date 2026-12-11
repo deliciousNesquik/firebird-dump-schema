@@ -54,7 +54,7 @@ public class CliTests : IDisposable
         { "database", "d" }, { "user", "u" }, { "role", "r" }, { "charset", null },
         { "isolation", null }, { "fallback-charset", null }, { "out", "o" }, { "layout", null },
         { "print-layout", null }, { "allow-partial", null }, { "force", null }, { "type", null },
-        { "list", null },
+        { "include", null }, { "exclude", null }, { "list", null },
     };
 
     [Theory]
@@ -158,7 +158,8 @@ public class CliTests : IDisposable
     [Theory]
     [InlineData(new[] { "--force" }, "[ERROR] --force applies to --out only\n")]
     [InlineData(new[] { "--list", "A" }, "[ERROR] --list cannot be combined with object names\n")]
-    [InlineData(new[] { "--type", "table" }, "[ERROR] --type needs object names or --list\n")]
+    [InlineData(new[] { "--type", "table" }, "[ERROR] no database given: use --database or set FB_DATABASE\n")]
+    [InlineData(new[] { "--include", "A", "NAME" }, "[ERROR] --include/--exclude cannot be combined with object names\n")]
     // The targeted export's escape hatch does not exist: partial is the full dump's alone.
     [InlineData(new[] { "--allow-partial", "A" }, "[ERROR] --allow-partial applies to the full dump only\n")]
     // The rules are checked before the layout is read and before --print-layout is honoured.

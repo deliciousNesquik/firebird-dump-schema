@@ -108,4 +108,17 @@ public sealed class GrantIndex
             .OrderBy(key => key.Namespace, StringComparer.Ordinal)
             .ThenBy(key => key.Name, StringComparer.Ordinal)
             .ToList();
+
+    /// <summary>
+    /// Marks every privilege whose subject is one of the pairs as consumed, silently: the privileges
+    /// of an object the selection filtered out are the user's own decision, and the system-objects
+    /// line has nothing to say about them.
+    /// </summary>
+    internal void Forget(IEnumerable<(string Namespace, string Name)> subjects)
+    {
+        foreach (var subject in subjects)
+        {
+            consumed.Add(subject);
+        }
+    }
 }

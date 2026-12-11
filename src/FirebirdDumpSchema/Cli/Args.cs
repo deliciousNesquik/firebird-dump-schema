@@ -19,7 +19,10 @@ namespace FirebirdDumpSchema;
 /// <param name="PrintLayout">Print the effective layout as TOML instead of dumping.</param>
 /// <param name="AllowPartial">Full dump: write the output although some objects could not be dumped.</param>
 /// <param name="Force">Write into a directory that would otherwise be refused.</param>
-/// <param name="Type">The object type of <see cref="Names"/>, or the filter of <see cref="List"/>; null for every type.</param>
+/// <param name="Type">The object type of <see cref="Names"/>, the filter of <see cref="List"/>, or the
+/// type a full dump narrows itself to; null for every type.</param>
+/// <param name="Include">The include patterns, in the order given; empty when none.</param>
+/// <param name="Exclude">The exclude patterns, in the order given; empty when none.</param>
 /// <param name="List">Print "type&lt;TAB&gt;name" per object instead of dumping.</param>
 /// <param name="Quiet">Errors only.</param>
 /// <param name="Verbose">Debug output.</param>
@@ -37,6 +40,8 @@ public sealed record Args(
     bool AllowPartial,
     bool Force,
     string? Type,
+    IReadOnlyList<string> Include,
+    IReadOnlyList<string> Exclude,
     bool List,
     bool Quiet,
     bool Verbose,

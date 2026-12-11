@@ -26,6 +26,30 @@ public static class Categories
     /// <param name="Generate">The artifacts of the object's file — a pure function of the context.</param>
     public readonly record struct Entry(CategoryKey Key, string Name, Func<DdlContext, IReadOnlyList<Artifact>> Generate);
 
+    /// <summary>
+    /// The (grant namespace, name) pairs of the entries that own grants — the subjects to forget when
+    /// the walk does not take an object: its privileges are then silently nobody's business, not a
+    /// system-object report. The mapping is the buckets' own — the same namespaces the generators
+    /// hand to <see cref="Grants.Append"/>.
+    /// </summary>
+    internal static IReadOnlyList<(string Namespace, string Name)> GrantSubjectsOf(IEnumerable<Entry> entries) =>
+        entries.Select(entry => (Namespace: NamespaceOf(entry.Key), entry.Name))
+            .Where(pair => pair.Namespace is not null)
+            .Select(pair => (pair.Namespace!, pair.Name))
+            .ToList();
+
+    static string? NamespaceOf(CategoryKey key) => key switch
+    {
+        CategoryKey.Role => GrantNamespace.Role,
+        CategoryKey.ExternalFunction or CategoryKey.Function => GrantNamespace.Function,
+        CategoryKey.Generator => GrantNamespace.Generator,
+        CategoryKey.Exception => GrantNamespace.Exception,
+        CategoryKey.Table or CategoryKey.View => GrantNamespace.Relation,
+        CategoryKey.Procedure => GrantNamespace.Procedure,
+        CategoryKey.Package => GrantNamespace.Package,
+        _ => null, // collations, domains, indices and triggers carry no grant namespace
+    };
+
     /// <summary>Every object of the snapshot the dump writes, category by category in canonical order.</summary>
     public static IReadOnlyList<Entry> Of(CatalogSnapshot snapshot)
     {

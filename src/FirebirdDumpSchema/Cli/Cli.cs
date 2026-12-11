@@ -125,6 +125,10 @@ public static class Cli
         var settings = Config.Resolve(env, args.Database, args.User, args.Role, args.Charset, args.FallbackCharset, args.Isolation, password);
         resolved(settings);
 
+        // The patterns, compiled before anything connects: a typo in a glob is a usage error, not a
+        // surprise half-way through the walk.
+        var filters = Filters.From(args.Include, args.Exclude);
+
         // The target of --out, before anything connects: a doomed --out is reported in milliseconds,
         // not after the schema came in. A targeted export (names given) deletes nothing, so it checks
         // the target alone; a full dump answers for the entries a rebuild would take with it.
@@ -158,10 +162,10 @@ public static class Cli
             // table, so an alias that survived the parser parses here too.
             var type = args.Type is { } alias && CategoryAliases.TryParse(alias, out var key) ? key : (CategoryKey?)null;
 
-            // The listing: one line per object, the walk's order, and done.
+            // The listing: one line per object — what the same command line would dump — and done.
             if (args.List)
             {
-                foreach (var (category, name) in ListCommand.Objects(snapshot, type))
+                foreach (var (category, name) in ListCommand.Objects(snapshot, type, filters))
                 {
                     stdout.Write($"{category}\t{name}\n");
                 }
@@ -170,7 +174,7 @@ public static class Cli
 
             // The full dump, or — the names given — the targeted export of just those objects.
             return args.Names.Count == 0
-                ? Full(snapshot, args, layout, stdout)
+                ? Full(snapshot, args, layout, type, filters, stdout)
                 : Targeted(snapshot, args, layout, type, stdout);
         }
         finally
@@ -189,14 +193,29 @@ public static class Cli
         }
     }
 
-    // The full dump: one walk, and the result as the script on stdout or the tree at --out. The
-    // context is the view's — stubs break the routines' call cycles in the single script; a tree keeps
-    // one definition per routine. What the walk dropped decides the exit, and nothing is written
-    // before the run knows it can write all of it.
-    private static ExitCode Full(CatalogSnapshot snapshot, Args args, Layout layout, TextWriter stdout)
+    // The full dump: one walk over what the selection keeps, and the result as the script on stdout
+    // or the tree at --out. The context is the view's — stubs break the routines' call cycles in the
+    // single script; a tree keeps one definition per routine. What the walk dropped decides the exit,
+    // and nothing is written before the run knows it can write all of it. A selection that matched
+    // nothing is an error and the incomplete code: the run read the database and has nothing to show
+    // for it, which is not the same as an empty database.
+    private static ExitCode Full(CatalogSnapshot snapshot, Args args, Layout layout, CategoryKey? type, Filters filters, TextWriter stdout)
     {
+        var (entries, dropped, total) = filters.Select(snapshot, type);
+        var selection = filters.Active || type is not null;
+        if (selection && entries.Count == 0)
+        {
+            Log.Error($"nothing to write: the selection kept none of {total.ToString(CultureInfo.InvariantCulture)} object(s)");
+            return ExitCode.Incomplete;
+        }
+        // The filtered-out objects' privileges are forgotten before the walk: the system-objects line
+        // has nothing to say about what the selection deliberately left behind.
+        var filtered = selection && dropped.Count > 0
+            ? $"; {dropped.Count.ToString(CultureInfo.InvariantCulture)} object(s) filtered out"
+            : "";
         var ctx = DdlContext.For(snapshot, Keywords.IsKeyword, stubs: args.OutDir is null, layout);
-        var dump = Collector.Walk(snapshot, ctx);
+        ctx.Grants().Forget(Categories.GrantSubjectsOf(dropped));
+        var dump = Collector.Walk(snapshot, ctx, entries, preamble: true);
 
         // The privileges the dump never asks for — a subject type no bucket takes — at debug level;
         // those on objects that exist but are no objects of the walk (the engine's own) at info.
@@ -223,7 +242,7 @@ public static class Cli
         {
             stdout.Write(dump.Script());
             Log.Info($"Done: {dump.Artifacts.Count.ToString(CultureInfo.InvariantCulture)} statement(s) printed as a script"
-                + (dump.Complete ? "" : "; " + dump.Describe()));
+                + filtered + (dump.Complete ? "" : "; " + dump.Describe()));
             return dump.Complete ? ExitCode.Success : ExitCode.Incomplete;
         }
 
@@ -234,7 +253,7 @@ public static class Cli
         {
             var count = Writer.ReplaceTree(dump.Files(), outDir, layout.ToToml(), args.Force, layout);
             Log.Info($"Done: {count.ToString(CultureInfo.InvariantCulture)} file(s) written to {outDir}"
-                + (dump.Complete ? "" : "; " + dump.Describe()));
+                + filtered + (dump.Complete ? "" : "; " + dump.Describe()));
             return dump.Complete ? ExitCode.Success : ExitCode.Incomplete;
         }
         catch (CollectorException ex)
@@ -420,7 +439,8 @@ public static class Cli
     const string UsageText = """
         usage: fb-dump [-h] [--version] [-q | -v] [-d DSN] [-u USER] [-r ROLE] [--charset CHARSET]
                        [--isolation LEVEL] [--fallback-charset CHARSET] [-o DIR] [--layout PRESET|FILE]
-                       [--print-layout] [--allow-partial] [--force] [--type TYPE] [--list] [NAME ...]
+                       [--print-layout] [--allow-partial] [--force] [--type TYPE] [--include PATTERN]
+                       [--exclude PATTERN] [--list] [NAME ...]
 
         Dump a Firebird database schema as one .sql file per object.
 
@@ -461,11 +481,18 @@ public static class Cli
                                       directory
 
         selection:
-          --type TYPE                 object type for NAME, or the filter of --list: collation, domain,
-                                      exception, external-function, external_function, function, generator,
-                                      index, package, proc, procedure, role, sequence, table, trigger, udf,
-                                      view
-          --list                      print "type<TAB>name" for every object and exit
+          --type TYPE                 object type for NAME, the filter of --list, or the type a full
+                                      dump narrows itself to: collation, domain, exception,
+                                      external-function, external_function, function, generator,
+                                      index, package, proc, procedure, role, sequence, table,
+                                      trigger, udf, view
+          --include PATTERN           keep only objects the pattern matches (repeatable): a shell glob
+                                      over the whole name, case-insensitive — *, ?, [a-z], [!a-z]; a
+                                      "type/PATTERN" prefix scopes the pattern to that type; exclude
+                                      wins
+          --exclude PATTERN           drop every object the pattern matches (repeatable); a pattern
+                                      matching nothing earns a warning
+          --list                      print "type<TAB>name" for every object the selection keeps and exit
 
         Without --out the SQL is printed to stdout. Diagnostics always go to stderr.
         Exit codes: 0 success, 1 infrastructure failure, 2 usage error, 3 incomplete result.

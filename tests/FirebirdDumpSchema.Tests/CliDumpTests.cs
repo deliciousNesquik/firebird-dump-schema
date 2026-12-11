@@ -968,4 +968,92 @@ public class CliDumpTests : IDisposable
         Assert.Equal(ExitCode.Infrastructure,
             Cli.Run(["-d", "DSN", "-o", file], NoEnv, new StringWriter(), new ThrowingWriter("stderr is gone")));
     }
+
+    // ---- the include/exclude filters ----
+
+    [Fact]
+    public void A_full_dump_with_an_include_writes_only_the_matching_objects()
+    {
+        var r = Run("--include", "T*");
+
+        Assert.Equal(ExitCode.Success, r.Code);
+        Assert.Equal("SET SQL DIALECT 3;\n\n-- Default character set: UTF8\n\n"
+            + "CREATE TABLE T (\n  ID SMALLINT\n);\n\nGRANT SELECT ON T TO USER U1;\n", r.Out);
+        Assert.Equal(Connecting + Reading
+            + "[INFO] Done: 4 statement(s) printed as a script; 2 object(s) filtered out\n", r.Err);
+    }
+
+    [Fact]
+    public void An_exclude_only_command_line_is_a_denied_list_over_everything()
+    {
+        var r = Run("--exclude", "P");
+
+        Assert.Equal(ExitCode.Success, r.Code);
+        Assert.Equal("SET SQL DIALECT 3;\n\n-- Default character set: UTF8\n\nCREATE ROLE R;\n\n"
+            + "CREATE TABLE T (\n  ID SMALLINT\n);\n\nGRANT R TO USER MEMBER;\n\nGRANT SELECT ON T TO USER U1;\n", r.Out);
+        Assert.Equal(Connecting + Reading
+            + "[INFO] Done: 6 statement(s) printed as a script; 1 object(s) filtered out\n", r.Err);
+    }
+
+    [Fact]
+    public void The_list_with_the_same_filters_lists_exactly_what_the_dump_would_write()
+    {
+        var list = Run("--list", "--include", "T*");
+        using var dir = new TempDirectory();
+        var code = Cli.Run(["-d", "DSN", "--include", "T*", "-o", dir.Path], NoEnv, new StringWriter(), new StringWriter());
+
+        Assert.Equal(ExitCode.Success, list.Code);
+        Assert.Equal(ExitCode.Success, code);
+        Assert.Equal("table\tT\n", list.Out);
+        var sql = Directory.EnumerateFiles(dir.Path, "*.sql", SearchOption.AllDirectories)
+            .Select(File.ReadAllText).ToList();
+        Assert.Contains(sql, content => content.Contains("CREATE TABLE T"));
+        Assert.DoesNotContain(sql, content => content.Contains("CREATE ROLE R"));
+        Assert.DoesNotContain(sql, content => content.Contains("CREATE OR ALTER PROCEDURE P"));
+    }
+
+    [Fact]
+    public void A_selection_that_matches_nothing_writes_nothing_and_exits_3()
+    {
+        var r = Run("--include", "NOPE*");
+
+        Assert.Equal(ExitCode.Incomplete, r.Code);
+        Assert.Equal("", r.Out);
+        Assert.Contains("[WARNING] --include \"NOPE*\" matched no object", r.Err);
+        Assert.Contains("[ERROR] nothing to write", r.Err);
+        Assert.DoesNotContain("Done:", r.Err);
+    }
+
+    [Fact]
+    public void A_type_alone_dumps_just_that_category()
+    {
+        var r = Run("--type", "procedure");
+
+        Assert.Equal(ExitCode.Success, r.Code);
+        Assert.DoesNotContain("CREATE TABLE T", r.Out);
+        Assert.DoesNotContain("CREATE ROLE R", r.Out);
+        Assert.Contains("CREATE OR ALTER PROCEDURE P", r.Out);
+        Assert.Contains("; 2 object(s) filtered out", r.Err);
+    }
+
+    [Fact]
+    public void The_privileges_of_a_filtered_object_are_not_reported_as_system_objects()
+    {
+        catalog.Grant("U2", 'S', "T");
+        var r = Run("--include", "P");
+
+        Assert.Equal(ExitCode.Success, r.Code);
+        Assert.DoesNotContain("not in the dump", r.Err);
+        Assert.DoesNotContain("GRANT SELECT ON T", r.Out);
+    }
+
+    [Fact]
+    public void Filters_cannot_be_combined_with_object_names()
+    {
+        var r = Run("--include", "T*", "SOMETABLE");
+
+        Assert.Equal(ExitCode.Usage, r.Code);
+        Assert.Equal("", r.Out);
+        Assert.Equal("[ERROR] --include/--exclude cannot be combined with object names\n", r.Err);
+    }
 }

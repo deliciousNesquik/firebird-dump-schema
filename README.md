@@ -122,7 +122,8 @@ The command surface, verbatim from `fb-dump --help`:
 ```text
 usage: fb-dump [-h] [--version] [-q | -v] [-d DSN] [-u USER] [-r ROLE] [--charset CHARSET]
                [--isolation LEVEL] [--fallback-charset CHARSET] [-o DIR] [--layout PRESET|FILE]
-               [--print-layout] [--allow-partial] [--force] [--type TYPE] [--list] [NAME ...]
+               [--print-layout] [--allow-partial] [--force] [--type TYPE] [--include PATTERN]
+               [--exclude PATTERN] [--list] [NAME ...]
 
 Dump a Firebird database schema as one .sql file per object.
 
@@ -163,15 +164,22 @@ output:
                               directory
 
 selection:
-  --type TYPE                 object type for NAME, or the filter of --list: collation, domain,
-                              exception, external-function, external_function, function, generator,
-                              index, package, proc, procedure, role, sequence, table, trigger, udf,
-                              view
-  --list                      print "type<TAB>name" for every object and exit
+  --type TYPE                 object type for NAME, the filter of --list, or the type a full dump
+                              narrows itself to: collation, domain, exception, external-function,
+                              external_function, function, generator, index, package, proc,
+                              procedure, role, sequence, table, trigger, udf, view
+  --include PATTERN           keep only objects the pattern matches (repeatable): a shell glob over
+                              the whole name, case-insensitive — *, ?, [a-z], [!a-z]; a
+                              "type/PATTERN" prefix scopes the pattern to that type; exclude wins
+  --exclude PATTERN           drop every object the pattern matches (repeatable); a pattern matching
+                              nothing earns a warning
+  --list                      print "type<TAB>name" for every object the selection keeps and exit
 
 Without --out the SQL is printed to stdout. Diagnostics always go to stderr.
 Exit codes: 0 success, 1 infrastructure failure, 2 usage error, 3 incomplete result.
 ```
+
+Selection narrows a full dump: `--include`/`--exclude` patterns — shell globs over object names, case-insensitive, with `*`, `?` and `[a-z]`/`[!a-z]` classes, repeatable on either side — where exclude wins over include and a `type/PATTERN` prefix scopes a pattern to one type. `--list` is the dry run: it lists exactly what the same command line would dump. A selection that keeps nothing on a database that has objects writes nothing and exits 3 — the filters are a view of the schema, not an apply-ready script.
 
 Trees are laid out by a layout: the `numbered` preset (the default — `01_ROLES`, …, `13_TRIGGERS`), `plain`, `flat`, or a TOML file passed to `--layout`. A targeted export into an existing tree uses that tree's own `.fb-dump.toml`, and an explicit `--layout` must match it.
 

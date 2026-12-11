@@ -122,7 +122,8 @@ fb-dump -d employee -u SYSDBA --print-layout
 ```text
 usage: fb-dump [-h] [--version] [-q | -v] [-d DSN] [-u USER] [-r ROLE] [--charset CHARSET]
                [--isolation LEVEL] [--fallback-charset CHARSET] [-o DIR] [--layout PRESET|FILE]
-               [--print-layout] [--allow-partial] [--force] [--type TYPE] [--list] [NAME ...]
+               [--print-layout] [--allow-partial] [--force] [--type TYPE] [--include PATTERN]
+               [--exclude PATTERN] [--list] [NAME ...]
 
 Dump a Firebird database schema as one .sql file per object.
 
@@ -163,15 +164,22 @@ output:
                               directory
 
 selection:
-  --type TYPE                 object type for NAME, or the filter of --list: collation, domain,
-                              exception, external-function, external_function, function, generator,
-                              index, package, proc, procedure, role, sequence, table, trigger, udf,
-                              view
-  --list                      print "type<TAB>name" for every object and exit
+  --type TYPE                 object type for NAME, the filter of --list, or the type a full dump
+                              narrows itself to: collation, domain, exception, external-function,
+                              external_function, function, generator, index, package, proc,
+                              procedure, role, sequence, table, trigger, udf, view
+  --include PATTERN           keep only objects the pattern matches (repeatable): a shell glob over
+                              the whole name, case-insensitive — *, ?, [a-z], [!a-z]; a
+                              "type/PATTERN" prefix scopes the pattern to that type; exclude wins
+  --exclude PATTERN           drop every object the pattern matches (repeatable); a pattern matching
+                              nothing earns a warning
+  --list                      print "type<TAB>name" for every object the selection keeps and exit
 
 Without --out the SQL is printed to stdout. Diagnostics always go to stderr.
 Exit codes: 0 success, 1 infrastructure failure, 2 usage error, 3 incomplete result.
 ```
+
+Выборка сужает полный дамп: `--include`/`--exclude` — glob-паттерны по именам объектов без учёта регистра, с `*`, `?` и классами `[a-z]`/`[!a-z]`, повторяемые с обеих сторон; exclude сильнее include, а префикс `тип/ПАТТЕРН` ограничивает паттерн одним типом. `--list` — пробный прогон: он печатает ровно то, что дампировала бы та же команда. Выборка, не оставившая ни одного объекта на базе с объектами, ничего не пишет и выходит с кодом 3 — фильтры дают представление схемы, а не готовый к применению скрипт.
 
 Структуру дерева задаёт раскладка: пресет `numbered` (по умолчанию — `01_ROLES`, …, `13_TRIGGERS`), `plain`, `flat` или TOML-файл, переданный в `--layout`. Точечный экспорт в существующее дерево использует собственный `.fb-dump.toml` этого дерева, и явный `--layout` должен ему соответствовать.
 
