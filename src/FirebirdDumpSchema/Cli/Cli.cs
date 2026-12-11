@@ -208,6 +208,14 @@ public static class Cli
             Log.Error($"nothing to write: the selection kept none of {total.ToString(CultureInfo.InvariantCulture)} object(s)");
             return ExitCode.Incomplete;
         }
+        // The computed columns' warnings, before anything is written: the apply order the walk takes
+        // is the tables', and what no order can apply says itself.
+        var keptTables = entries.Where(entry => entry.Key == CategoryKey.Table)
+            .Select(entry => entry.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var warning in TableOrder.Warnings(snapshot, keptTables))
+        {
+            Log.Warning(warning);
+        }
         // The filtered-out objects' privileges are forgotten before the walk: the system-objects line
         // has nothing to say about what the selection deliberately left behind.
         var filtered = selection && dropped.Count > 0

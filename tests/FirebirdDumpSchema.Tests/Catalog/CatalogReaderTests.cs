@@ -80,7 +80,7 @@ public class CatalogReaderTests : IDisposable
             Queries.Roles, Queries.Collations,
             Queries.Functions, Queries.FunctionArguments,
             Queries.Generators, Queries.Exceptions, Queries.Domains, Queries.FieldDimensions,
-            Queries.Tables, Queries.TableColumns, Queries.FieldDimensions,
+            Queries.Tables, Queries.TableColumns, Queries.FieldDimensions, Queries.TableDependencies,
             Queries.Indices, Queries.IndexSegments,
             Queries.Views, Queries.ViewColumns,
             Queries.Procedures, Queries.ProcedureParameters,

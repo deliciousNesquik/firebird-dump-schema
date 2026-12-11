@@ -505,4 +505,13 @@ CONNECT 'localhost/30550:livecheck' USER SYSDBA PASSWORD 'masterkey';
 -- On behalf of the owner, who granted the same above: a grantor written by SYSDBA.
 GRANT SELECT ON LC_USER2_TABLE TO LC_USER3 GRANTED BY LC_USER2;
 COMMIT;
+
+-- The computed-columns pair of ADR-0005: LC_DEP_A reads LC_DEP_Z, and the name order is exactly
+-- backwards — the apply order moves LC_DEP_Z ahead of its reader. No comments, no grants: the seed's
+-- own counts stay true.
+CONNECT 'localhost/30550:livecheck' USER SYSDBA PASSWORD 'masterkey';
+CREATE TABLE LC_DEP_Z (ID INTEGER PRIMARY KEY, AMOUNT DECIMAL(12,2));
+CREATE TABLE LC_DEP_A (ID INTEGER PRIMARY KEY, Z_ID INTEGER,
+    Z_AMOUNT COMPUTED BY ((SELECT AMOUNT FROM LC_DEP_Z WHERE ID = LC_DEP_A.Z_ID)));
+COMMIT;
 QUIT;

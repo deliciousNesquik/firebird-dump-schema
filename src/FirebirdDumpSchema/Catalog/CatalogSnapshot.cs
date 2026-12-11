@@ -15,6 +15,7 @@ namespace FirebirdDumpSchema;
 /// <param name="Exceptions">The user exceptions, by name.</param>
 /// <param name="Domains">The user domains, by name.</param>
 /// <param name="Tables">The user tables, by name, each with its columns.</param>
+/// <param name="TableDependencies">One row per object a user table's computed column reads, as the engine keeps it in <c>RDB$DEPENDENCIES</c>: the apply order of the tables reads this.</param>
 /// <param name="Indices">The user indices that are not a constraint's, by name.</param>
 /// <param name="Functions">The PSQL and external-engine functions, by name.</param>
 /// <param name="Views">The user views, by name, each with its columns.</param>
@@ -33,6 +34,7 @@ public sealed record CatalogSnapshot(
     IReadOnlyList<ExceptionRecord> Exceptions,
     IReadOnlyList<DomainRecord> Domains,
     IReadOnlyList<TableRecord> Tables,
+    IReadOnlyList<DependencyRecord> TableDependencies,
     IReadOnlyList<IndexRecord> Indices,
     IReadOnlyList<FunctionRecord> Functions,
     IReadOnlyList<ViewRecord> Views,
@@ -49,7 +51,7 @@ public sealed record CatalogSnapshot(
     /// dialect, which no database has.
     /// </summary>
     public static readonly CatalogSnapshot Empty = new(new DatabaseInfo(0, null, null, null),
-        [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []);
+        [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []);
 }
 
 /// <summary>

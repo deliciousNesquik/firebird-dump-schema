@@ -15,6 +15,11 @@ preserved at the v2.0.0 tag; see the
 
 ### Added
 
+- The computed columns' apply order: fb-dump reads the engine's own `RDB$DEPENDENCIES` rows and
+  orders the tables so a computed read stands behind its read table — the name order wherever
+  nothing forces a move. What no order can take (the read partner outside the dump or a view; a
+  computed-columns loop, which falls back to the name order whole) is warned about at dump time,
+  per reference and per loop (ADR-0005).
 - `--include PATTERN` / `--exclude PATTERN`: shell-glob filters over object names — case-insensitive
   (`pay*` hits `PAYROLL`), `*`, `?`, `[a-z]`/`[!a-z]` classes, repeatable, exclude always winning,
   a `type/PATTERN` prefix scoping a pattern to one category. `--list` is the dry run of the same

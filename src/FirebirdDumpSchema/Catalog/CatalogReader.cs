@@ -147,6 +147,9 @@ public sealed class CatalogReader
             Tables = CatalogMapping.Tables(
                 reader.Fetch(Form(reader, "RDB$RELATIONS", "RDB$SQL_SECURITY", Queries.Tables, Queries.TablesFirebird3)),
                 reader.Fetch(Queries.TableColumns), reader.Fetch(Queries.FieldDimensions)),
+            // The computed columns' dependencies ride with the tables they belong to: one collection, so
+            // a fallback-charset re-read keeps the columns and their edges from one transaction.
+            TableDependencies = CatalogMapping.Dependencies(reader.Fetch(Queries.TableDependencies)),
         };
 
     static CatalogSnapshot ReadIndices(CatalogReader reader, CatalogSnapshot into) =>

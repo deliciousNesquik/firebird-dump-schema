@@ -190,6 +190,25 @@ public static class Queries
         """;
 
     /// <summary>
+    /// The dependencies of the user tables' computed columns (<c>RDB$DEPENDENCIES</c>): the engine keeps
+    /// one row per object a computed expression reads, keyed by the column's field source —
+    /// <c>RDB$DEPENDENT_NAME</c> is the <c>RDB$FIELD_SOURCE</c> of the computed column,
+    /// <c>RDB$DEPENDENT_TYPE</c> 3 says "a column of a relation", and <c>RDB$DEPENDED_ON_NAME</c> with
+    /// <c>RDB$DEPENDED_ON_TYPE</c> name what it reads. The join is the engine's own
+    /// (<c>dfw.epp</c>, <c>MET_get_dependencies</c> — the same on 3.0, 4.0 and 5.0), and the columns are
+    /// ODS 8.0's: the same query on every engine. The order the apply script applies in needs this: a
+    /// computed expression that reads a table created later is refused at apply time.
+    /// </summary>
+    public const string TableDependencies = """
+        select c.rdb$relation_name, c.rdb$field_name, d.rdb$depended_on_name, d.rdb$depended_on_type
+        from rdb$dependencies d
+        join rdb$relation_fields c on c.rdb$field_source = d.rdb$dependent_name
+        join rdb$relations r on r.rdb$relation_name = c.rdb$relation_name
+        where d.rdb$dependent_type = 3 and r.rdb$view_blr is null and coalesce(r.rdb$system_flag, 0) = 0
+        order by c.rdb$relation_name, c.rdb$field_name, d.rdb$depended_on_name
+        """;
+
+    /// <summary>
     /// The user tables' columns that do not accept NULL — <c>RDB$NULL_FLAG</c> set, the same test the
     /// column mapper makes. A NOT NULL constraint is the column's flag, and the constraints collection is
     /// completed from here; the engine's own NOT NULL rows of <c>RDB$RELATION_CONSTRAINTS</c> are not read.

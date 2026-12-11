@@ -59,10 +59,7 @@ The user-facing statement of these limits: `docs/applying-the-script.md`.
   yet is a refusal. No ALTER path preserves the column's position, so the
   create cannot be deferred or patched afterwards. The fixture avoids such a
   column by design.
-- **A computed column referencing another table cannot apply.** The plan's
-  round-trip limit: the partner table is created later in the walk (tables are
-  ordinal within the category), and the expression needs it in place. The
-  fixture avoids one by design.
+- **A computed column referencing another table is ordered by the engine's dependency rows, and the fixture now carries the pair.** `RDB$DEPENDENCIES` (a `tables`-collection query, ADR-0005) drives a stable topological order — the name order wherever no dependency forces a move — and the warnings name every case the order cannot take: the partner outside the dump or a view, and a loop (which falls back to the name order whole). The fixture's pair is `LC_DEP_A` reading `LC_DEP_Z`, spelled backwards; the goldens change with it as the reviewed change they are. A computed column that calls a PSQL routine still cannot apply, and stays silent — the routine-reference warnings are ADR-0005's declared follow-up.
 - **A view over another view may re-dump unequal.** The plan's round-trip
   limit: what the re-dumped view spells depends on the underlying view's
   engine-assigned ordinal column names, so the second dump can differ from the

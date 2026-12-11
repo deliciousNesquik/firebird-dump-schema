@@ -176,6 +176,16 @@ internal static class CatalogMapping
             .Where(table => IsUser(table.SystemFlag)).OrderBy(table => table.Name, StringComparer.Ordinal).ToArray();
     }
 
+    /// <summary>
+    /// The computed columns' dependency rows, in the query's order (relation, column, target — all
+    /// ordinal): the apply order of the tables reads this. Names are trimmed like every mapped name.
+    /// </summary>
+    public static IReadOnlyList<DependencyRecord> Dependencies(IEnumerable<CatalogRow> rows) =>
+        rows.Select(row => new DependencyRecord(
+                Name(row, "RDB$RELATION_NAME"), Name(row, "RDB$FIELD_NAME"),
+                Name(row, "RDB$DEPENDED_ON_NAME"), Int(row, "RDB$DEPENDED_ON_TYPE")))
+            .ToArray();
+
     static TableRecord Table(CatalogRow row, IReadOnlyList<ColumnRecord> columns) =>
         new(Name(row, "RDB$RELATION_NAME"), Int(row, "RDB$RELATION_TYPE"), SqlSecurityOf(row), Text(Source(row, "RDB$EXTERNAL_FILE")),
             Optional(row, "RDB$OWNER_NAME"), Source(row, "RDB$DESCRIPTION"), row.Short(SystemFlag), columns);

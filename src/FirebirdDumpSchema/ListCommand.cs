@@ -21,9 +21,16 @@ public static class ListCommand
         {
             entries = entries.Where(entry => entry.Key == wanted).ToList();
         }
+        var keptTables = entries.Where(entry => entry.Key == CategoryKey.Table)
+            .Select(entry => entry.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (filters is { } active)
         {
             entries = active.Apply(entries).Kept;
+        }
+        // The listing is the dump's dry run: the same selection, the same apply-order warnings.
+        foreach (var warning in TableOrder.Warnings(snapshot, keptTables))
+        {
+            Log.Warning(warning);
         }
         var pairs = new List<(string Type, string Name)>();
         foreach (var entry in entries)

@@ -717,7 +717,7 @@ public class CliDumpTests : IDisposable
             Queries.Roles, Queries.Collations,
             Queries.CatalogColumns, Queries.FunctionsFirebird3, Queries.FunctionArguments,
             Queries.Generators, Queries.Exceptions, Queries.Domains, Queries.FieldDimensions,
-            Queries.TablesFirebird3, Queries.TableColumns, Queries.FieldDimensions,
+            Queries.TablesFirebird3, Queries.TableColumns, Queries.FieldDimensions, Queries.TableDependencies,
             Queries.IndicesFirebird4, Queries.IndexSegments,
             Queries.ViewsFirebird3, Queries.ViewColumns,
             Queries.ProceduresFirebird3, Queries.ProcedureParameters,
@@ -913,7 +913,7 @@ public class CliDumpTests : IDisposable
             Queries.Roles, Queries.Collations,
             Queries.CatalogColumns, Queries.FunctionsFirebird3, Queries.FunctionArguments,
             Queries.Generators, Queries.Exceptions, Queries.Domains, Queries.FieldDimensions,
-            Queries.TablesFirebird3, Queries.TableColumns, Queries.FieldDimensions,
+            Queries.TablesFirebird3, Queries.TableColumns, Queries.FieldDimensions, Queries.TableDependencies,
             Queries.IndicesFirebird4, Queries.IndexSegments,
             Queries.ViewsFirebird3, Queries.ViewColumns,
             Queries.ProceduresFirebird3, Queries.ProcedureParameters,
@@ -1055,5 +1055,75 @@ public class CliDumpTests : IDisposable
         Assert.Equal(ExitCode.Usage, r.Code);
         Assert.Equal("", r.Out);
         Assert.Equal("[ERROR] --include/--exclude cannot be combined with object names\n", r.Err);
+    }
+
+    // ---- the computed columns' apply order and warnings ----
+
+    [Fact]
+    public void A_computed_read_moves_its_table_behind_the_read()
+    {
+        catalog.Table("LC_DEP_A", "ID");
+        catalog.Table("LC_DEP_Z", "ID");
+        catalog.ComputedReads("LC_DEP_A", "Z_AMOUNT", "LC_DEP_Z");
+
+        // The name order would be A then Z; the read moves Z first — in the listing, which is the
+        // dry run, and no warning: the order took the dependency.
+        var r = Run("--list");
+
+        Assert.Equal(ExitCode.Success, r.Code);
+        var lines = r.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.True(Array.IndexOf(lines, "table\tLC_DEP_Z") < Array.IndexOf(lines, "table\tLC_DEP_A"),
+            "the read table must come before its reader: " + string.Join(", ", lines));
+        Assert.Equal(Connecting + Reading, r.Err);
+    }
+
+    [Fact]
+    public void A_computed_read_of_a_table_the_filters_left_out_warns()
+    {
+        catalog.Table("LC_DEP_A", "ID");
+        catalog.Table("LC_DEP_Z", "ID");
+        catalog.ComputedReads("LC_DEP_A", "Z_AMOUNT", "LC_DEP_Z");
+
+        var r = Run("--include", "LC_DEP_A");
+
+        Assert.Equal(ExitCode.Success, r.Code);
+        Assert.Contains("[WARNING] computed column LC_DEP_A.Z_AMOUNT reads table LC_DEP_Z, "
+            + "which the selection left out of the dump; the CREATE TABLE of LC_DEP_A is refused at apply "
+            + "unless LC_DEP_Z exists there", r.Err);
+        Assert.DoesNotContain("CREATE TABLE LC_DEP_Z", r.Out);
+    }
+
+    [Fact]
+    public void A_computed_columns_loop_keeps_the_name_order_and_warns()
+    {
+        catalog.Table("LOOP_A", "ID");
+        catalog.Table("LOOP_B", "ID");
+        catalog.ComputedReads("LOOP_A", "X", "LOOP_B");
+        catalog.ComputedReads("LOOP_B", "Y", "LOOP_A");
+
+        var r = Run();
+
+        Assert.Equal(ExitCode.Success, r.Code);
+        // The loop's tables stay in the name order the no-filter dump always had.
+        var lines = r.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        var loopA = Array.FindIndex(lines, line => line.StartsWith("CREATE TABLE LOOP_A", StringComparison.Ordinal));
+        var loopB = Array.FindIndex(lines, line => line.StartsWith("CREATE TABLE LOOP_B", StringComparison.Ordinal));
+        Assert.True(loopA >= 0 && loopB >= 0 && loopA < loopB, "the loop keeps its name order");
+        Assert.Contains("[WARNING] computed columns read each other in a loop no table order can apply: "
+            + "LOOP_A.X reads LOOP_B, LOOP_B.Y reads LOOP_A; the tables keep their name order and the first "
+            + "CREATE TABLE is refused at apply; add the columns by hand once the tables exist", r.Err);
+    }
+
+    [Fact]
+    public void A_targeted_export_says_nothing_about_the_computed_reads()
+    {
+        catalog.Table("LC_DEP_A", "ID");
+        catalog.Table("LC_DEP_Z", "ID");
+        catalog.ComputedReads("LC_DEP_A", "Z_AMOUNT", "LC_DEP_Z");
+
+        var r = Run("LC_DEP_A");
+
+        Assert.Equal(ExitCode.Success, r.Code);
+        Assert.DoesNotContain("[WARNING]", r.Err);
     }
 }

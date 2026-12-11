@@ -78,7 +78,7 @@ public static class Categories
         {
             entries.Add(new Entry(CategoryKey.Domain, r.Name, ctx => Domains.Domain(r, ctx)));
         }
-        foreach (var t in Ordered(snapshot.Tables, t => t.Name))
+        foreach (var t in TableOrder.Plan(snapshot).Ordered)
         {
             var constraints = ConstraintsOf(t.Name, snapshot.Constraints);
             entries.Add(new Entry(CategoryKey.Table, t.Name, ctx => WithConstraints(t, constraints, ctx)));

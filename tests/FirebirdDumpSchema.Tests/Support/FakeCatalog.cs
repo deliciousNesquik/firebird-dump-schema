@@ -29,6 +29,7 @@ internal sealed class FakeCatalog
     readonly List<object?[]> procedures = [];
     readonly List<object?[]> packages = [];
     readonly List<object?[]> triggers = [];
+    readonly List<object?[]> computedReads = [];
     readonly Dictionary<string, Exception> throwOnRead = [];
 
     public FakeCatalog(int engine = 3)
@@ -43,6 +44,14 @@ internal sealed class FakeCatalog
         Grant("U1", 'S', "T");
         Procedure("P");
     }
+
+    /// <summary>
+    /// Records that <paramref name="table"/>'s computed column <paramref name="column"/> reads
+    /// <paramref name="target"/> — a row of RDB$DEPENDENCIES, the engine's own record of what the
+    /// expression's compiled form touches.
+    /// </summary>
+    public void ComputedReads(string table, string column, string target, short targetType = 0) =>
+        computedReads.Add([Pad(table), Pad(column), Pad(target), targetType]);
 
     /// <summary>The connection the seam hands out — what the run did, and what it may fail with.</summary>
     public FakeConnection Connection { get; }
@@ -166,6 +175,7 @@ internal sealed class FakeCatalog
                 FakeColumn.Char("RDB$EXTERNAL_FILE"), FakeColumn.Char("RDB$OWNER_NAME"), FakeColumn.TextBlob("RDB$DESCRIPTION"),
                 FakeColumn.SmallInt("RDB$SYSTEM_FLAG")], [.. tables]),
         _ when sql == Queries.TableColumns => Throwable(sql, ColumnShape, [.. columns]),
+        _ when sql == Queries.TableDependencies => Throwable(sql, DependencyColumns, [.. computedReads]),
         _ when sql == Queries.ProceduresFirebird3 => Throwable(sql,
             [FakeColumn.Char("RDB$PROCEDURE_NAME"), FakeColumn.Char("RDB$PACKAGE_NAME"), FakeColumn.SmallInt("RDB$PROCEDURE_TYPE"),
                 FakeColumn.TextBlob("RDB$PROCEDURE_SOURCE"), FakeColumn.Char("RDB$ENGINE_NAME"), FakeColumn.VarChar("RDB$ENTRYPOINT"),
@@ -255,6 +265,12 @@ internal sealed class FakeCatalog
         generator is null ? null : Pad(generator), null, (short)0, (short)7, (short)0, (short)4, (short)0, null,
         null, null, null, null, (short)0, null, (short)1, null, null,
     ];
+
+    // One row of RDB$DEPENDENCIES as its query selects it: the computed column's table and column,
+    // and the object the expression reads.
+    static readonly FakeColumn[] DependencyColumns =
+        [FakeColumn.Char("RDB$RELATION_NAME"), FakeColumn.Char("RDB$FIELD_NAME"),
+            FakeColumn.Char("RDB$DEPENDED_ON_NAME"), FakeColumn.SmallInt("RDB$DEPENDED_ON_TYPE")];
 
     static string Pad(string text) => CatalogRows.Char(text);
 }

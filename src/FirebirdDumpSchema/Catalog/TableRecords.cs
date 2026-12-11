@@ -162,3 +162,15 @@ public sealed record IndexRecord(string Name, string RelationName, bool Unique, 
     /// <summary>Whether the index is over an expression.</summary>
     public bool IsExpression => ExpressionSource is not null;
 }
+
+/// <summary>
+/// One dependency of a user table's computed column, as the engine keeps it in <c>RDB$DEPENDENCIES</c>:
+/// the table and the column that read, and what they read — the engine's own record of what the
+/// expression's compiled BLR touches, exact to the object. <paramref name="TargetType"/> is the engine's
+/// object type of the target: 0 a table, 1 a view, 5 a procedure, 15 a function.
+/// </summary>
+/// <param name="Table">The user table the computed column belongs to, trimmed.</param>
+/// <param name="Column">The computed column that reads.</param>
+/// <param name="Target">The object the expression reads.</param>
+/// <param name="TargetType">The engine's object type of <paramref name="Target"/>.</param>
+public sealed record DependencyRecord(string Table, string Column, string Target, int TargetType);
