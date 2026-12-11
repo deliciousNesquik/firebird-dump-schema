@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`firebird-dump-schema` is a native C# CLI (`src/FirebirdDumpSchema`, .NET 10, published with NativeAOT) that reads a live Firebird 3/4/5 catalog and writes the schema as one `.sql` file per object; its command and binary are `fb-dump` (`FirebirdDumpSchema` is only the project and namespace name). It replaces the Python 1.x tool outright: same command surface, canonical — not byte-compatible — output. The shipped version is 2.0.0, a succession number: 2.0 replaces 1.x rather than standing beside it (ADR-0002's amended decision). Decisions live in `docs/adr/`; the terms the docs, code and ADRs use are fixed in `GLOSSARY.md`.
+`firebird-dump-schema` is a native C# CLI (`src/FirebirdDumpSchema`, .NET 10, published with NativeAOT) that reads a live Firebird 3/4/5 catalog and writes the schema as one `.sql` file per object; its command and binary are `fb-dump` (`FirebirdDumpSchema` is only the project and namespace name). It replaces the Python 1.x tool outright: same command surface, canonical — not byte-compatible — output. The shipped version is 2.1.0; the 2.0.0 succession number was ADR-0002's amended decision — 2.0 replaced 1.x rather than standing beside it. Decisions live in `docs/adr/`; the terms the docs, code and ADRs use are fixed in `GLOSSARY.md`.
 
 ## Commands
 
