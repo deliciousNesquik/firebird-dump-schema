@@ -76,10 +76,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # ubuntu-24.04-arm is one of the free hosted labels for public repos: linux-arm64 builds
-        # natively there, with no cross toolchain. osx-x64 is cross-compiled on the arm64 macOS
-        # runner — the Xcode toolchain carries both architectures.
-        os: [ubuntu-latest, macos-latest, windows-latest, ubuntu-24.04-arm]
+        # Include-only, no base os list: two macOS RIDs share a runner, and a base list with
+        # include overrides silently overwrites the first macOS entry — the v2.2.0 release run
+        # of 2026-12-11 shipped four zips and refused itself at the checksums. Standalone include
+        # entries cannot overwrite one another: five entries, five jobs, five artifacts.
         include:
           - { os: ubuntu-latest, rid: linux-x64 }
           - { os: macos-latest, rid: osx-arm64 }
