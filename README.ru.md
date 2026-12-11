@@ -62,10 +62,12 @@ fb-dump начался как инструмент Python 1.x и был пере
 | Файл | Платформа |
 | :--- | :--- |
 | `fb-dump-<version>-linux-x64.zip` | Linux x64 |
+| `fb-dump-<version>-linux-arm64.zip` | Linux ARM64 |
 | `fb-dump-<version>-osx-arm64.zip` | macOS Apple Silicon |
+| `fb-dump-<version>-osx-x64.zip` | macOS Intel |
 | `fb-dump-<version>-win-x64.zip` | Windows x64 |
 
-Отдельного zip для Intel Mac нет: `osx-x64` не входит в число публикуемых RID, поэтому на Intel Mac инструмент собирают из исходников ниже.
+Каждая платформа устанавливается одинаково: распаковать и запустить.
 
 Версия в имени файла — это тег релиза без префикса `v`. Каждый релиз также содержит `SHA256SUMS.txt` по трём zip-архивам; проверяйте перед распаковкой:
 

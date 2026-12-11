@@ -11,24 +11,34 @@ output difference of 2.0 against 1.x is accounted in the parity evidence
 preserved at the v2.0.0 tag; see the
 [2.0.0 release notes](docs/release/v2.0.0.md).
 
-## [2.1.0] — 2026-12-11
+## [2.2.0] — 2026-12-11
 
 ### Added
 
-- The per-project config file, `fb-dump.toml`: connection defaults (`database`, `user`, `role`,
-  `charset`, `isolation`, `fallback-charset`, `layout`) found walking up from the current directory
-  or named by `--config`. The command line beats the environment beats the file; the password has no
-  key there — a file meant to be committed cannot carry one — and unknown keys or non-string values
-  are refusals, never guesses (ADR-0006).
-- The release carries five RIDs: `osx-x64` (cross-compiled on the arm64 macOS runner) and
-  `linux-arm64` (the free arm64 ubuntu runner) join the three, from this release's assets onward.
-  The Homebrew formula and the winget manifests are prepared in `packaging/` — the tap repository
-  and the winget-pkgs pull request are the publish steps.
 - The computed columns' apply order: fb-dump reads the engine's own `RDB$DEPENDENCIES` rows and
   orders the tables so a computed read stands behind its read table — the name order wherever
   nothing forces a move. What no order can take (the read partner outside the dump or a view; a
   computed-columns loop, which falls back to the name order whole) is warned about at dump time,
   per reference and per loop (ADR-0005).
+- Five RIDs ship from this release: `osx-x64` (cross-compiled on the arm64 macOS runner) and
+  `linux-arm64` (the free arm64 ubuntu runner) join the three. The Homebrew formula and the winget
+  manifests are prepared in `packaging/` — the tap repository
+  and the winget-pkgs pull request are the publish steps.
+- The per-project config file, `fb-dump.toml`: connection defaults (`database`, `user`, `role`,
+  `charset`, `isolation`, `fallback-charset`, `layout`) found walking up from the current directory
+  or named by `--config`. The command line beats the environment beats the file; the password has no
+  key there — a file meant to be committed cannot carry one — and unknown keys or non-string values
+  are refusals, never guesses (ADR-0006).
+
+### Changed
+
+- The one-letter abbreviation `--c` — previously the unique prefix of `--charset` — became
+  ambiguous with the config file's `--config` and is refused: spell `--ch` or `--co` (ADR-0006).
+
+## [2.1.0] — 2026-12-11
+
+### Added
+
 - `--include PATTERN` / `--exclude PATTERN`: shell-glob filters over object names — case-insensitive
   (`pay*` hits `PAYROLL`), `*`, `?`, `[a-z]`/`[!a-z]` classes, repeatable, exclude always winning,
   a `type/PATTERN` prefix scoping a pattern to one category. `--list` is the dry run of the same
@@ -49,15 +59,13 @@ preserved at the v2.0.0 tag; see the
 ### Changed
 
 - **The license is MIT** (© deliciousNesquik), superseding PolyForm Noncommercial
-  1.0.0 from this commit forward. The released 2.0.0 keeps the license it shipped
+  1.0.0 from this release forward. The released 2.0.0 keeps the license it shipped
   under, and the IDPL note for `FirebirdSql.Data.FirebirdClient` is unchanged.
   Recorded as ADR-0001's third amendment.
 - `--type TYPE` given alone — without names — now dumps just that category; it
   used to be a usage error, while `--list --type TYPE` already worked this way.
   The two-letter abbreviation `--i` became ambiguous (`--include`/`--isolation`)
-  and is refused: spell `--iso` or `--in` (ADR-0004). The one-letter `--c`
-  followed it when `--config` arrived: ambiguous with `--charset`, refused —
-  spell `--ch` or `--co` (ADR-0006).
+  and is refused: spell `--iso` or `--in` (ADR-0004).
 
 ### Fixed
 
@@ -103,6 +111,7 @@ Full notes: [docs/release/v2.0.0.md](docs/release/v2.0.0.md).
   existing 1.x tree is a one-time full diff; the manifest format is unchanged and
   trees written by 1.x stay readable.
 
-[Unreleased]: https://github.com/deliciousNesquik/firebird-dump-schema/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/deliciousNesquik/firebird-dump-schema/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/deliciousNesquik/firebird-dump-schema/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/deliciousNesquik/firebird-dump-schema/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/deliciousNesquik/firebird-dump-schema/releases/tag/v2.0.0

@@ -62,10 +62,12 @@ Prebuilt per-RID zips are on the [**Releases**](https://github.com/deliciousNesq
 | File | Platform |
 | :--- | :--- |
 | `fb-dump-<version>-linux-x64.zip` | Linux x64 |
+| `fb-dump-<version>-linux-arm64.zip` | Linux ARM64 |
 | `fb-dump-<version>-osx-arm64.zip` | macOS Apple Silicon |
+| `fb-dump-<version>-osx-x64.zip` | macOS Intel |
 | `fb-dump-<version>-win-x64.zip` | Windows x64 |
 
-There is no Intel-Mac zip: `osx-x64` is not among the published RIDs, so Intel Macs build from source below.
+Every platform installs the same way: unpack, run.
 
 The version in the file name is the release tag without its `v` prefix. Every release also carries `SHA256SUMS.txt` over the three zips; verify before unpacking:
 
