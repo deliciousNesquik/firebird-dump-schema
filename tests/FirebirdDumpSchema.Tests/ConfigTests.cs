@@ -41,10 +41,11 @@ public class ConfigTests
     }
 
     [Fact]
-    public void The_prompted_password_beats_the_env_and_alone_leaves_it_null()
+    public void A_provider_s_answer_beats_the_env_and_alone_leaves_it_null()
     {
-        // The CLI asks only when the environment does not name one, so both being set cannot
-        // happen in a real run; the parameter still wins, being the closer answer to the user.
+        // Resolve's own chain: the provider's answer wins over the environment. A real run cannot
+        // see this ordering — SecretPrompt.For answers from the environment without asking when
+        // ISC_PASSWORD names one — so what protects the user there is SecretPromptTests.
         var s = Config.Resolve(Env(("FB_DATABASE", "x"), ("ISC_PASSWORD", "envpw")), password: () => "typed");
         Assert.Equal("typed", s.Password);
         // No answer (a redirected input, say): null, exactly as before the prompt existed.

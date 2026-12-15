@@ -9,9 +9,9 @@ namespace FirebirdDumpSchema;
 /// <c>--help</c> and <c>--version</c> are answered (<see cref="ExitCode.Success"/>); the rules of
 /// combination are checked (Usage); the layout is chosen — the one <c>--layout</c> names, or the one
 /// recorded in the tree for a targeted export (Usage); <c>--print-layout</c> is answered (Success);
-/// the connection settings are resolved — the password asked here, by nothing earlier (Usage); the
-/// target of <c>--out</c> is checked, before
-/// anything connects (<see cref="ExitCode.Infrastructure"/>); the resolved settings are reported;
+/// the filters are compiled and the target of <c>--out</c> is checked (Usage, Infrastructure); the
+/// connection settings are resolved — the password asked here, by nothing earlier (Usage); the
+/// resolved settings are reported;
 /// the catalog is opened and read (<see cref="ExitCode.Infrastructure"/> when either fails); and the
 /// run dispatches: <c>--list</c> prints the objects (Success), the full dump writes the script to
 /// stdout or the tree to <c>--out</c> — complete (<see cref="ExitCode.Success"/>) or, with skips,
@@ -128,27 +128,29 @@ public static class Cli
             return ExitCode.Success;
         }
 
-        // The connection settings: a database must be named, here or in the environment. The password
-        // is asked here — and only here: every refusal above (--help, --version, --print-layout, an
-        // unreadable command line, a broken rule of combination, a layout that cannot be loaded) ends
-        // the run before anyone is asked anything, and the check inside Resolve that refuses these
-        // settings runs before the question. <see cref="SecretPrompt.For"/> is the policy Program
-        // hands in as a provider — the environment first, then the echo-off question on an interactive
-        // terminal — and there is no flag for the password, so it cannot leak through the command line.
-        var settings = Config.Resolve(env, args.Database, args.User, args.Role, args.Charset, args.FallbackCharset, args.Isolation, password, file);
-        resolved(settings);
-
-        // The patterns, compiled before anything connects: a typo in a glob is a usage error, not a
-        // surprise half-way through the walk.
+        // The patterns, compiled before anything else: a typo in a glob is a usage error, not a
+        // surprise half-way through the walk — and never a reason to ask a question first.
         var filters = Filters.From(args.Include, args.Exclude);
 
-        // The target of --out, before anything connects: a doomed --out is reported in milliseconds,
-        // not after the schema came in. A targeted export (names given) deletes nothing, so it checks
-        // the target alone; a full dump answers for the entries a rebuild would take with it.
+        // The target of --out, before anything needs a password: a doomed target is refused with the
+        // other command-line refusals, not after the question a real run would have asked. A targeted
+        // export (names given) deletes nothing, so it checks the target alone; a full dump answers
+        // for the entries a rebuild would take with it.
         if (args.OutDir is { } target)
         {
             Writer.Precheck(target, args.Force, args.Names.Count > 0 ? null : layout);
         }
+
+        // The connection settings: a database must be named, here or in the environment. The password
+        // is asked here — and only here: every refusal above (--help, --version, --print-layout, an
+        // unreadable command line, a broken rule of combination, a layout that cannot be loaded, a
+        // broken filter glob, a doomed --out) ends the run before anyone is asked anything, and the
+        // checks inside Resolve that refuse these settings run before the question too.
+        // <see cref="SecretPrompt.For"/> is the policy Program hands in as a provider — the environment
+        // first, then the echo-off question on an interactive terminal — and there is no flag for the
+        // password, so it cannot leak through the command line.
+        var settings = Config.Resolve(env, args.Database, args.User, args.Role, args.Charset, args.FallbackCharset, args.Isolation, password, file);
+        resolved(settings);
 
         // The resolved settings, at debug level: what the run is about to connect with.
         Log.Debug($"database={settings.Database} user={settings.User ?? "(driver default)"} role={settings.Role ?? "-"} "

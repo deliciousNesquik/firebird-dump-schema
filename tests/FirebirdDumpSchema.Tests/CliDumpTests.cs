@@ -959,13 +959,19 @@ public class CliDumpTests : IDisposable
         var r = Run("--charset", "NOPE");
         Assert.Equal(ExitCode.Usage, r.Code);
         Assert.Equal("", r.Out);
-        // The factory's refusal, after the one Info line the decision order puts before the open —
-        // and before any connection is made.
-        var lines = r.Err.Split('\n');
-        Assert.Equal(Connecting, lines[0] + "\n");
-        Assert.StartsWith("[ERROR] unknown character set \"NOPE\"; choose from ", lines[1]);
-        Assert.Contains("UTF8", lines[1]);
-        Assert.Equal(2, lines.Length - 1); // the two lines and their closing newlines
+        // The factory's refusal, moved into the settings: it comes before the Connecting line and
+        // before the password question a real run would have asked first — the settings' own
+        // refusal is answered with no question at all.
+        Assert.StartsWith("[ERROR] unknown character set \"NOPE\"; choose from ", r.Err);
+        Assert.Contains("UTF8", r.Err);
+        Assert.Equal(1, r.Err.Split('\n').Length - 1); // the one line and its closing newline
+        Assert.DoesNotContain("[INFO]", r.Err);
+        Assert.Empty(catalog.Calls);
+
+        // The fallback charset is refused the same way.
+        r = Run("--fallback-charset", "NOPE");
+        Assert.Equal(ExitCode.Usage, r.Code);
+        Assert.StartsWith("[ERROR] unknown character set \"NOPE\"; choose from ", r.Err);
         Assert.Empty(catalog.Calls);
     }
 

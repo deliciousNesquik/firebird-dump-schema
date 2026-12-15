@@ -64,7 +64,7 @@ public static class Config
     /// interactive terminal). There is no flag for the password, so it cannot leak through the
     /// command line.
     /// </summary>
-    /// <exception cref="ConfigException">No database is named, the fallback equals the charset, or the isolation is unknown.</exception>
+    /// <exception cref="ConfigException">No database is named, the fallback equals the charset, the isolation is unknown, or a character set is not one the provider knows.</exception>
     public static Settings Resolve(
         IReadOnlyDictionary<string, string?> env,
         string? database = null,
@@ -95,6 +95,14 @@ public static class Config
         if (!Isolations.Contains(iso))
         {
             throw new ConfigException($"unknown isolation {Layout.Quote(iso)}; choose from {string.Join(", ", Isolations)}");
+        }
+        // The character sets are the settings' own refusal too: a name the provider cannot spell is
+        // answered here, with every other refusal of the settings, before the password question —
+        // the same refusal Open would make, made earlier.
+        CatalogConnectionFactory.CheckCharset(cs);
+        if (fb is not null)
+        {
+            CatalogConnectionFactory.CheckCharset(fb);
         }
         return new Settings(
             Database: db.Trim(),

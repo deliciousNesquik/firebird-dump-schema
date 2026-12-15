@@ -280,13 +280,22 @@ public class CliTests : IDisposable
     public static TheoryData<string[], ExitCode> EndsBeforeTheSettingsAreResolved => new()
     {
         // --help and --version end the command line; --print-layout answers before any setting is
-        // resolved; an unreadable command line ends at the parser; a settings refusal (the fallback
-        // equal to the charset) is thrown while the settings are built, before the password is asked.
+        // resolved; an unreadable command line ends at the parser; every settings refusal (the bare
+        // command line, the fallback equal to the charset, an unknown isolation or charset) is thrown
+        // while the settings are built, before the password is asked; the rules of combination, a
+        // layout, a config file and a broken filter glob are refused by the steps that precede it.
         { new[] { "--help" }, ExitCode.Success },
         { new[] { "--version" }, ExitCode.Success },
         { new[] { "--print-layout" }, ExitCode.Success },
         { new[] { "--bogus" }, ExitCode.Usage },
+        { new string[0], ExitCode.Usage },
+        { new[] { "-qv" }, ExitCode.Usage },
+        { new[] { "--layout", "nope" }, ExitCode.Usage },
+        { new[] { "--config", "/nowhere/fb-dump.toml" }, ExitCode.Usage },
         { new[] { "-d", "DSN", "--charset", "UTF8", "--fallback-charset", "UTF8" }, ExitCode.Usage },
+        { new[] { "-d", "DSN", "--isolation", "bogus-iso" }, ExitCode.Usage },
+        { new[] { "-d", "DSN", "--include", "[" }, ExitCode.Usage },
+        { new[] { "-d", "DSN", "--charset", "NOPE" }, ExitCode.Usage },
     };
 
     [Theory]
@@ -297,6 +306,20 @@ public class CliTests : IDisposable
         var r = Run(argv, password: () => { asked++; return "typed"; });
         Assert.Equal(code, r.Code);
         Assert.True(asked == 0, $"the password was asked {asked} time(s) for {string.Join(" ", argv)}");
+    }
+
+    // A doomed --out is a refusal of the target, checked before anything else needs the machine:
+    // the question must not stand in front of it.
+    [Fact]
+    public void A_doomed_out_is_refused_without_asking_for_the_password()
+    {
+        using var dir = new TempDirectory();
+        var file = dir.Write("a-file", "not a directory\n");
+        var asked = 0;
+        var r = Run(["-d", "DSN", "-o", file], password: () => { asked++; return "typed"; });
+        Assert.Equal(ExitCode.Infrastructure, r.Code);
+        Assert.True(asked == 0, $"the password was asked {asked} time(s) for a doomed --out");
+        Assert.Contains("exists and is not a directory", r.Err);
     }
 
     // ---- the layout of a targeted export is the one recorded in the tree ----
@@ -451,9 +474,12 @@ public class CliTests : IDisposable
             Assert.Equal($"[ERROR] {file} exists and is not a directory\n", r.Err);
         }
 
-        // A refused setting is still the usage code: it is decided before the target.
-        var refused = Run(["-o", file], Env(("FB_ISOLATION", "repeatable-read")));
-        Assert.Equal(ExitCode.Usage, refused.Code);
+        // The target is decided before the settings: a doomed --out refuses first, with no password
+        // question in front of it — the refused setting is never reached here.
+        var asked = 0;
+        var refused = Run(["-o", file], Env(("FB_ISOLATION", "repeatable-read")), password: () => { asked++; return "typed"; });
+        Assert.Equal(ExitCode.Infrastructure, refused.Code);
+        Assert.True(asked == 0, "the password was asked for a doomed --out");
     }
 
     [Fact]

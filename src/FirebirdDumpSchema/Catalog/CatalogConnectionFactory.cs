@@ -157,14 +157,33 @@ public static class CatalogConnectionFactory
     internal static readonly string[] Charsets = CharSetTable.Select(entry => entry.CharSet).ToArray();
 
     /// <summary>
+    /// Refuses a character set the provider cannot spell — the refusal <see cref="Open"/> makes,
+    /// lifted into a check the settings resolve first: a run that cannot connect with its charset is
+    /// refused with the other settings' refusals, before the password question.
+    /// </summary>
+    /// <exception cref="ConfigException">The provider has no such character set.</exception>
+    internal static void CheckCharset(string charset)
+    {
+        // NONE declares no encoding: the provider decodes it with the ANSI code page of the current
+        // culture. OCTETS is bytes — one byte, one character U+0000..U+00FF — which is Latin-1's,
+        // and never a failure.
+        if (charset.Equals("NONE", StringComparison.OrdinalIgnoreCase)
+            || charset.Equals("OCTETS", StringComparison.OrdinalIgnoreCase)
+            || CharSetEncodings.ContainsKey(charset))
+        {
+            return;
+        }
+        throw new ConfigException($"unknown character set {Layout.Quote(charset)}; choose from {string.Join(", ", Charsets)}");
+    }
+
+    /// <summary>
     /// The encoding a connection with the character set <paramref name="charset"/> decodes with — what
     /// <see cref="Settings.Charset"/> names, spelled the Firebird way.
     /// </summary>
     /// <exception cref="ConfigException">The provider has no such character set.</exception>
     internal static Encoding EncodingFor(string charset)
     {
-        // NONE declares no encoding: the provider decodes it with the ANSI code page of the current culture.
-        // OCTETS is bytes — one byte, one character U+0000..U+00FF — which is Latin-1's, and never a failure.
+        CheckCharset(charset);
         if (charset.Equals("NONE", StringComparison.OrdinalIgnoreCase))
         {
             return AnsiEncoding();
@@ -173,11 +192,7 @@ public static class CatalogConnectionFactory
         {
             return Encoding.Latin1;
         }
-        if (CharSetEncodings.TryGetValue(charset, out var name))
-        {
-            return Encoding.GetEncoding(name);
-        }
-        throw new ConfigException($"unknown character set {Layout.Quote(charset)}; choose from {string.Join(", ", Charsets)}");
+        return Encoding.GetEncoding(CharSetEncodings[charset]);
     }
 
     // What the provider decodes NONE with: the ANSI code page of the current culture, UTF-8 where there is none.

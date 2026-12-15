@@ -20,7 +20,8 @@ preserved at the v2.0.0 tag; see the
   before the command line was read, so even looking up the usage asked `ISC_PASSWORD:` first, and a
   terminal whose input closes hung the run on a question it never needed to ask. The password is
   asked only when the run resolves its connection settings — after every earlier decision has had
-  its say.
+  its say: the filters and the `--out` precheck are decided before the settings now, and an unknown
+  `--charset`/`--fallback-charset` is refused with the other settings, before the Connecting line.
 
 ## [2.2.0] — 2026-12-11
 
