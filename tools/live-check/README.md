@@ -25,14 +25,19 @@ with firebird-dump-schema's own `ResilientCatalog` and prints a count per collec
 
 ## Recreate the root
 
+The root lives in a temp directory that macOS clears out; the whole recipe reruns in about a
+minute:
+
 ```bash
-bash <tmp>/opencode/spike-fb/setup-private-server.sh
+bash tools/live-check/setup-private-server.sh <tmp>/opencode/spike-fb/root
 ```
 
-(Or re-run the script body by hand: it copies `firebird.msg`, `plugins`, `intl`, `tzdata`, `lib`
-from the framework into the root and writes the two config files. It does not write the three
-`livecheck` aliases — add them by hand from the table above.) The security database is then
-incomplete until `CREATE USER SYSDBA PASSWORD 'masterkey'` is run against it.
+The script copies the engine's runtime pieces from the framework, appends the private-server
+overrides and the aliases, initializes the security database (the two steps the copy-and-run
+recipe misses — see firebird-restore-schema's `docs/adr/0000-phase-r0-spikes.md` for the
+hard-won sequence), starts the server on 30550 and waits for the port. It does not seed the
+databases — that is step 1 below. (It used to live in the temp directory itself; the second
+wipe of 2026-12-15 moved it here.)
 
 Files macOS may clean out of the root while it stands (they were all missing at the Task 24
 session, and each absence had its own symptom): `firebird.conf` (the server exits silently without
