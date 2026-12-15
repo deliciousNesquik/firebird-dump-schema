@@ -11,7 +11,7 @@ output difference of 2.0 against 1.x is accounted in the parity evidence
 preserved at the v2.0.0 tag; see the
 [2.0.0 release notes](docs/release/v2.0.0.md).
 
-## [Unreleased]
+## [2.2.1] — 2026-12-15
 
 ### Fixed
 
@@ -123,7 +123,8 @@ Full notes: [docs/release/v2.0.0.md](docs/release/v2.0.0.md).
   existing 1.x tree is a one-time full diff; the manifest format is unchanged and
   trees written by 1.x stay readable.
 
-[Unreleased]: https://github.com/deliciousNesquik/firebird-dump-schema/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/deliciousNesquik/firebird-dump-schema/compare/v2.2.1...HEAD
+[2.2.1]: https://github.com/deliciousNesquik/firebird-dump-schema/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/deliciousNesquik/firebird-dump-schema/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/deliciousNesquik/firebird-dump-schema/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/deliciousNesquik/firebird-dump-schema/releases/tag/v2.0.0
