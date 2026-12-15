@@ -57,9 +57,11 @@ public static class Config
     /// Resolves the settings: every parameter is the flag when it names a value and the environment
     /// when it does not; an empty string means "not given" as well. The character set and the
     /// fallback are normalized (blanks and dashes out, upper case), the isolation is one of the
-    /// three offered levels, and the database must name one. <paramref name="password"/> is what the
-    /// CLI asked for on an interactive terminal when the environment did not name one
-    /// (<see cref="SecretPrompt.For"/>) — there is no flag for it, so it cannot leak through the
+    /// three offered levels, and the database must name one. <paramref name="password"/> is not an
+    /// answer but a question — the run asks through it when the settings are built, after every
+    /// check above has passed, so a refused run never asks anything (<see cref="SecretPrompt.For"/>
+    /// is the policy Program hands in: the environment first, then the echo-off question on an
+    /// interactive terminal). There is no flag for the password, so it cannot leak through the
     /// command line.
     /// </summary>
     /// <exception cref="ConfigException">No database is named, the fallback equals the charset, or the isolation is unknown.</exception>
@@ -71,7 +73,7 @@ public static class Config
         string? charset = null,
         string? fallbackCharset = null,
         string? isolation = null,
-        string? password = null,
+        Func<string?>? password = null,
         FileConfig? file = null)
     {
         // The chain is the flag, the environment, the config file, the default — every key the same
@@ -97,7 +99,7 @@ public static class Config
         return new Settings(
             Database: db.Trim(),
             User: FirstSet(FirstSet(user, Get(env, EnvUser)), file?.User),
-            Password: FirstSet(FirstSet(password, Get(env, EnvPassword)), null),
+            Password: FirstSet(FirstSet(password?.Invoke(), Get(env, EnvPassword)), null),
             Role: FirstSet(FirstSet(role, Get(env, EnvRole)), file?.Role),
             Charset: cs,
             FallbackCharset: fb,

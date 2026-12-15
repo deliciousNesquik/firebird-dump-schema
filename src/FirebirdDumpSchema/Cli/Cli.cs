@@ -9,7 +9,8 @@ namespace FirebirdDumpSchema;
 /// <c>--help</c> and <c>--version</c> are answered (<see cref="ExitCode.Success"/>); the rules of
 /// combination are checked (Usage); the layout is chosen — the one <c>--layout</c> names, or the one
 /// recorded in the tree for a targeted export (Usage); <c>--print-layout</c> is answered (Success);
-/// the connection settings are resolved (Usage); the target of <c>--out</c> is checked, before
+/// the connection settings are resolved — the password asked here, by nothing earlier (Usage); the
+/// target of <c>--out</c> is checked, before
 /// anything connects (<see cref="ExitCode.Infrastructure"/>); the resolved settings are reported;
 /// the catalog is opened and read (<see cref="ExitCode.Infrastructure"/> when either fails); and the
 /// run dispatches: <c>--list</c> prints the objects (Success), the full dump writes the script to
@@ -30,7 +31,7 @@ public static class Cli
     /// process-wide <see cref="Log"/> included. Returns the exit code; the entry point hands it to the
     /// process.
     /// </summary>
-    public static ExitCode Run(string[] argv, IReadOnlyDictionary<string, string?> env, TextWriter stdout, TextWriter stderr, string? password = null)
+    public static ExitCode Run(string[] argv, IReadOnlyDictionary<string, string?> env, TextWriter stdout, TextWriter stderr, Func<string?>? password = null)
     {
         // Diagnostics go where this run is told they go, whatever they were told before — one try per
         // line, never twice at the run's result: a stderr that went away (a closed pipe) costs the
@@ -84,7 +85,7 @@ public static class Cli
     // settings is the contract the tests pin: the target before the connection, the report before the
     // open, the read before the dispatch — and the mode last, because it is the first thing that can
     // still say nothing is wrong.
-    private static ExitCode Decide(string[] argv, IReadOnlyDictionary<string, string?> env, TextWriter stdout, Action<Settings> resolved, string? password = null)
+    private static ExitCode Decide(string[] argv, IReadOnlyDictionary<string, string?> env, TextWriter stdout, Action<Settings> resolved, Func<string?>? password = null)
     {
         // The command line. What cannot be read is thrown, and Run reports it like any other refusal.
         var args = ArgParser.Parse(argv);
@@ -128,9 +129,12 @@ public static class Cli
         }
 
         // The connection settings: a database must be named, here or in the environment. The password
-        // arrives already resolved — <see cref="SecretPrompt.For"/> asked on an interactive terminal
-        // when the environment did not name one — and never through a flag, so it cannot leak through
-        // the command line.
+        // is asked here — and only here: every refusal above (--help, --version, --print-layout, an
+        // unreadable command line, a broken rule of combination, a layout that cannot be loaded) ends
+        // the run before anyone is asked anything, and the check inside Resolve that refuses these
+        // settings runs before the question. <see cref="SecretPrompt.For"/> is the policy Program
+        // hands in as a provider — the environment first, then the echo-off question on an interactive
+        // terminal — and there is no flag for the password, so it cannot leak through the command line.
         var settings = Config.Resolve(env, args.Database, args.User, args.Role, args.Charset, args.FallbackCharset, args.Isolation, password, file);
         resolved(settings);
 

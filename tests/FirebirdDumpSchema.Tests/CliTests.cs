@@ -275,6 +275,30 @@ public class CliTests : IDisposable
         Assert.Equal($"[ERROR] layout \"{missing}\"{NotALayout}", r.Err);
     }
 
+    // ---- the password: asked only by a run that resolves its connection settings ----
+
+    public static TheoryData<string[], ExitCode> EndsBeforeTheSettingsAreResolved => new()
+    {
+        // --help and --version end the command line; --print-layout answers before any setting is
+        // resolved; an unreadable command line ends at the parser; a settings refusal (the fallback
+        // equal to the charset) is thrown while the settings are built, before the password is asked.
+        { new[] { "--help" }, ExitCode.Success },
+        { new[] { "--version" }, ExitCode.Success },
+        { new[] { "--print-layout" }, ExitCode.Success },
+        { new[] { "--bogus" }, ExitCode.Usage },
+        { new[] { "-d", "DSN", "--charset", "UTF8", "--fallback-charset", "UTF8" }, ExitCode.Usage },
+    };
+
+    [Theory]
+    [MemberData(nameof(EndsBeforeTheSettingsAreResolved))]
+    public void A_run_that_ends_before_its_settings_are_resolved_asks_no_password(string[] argv, ExitCode code)
+    {
+        var asked = 0;
+        var r = Run(argv, password: () => { asked++; return "typed"; });
+        Assert.Equal(code, r.Code);
+        Assert.True(asked == 0, $"the password was asked {asked} time(s) for {string.Join(" ", argv)}");
+    }
+
     // ---- the layout of a targeted export is the one recorded in the tree ----
 
     [Fact]
@@ -558,12 +582,13 @@ public class CliTests : IDisposable
 
     sealed record Result(ExitCode Code, string Out, string Err);
 
-    // One run with its own streams; the environment is the one given, never the process's.
-    static Result Run(string[] argv, IReadOnlyDictionary<string, string?>? env = null)
+    // One run with its own streams; the environment is the one given, never the process's. The
+    // password arrives as the provider the run may ask — the seam that watches whether it did.
+    static Result Run(string[] argv, IReadOnlyDictionary<string, string?>? env = null, Func<string?>? password = null)
     {
         var stdout = new StringWriter();
         var stderr = new StringWriter();
-        var code = Cli.Run(argv, env ?? NoEnv, stdout, stderr);
+        var code = Cli.Run(argv, env ?? NoEnv, stdout, stderr, password);
         return new(code, stdout.ToString(), stderr.ToString());
     }
 

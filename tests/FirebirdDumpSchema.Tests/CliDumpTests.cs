@@ -69,6 +69,21 @@ public class CliDumpTests : IDisposable
 
     sealed record Result(ExitCode Code, string Out, string Err);
 
+    // The password is asked when the settings resolve — once, and only by a run that gets that far.
+    // This is the behavior the run owes the user: --help, --version, --print-layout and every
+    // refusal before the settings never reach the question (CliTests pins those exits).
+    [Fact]
+    public void A_full_dump_asks_for_the_password_once_when_the_settings_are_resolved()
+    {
+        var asked = 0;
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var code = Cli.Run(["-d", "DSN"], NoEnv, stdout, stderr,
+            password: () => { asked++; return "typed"; });
+        Assert.Equal(ExitCode.Success, code);
+        Assert.Equal(1, asked);
+    }
+
     // ---- the full dump to stdout ----
 
     [Fact]

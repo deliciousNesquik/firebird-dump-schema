@@ -11,6 +11,17 @@ output difference of 2.0 against 1.x is accounted in the parity evidence
 preserved at the v2.0.0 tag; see the
 [2.0.0 release notes](docs/release/v2.0.0.md).
 
+## [Unreleased]
+
+### Fixed
+
+- `fb-dump --help`, `--version` and `--print-layout` — and every command line that is refused — no
+  longer ask for a password on an interactive terminal. The prompt was resolved at process start,
+  before the command line was read, so even looking up the usage asked `ISC_PASSWORD:` first, and a
+  terminal whose input closes hung the run on a question it never needed to ask. The password is
+  asked only when the run resolves its connection settings — after every earlier decision has had
+  its say.
+
 ## [2.2.0] — 2026-12-11
 
 ### Added

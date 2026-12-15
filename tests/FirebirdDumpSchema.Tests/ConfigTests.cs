@@ -45,7 +45,7 @@ public class ConfigTests
     {
         // The CLI asks only when the environment does not name one, so both being set cannot
         // happen in a real run; the parameter still wins, being the closer answer to the user.
-        var s = Config.Resolve(Env(("FB_DATABASE", "x"), ("ISC_PASSWORD", "envpw")), password: "typed");
+        var s = Config.Resolve(Env(("FB_DATABASE", "x"), ("ISC_PASSWORD", "envpw")), password: () => "typed");
         Assert.Equal("typed", s.Password);
         // No answer (a redirected input, say): null, exactly as before the prompt existed.
         Assert.Null(Config.Resolve(DbX).Password);

@@ -23,4 +23,7 @@ catch (Exception)
     Console.SetError(TextWriter.Null);
     stderr = TextWriter.Null;
 }
-return (int)FirebirdDumpSchema.Cli.Run(args, env, stdout, stderr, password: FirebirdDumpSchema.SecretPrompt.For(env));
+// The password is a question the run decides when to ask: a provider, not an answer. The run
+// resolves it only when its connection settings are built — so --help, --version, --print-layout
+// and every refused command line end before anything is asked.
+return (int)FirebirdDumpSchema.Cli.Run(args, env, stdout, stderr, password: () => FirebirdDumpSchema.SecretPrompt.For(env));
