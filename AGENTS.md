@@ -59,7 +59,7 @@ The user-facing statement of these limits: `docs/applying-the-script.md`.
   yet is a refusal. No ALTER path preserves the column's position, so the
   create cannot be deferred or patched afterwards. The fixture avoids such a
   column by design.
-- **A computed column referencing another table is ordered by the engine's dependency rows, and the fixture now carries the pair.** `RDB$DEPENDENCIES` (a `tables`-collection query, ADR-0005) drives a stable topological order — the name order wherever no dependency forces a move — and the warnings name every case the order cannot take: the partner outside the dump or a view, and a loop (which falls back to the name order whole). The fixture's pair is `LC_DEP_A` reading `LC_DEP_Z`, spelled backwards; the goldens change with it as the reviewed change they are. A computed column that calls a PSQL routine still cannot apply, and stays silent — the routine-reference warnings are ADR-0005's declared follow-up.
+- **A computed column referencing another table is ordered by the engine's dependency rows, and the fixture now carries the pair.** `RDB$DEPENDENCIES` (a `tables`-collection query, ADR-0005) drives a stable topological order — the name order wherever no dependency forces a move — and the warnings name every case the order cannot take: the partner outside the dump or a view, and a loop (which falls back to the name order whole). The fixture's pair is `LC_DEP_A` reading `LC_DEP_Z`, spelled backwards; the goldens carry the pair since the 2026-12-15 live gate — `LC_DEP_Z` dumped before `LC_DEP_A`, the script applied to a fresh 5.0.3 database with 0 SQLSTATE in both DDL-trigger modes, the re-dumps byte-equal. A computed column that calls a PSQL routine still cannot apply, and stays silent — the routine-reference warnings are ADR-0005's declared follow-up.
 - **A view over another view may re-dump unequal.** The plan's round-trip
   limit: what the re-dumped view spells depends on the underlying view's
   engine-assigned ordinal column names, so the second dump can differ from the
@@ -93,6 +93,12 @@ phase 5 exit gate (2026-12-03) all but one are closed:
   produced by any seed, and its live proof needs an older-engine or
   binary-written database. A real-schema soak with a meta-mcp cross-check is
   the work that would meet it.
+- **Still open, one-time owner check — the `RDB$DEPENDENCIES` shape on
+  engines older than 5**: the computed-columns order is live-proven on 5.0.3
+  (2026-12-15 gate); a real Firebird 3.0/4.0 database has not shown its
+  dependency rows yet. One isql query against any 3.0/4.0 database settles it
+  (does a `COMPUTED BY` column carry rows naming the read table and fields in
+  `RDB$DEPENDENCIES`, the same shape ADR-0005's query reads).
 - **Also never covered by the fixture pair** (soak/future work; the parity
   fixture retired with the harness and is preserved at the v2.0.0 tag):
   **package-body staleness** — no seed alters a package header after its body
